@@ -15,6 +15,7 @@ use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::WindowServer;
 
+use crate::replay::{KnownDifference, Replies};
 use crate::support::{
     NoPixels, ask, client_window, client_with_window, connect, flush, order, presenter, recorded,
     region_of_bands, release, reply, retcode, send, server, shaped_client, status, window_region,
@@ -76,6 +77,13 @@ fn with_region(mut request: Vec<u8>, [theirs, ours]: [u64; 2]) -> Vec<u8> {
 fn calculators_recorded_window_setup_builds_its_windows() {
     const CREATE_WINDOW: MessageId = MessageId(29463);
     const RESERVE_REGIONS: MessageId = MessageId(29645);
+    const KNOWN: &[KnownDifference] = &[KnownDifference {
+        id: MessageId(29246),
+        at: 14,
+        ours: &[0x08],
+        recorded: &[0x48],
+        what: "GetWindowTags has the tag 0x400000 later on, which no request of the fixture sets",
+    }];
     let mut server = server();
     let pid = 4321;
     let client = connect(&mut server, pid, "com.apple.calculator");
@@ -84,6 +92,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
     let mut created = Vec::new();
     // The first structural region id of the reserved range, Big Sur's and ours.
     let mut ranges = [0; 2];
+    let mut replies = Replies::new(KNOWN);
     for (token, recorded) in recorded(include_str!("../fixtures/calculator-windows.txt"))
         .iter()
         .enumerate()
@@ -95,8 +104,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
             u32::from_le_bytes(message.body[at..at + 4].try_into().unwrap())
         });
         if recorded.id == CREATE_WINDOW {
-            let their = Message::parse(&recorded.reply).unwrap();
-            let theirs = u32::from_le_bytes(their.body[8..12].try_into().unwrap());
+            let theirs = word(&recorded.reply, 8);
             let fx = send(
                 &mut server,
                 client,
@@ -105,21 +113,10 @@ fn calculators_recorded_window_setup_builds_its_windows() {
                 PortKind::Connection,
                 &recorded.request,
             );
-            let ours_reply = reply(&fx);
-            let mine = Message::parse(&ours_reply).unwrap();
-            let wid = WindowId(u32::from_le_bytes(mine.body[8..12].try_into().unwrap()));
-            // The reply's shape is the recorded one: a port descriptor, then the same count of body words.
-            assert_eq!(
-                mine.header.size, their.header.size,
-                "CreateWindow reply size"
-            );
-            assert_eq!(mine.descriptors.len(), 1);
-            assert_eq!(
-                mine.body[16..20],
-                their.body[16..20],
-                "the recorded 0x30007 word"
-            );
-            assert_eq!(mine.body[24..28], their.body[24..28], "the color space");
+            let answer = reply(&fx);
+            replies.compare(token as usize, recorded.id, &answer, &recorded.reply);
+            let wid = WindowId(word(&answer, 8));
+            assert_eq!(word(&answer, 12), client.0);
             // Memory was made for the window's state page.
             assert!(fx.deliveries.iter().any(|d| matches!(
                 d.message,
@@ -166,45 +163,13 @@ fn calculators_recorded_window_setup_builds_its_windows() {
             &request,
         );
         let answered = reply(&fx);
-        let their = Message::parse(&recorded.reply).unwrap();
-        let mine = Message::parse(&answered).unwrap();
+        replies.compare(token as usize, recorded.id, &answered, &recorded.reply);
         if recorded.id == RESERVE_REGIONS {
-            ranges = [&their, &mine]
-                .map(|reply| u64::from_le_bytes(reply.body[12..20].try_into().unwrap()));
-        }
-        // Every recorded success is a success here, with a reply of the recorded size.
-        assert_eq!(retcode(&answered), 0, "routine {} refused", recorded.id);
-        assert_eq!(
-            mine.header.size, their.header.size,
-            "reply size of routine {}",
-            recorded.id
-        );
-        // Where the same requests must leave the same state, the reply holds the recorded values, not only the recorded size:
-        // the shape bounds, level, tags, has-alpha, resolution and ordered-in state of a window.
-        if matches!(recorded.id.0, 29213 | 29246 | 29259 | 29262 | 29480 | 29511) {
-            // A boolean reply's three padding bytes are stack garbage in the recording (0xaa), so only its value counts.
-            let kept = if matches!(recorded.id.0, 29262 | 29511) {
-                13
-            } else {
-                their.body.len()
-            };
-            let (mut mine, mut their) = (mine.body.to_vec(), their.body.to_vec());
-            if recorded.id.0 == 29246 {
-                // After request 152 Big Sur's low tag word has 0x400000 set, which no request in the fixture sets and the
-                // server does not model: the bit is masked from both, and the rest of the tags must agree.
-                for body in [&mut mine, &mut their] {
-                    body[14] &= !0x40;
-                }
-            }
-            assert_eq!(
-                mine[..kept],
-                their[..kept],
-                "reply of routine {} after request {}",
-                recorded.id,
-                token
-            );
+            ranges = [&recorded.reply, &answered]
+                .map(|reply| u64::from(word(reply, 12)) | (u64::from(word(reply, 16)) << 32));
         }
     }
+    replies.finish();
     assert_eq!(
         created.len(),
         7,

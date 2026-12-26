@@ -5,7 +5,8 @@ use rustc_hash::FxHashMap;
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DockOrientation, DockReason, EvdevCode, EventType, HostTime,
-    OrderMode, OrderPlace, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId, WindowLevel,
+    MessageId, OrderMode, OrderPlace, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId,
+    WindowLevel,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
 use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
@@ -22,6 +23,7 @@ use sugarplum_skylight_protocol::window::{GetWindowLevel, OrderWindow, SetWindow
 use sugarplum_windowserver_base::limits::MAX_SPACES_PER_CONNECTION;
 use sugarplum_windowserver_base::{Input, SurfaceContent, WindowServer};
 
+use crate::replay::{KnownDifference, Replies};
 use crate::support::{
     NoPixels, ask, client_with_window, connect, fetch, flush, notifications, presenter, recorded,
     reply, retcode, send, server, shaped_client, status, woken, word,
@@ -91,8 +93,13 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
     const ADD_SURFACE: i32 = 29290;
     const SPACE_CREATE: i32 = 29528;
     const TRANSACTION: i32 = 29629;
-    /// The routines whose reply holds the same values here as in the recording, not only the same size.
-    const SAME_REPLY: [i32; 8] = [29201, 29344, 29407, 29410, 29440, 29446, 29456, 29529];
+    const KNOWN: &[KnownDifference] = &[KnownDifference {
+        id: MessageId(CREATE_WINDOW),
+        at: 24,
+        ours: &[0xd9, 0x28, 0x7d, 0xdf],
+        recorded: &[0; 4],
+        what: "CreateWindow names no color space for a window of Dock, and here the default one",
+    }];
 
     let mut server = server();
     let main = connect(&mut server, DOCK, "com.apple.dock");
@@ -106,6 +113,7 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
         let client = connect(&mut server, pid, "com.apple.app");
         application(&mut server, client, pid, psn);
     }
+    let mut replies = Replies::new(KNOWN);
     let mut ours = Ours::default();
     ours.windows.insert(0x58, switcher_window.0);
     ours.spaces.insert(1, 1);
@@ -139,25 +147,14 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
             ours.translate(id, &line.request)
         };
         let answer = ask(&mut server, client, DOCK, 100 + step as u32, &request);
-        assert_eq!(retcode(&answer), 0, "request {step}, routine {id}");
         // The recording has no reply of `SetProcessNotifyInterests`.
         if line.reply.is_empty() {
+            assert_eq!(retcode(&answer), 0, "request {step}, routine {id}");
             continue;
         }
-        let (mine, theirs) = (
-            Message::parse(&answer).unwrap(),
-            Message::parse(&line.reply).unwrap(),
-        );
-        assert_eq!(
-            mine.header.size, theirs.header.size,
-            "request {step}, routine {id}: reply size"
-        );
-        if SAME_REPLY.contains(&id) {
-            assert_eq!(
-                mine.body[8..],
-                theirs.body[8..],
-                "request {step}, routine {id}: reply"
-            );
+        replies.compare(step, line.id, &answer, &line.reply);
+        if id == CREATE_WINDOW {
+            assert_eq!(word(&answer, 12), client.0);
         }
         let (map, at) = match id {
             CREATE_WINDOW => (&mut ours.windows, 8),
@@ -167,6 +164,7 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
         };
         map.insert(word(&line.reply, at), word(&answer, at));
     }
+    replies.finish();
 
     let wid = |theirs| WindowId(ours.windows[&theirs]);
     let space = |theirs| SpaceId(ours.spaces[&theirs].into());

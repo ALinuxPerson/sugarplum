@@ -137,36 +137,40 @@ Questions: Does `CARenderServerStart` run with no Metal device and no display, a
 
 ### 29. Split into repositories under SugarplumProject
 
-**Status:** not started, blocked by goal 27 ([#128](https://github.com/ALinuxPerson/sugarplum/issues/128)). Layout decided on December 23, 2026.
+**Status:** not started; goal 27, which it waited for, is done ([#128](https://github.com/ALinuxPerson/sugarplum/issues/128)). Layout decided on December 26, 2026.
 
-Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https://github.com/SugarplumProject) organization, which we own, and split this repository into a few that are useful on their own. Our Darling patches become commits in real forks of Darling. A metarepo ties it all together and pins a tested combination as Git submodules.
+Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https://github.com/SugarplumProject) organization, which we own, and split this repository into a few that are useful on their own. Our Darling patches become commits in real forks of Darling. A metarepo ties it all together and pins a tested combination as Git submodules. All repositories are public, and so is the project board.
 
 | Repository | Holds | From here |
 | --- | --- | --- |
-| `sugarplum` (the metarepo) | Roadmap, handoff, agent rules, issues, the integration harness, the pinned versions of the others | This repository, transferred, with whatever is not listed below: the root docs and the rest of `docs/`, `harness/`, `overlays/`, `config/cache-allowlists/`, `scripts/extract-media.sh`, the scripts that build Darling and dyld, the Darling archive's manifest and checksum in `dist/`, `flake.nix`, `Justfile` |
-| `windowserver` | The compositor, its Mach relay and the readback library | `crates/` except `crates/skylight-protocol`, the Cargo workspace files and `clippy.toml`, `scripts/build-windowserver.sh`, `docs/IPC_CONTRACT.md` |
-| `skylight-protocol` | Big Sur WindowServer's Mach protocol: the Rust types, the message table, the reference and the tools that record it | `crates/skylight-protocol`, `config/skylight-mig/`, `docs/reference/`, `harness/macos-probe/`, `harness/tools/skylight-mig-table.py` |
-| `macos-internals` | Notes on how macOS works | `docs/internals/` |
+| `sugarplum` (the metarepo) | Roadmap, handoff, agent rules, all issues, the integration harness with the Big Sur recording tools, the session files, the pinned versions of the others | This repository, transferred, with whatever is not listed below: the root docs and the rest of `docs/`, `harness/` except its shims, `config/cache-allowlists/`, `scripts/extract-media.sh`, the scripts that build Darling and dyld, the Darling archive's manifest and checksum in `dist/`, `flake.nix`, `Justfile` |
+| `rust` | All our Rust code: the compositor, its Mach relay, the readback library, the protocol crates and the crates they share | All of `crates/`, the Cargo workspace files and `clippy.toml`, `overlays/src/layer_readback.c`, `scripts/build-windowserver.sh`, `docs/IPC_CONTRACT.md`, `docs/RUST_STYLE.md` with its checker agent, `check-cargo-manifests.py`, `check-mig-docs.py` |
+| `skylight-protocol` | Documentation only: Big Sur WindowServer's Mach protocol | `docs/reference/`, `docs/internals/windowserver-mig.md`, the message table in `config/skylight-mig/` |
+| `compat` | The small libraries and stand-ins that get Big Sur's binaries running on Darling | `overlays/` except `layer_readback.c` and the test probes, `harness/shims/` with our `runningboardd` |
+| `macos-internals` | Notes on how macOS works | The rest of `docs/internals/` |
 | `darling` | A GitHub fork of [darlinghq/darling](https://github.com/darlinghq/darling) with our fixes | The two `mldr` patches in `patches/darling/`, as commits |
 | `darlingserver`, `darling-iokitd`, `darling-dyld` | Forks of the three Darling submodules we change, under their upstream names | The patches to them, as commits |
 
-The Rust style guide, its checker agent and the two check scripts (`check-cargo-manifests.py`, `check-md-links.py`) serve more than one repository, so step 2 picks one home for each.
-
-- **Not before goal 27 ends.** Of the last 200 commits on December 23, about 100 touched `crates/`, and over 40 of those also touched `harness/`; 22 of the 27 that touched `crates/mig` also touched the server. Each of those would have been two or more linked commits. [Goal 27](#27-apples-skylight-as-the-client) also removed our own SkyLight and renamed two crates: `crates/mig` is now the crates in `crates/skylight-protocol`, one for each message group.
-- **The harness stays in the metarepo**, because it tests the combination. So do `overlays/` and the scripts that build Darling: they are ours, not Darling's.
+- **The Rust code stays together.** The protocol crates and the server change together: of 52 commits that touched the protocol crates from December 24 to 26, 38 also touched the server or the relay. `rust`, `compat` and the documentation repositories do not depend on each other to build.
+- **The harness stays in the metarepo**, because it tests the combination and builds every part. The recording tools (`harness/macos-probe/`, `skylight-mig-table.py`) stay with it, because they use its VM scripts. [Goal 31](#31-the-test-harness-as-a-python-library) is the time to reconsider splitting off its generic part.
+- **The overlay build is split.** `rust` builds the readback library and the relay with their checks, and `compat` builds the rest. The memory-entry probe and the SkyLight client probe are tests and move into the harness. One command in the metarepo still builds everything into `dist/`. The few lines that reject chained fixups may be repeated in each repository.
+- **The message table** lives with the documentation. Its generator stays in the harness and also writes `table.rs`, which `rust` keeps, so that `rust` builds alone.
+- **Reference and code** can no longer change in one commit. The rule in [AGENTS.md](../AGENTS.md#tooling--repo-conventions) becomes two linked commits.
+- **Issues live only in the metarepo.** They are disabled in every other repository, the forks included. Each README and the repository's website link lead to the metarepo's issues. References in the other repositories, in files and in commit messages, name it in full: `SugarplumProject/sugarplum#128`.
+- **Project board.** It belongs to a user account. Recreate it as a public board in the organization, after reading its fields and notes for anything private.
+- **Markdown links** are checked by [lychee](https://github.com/lycheeverse/lychee) from each repository's `flake.nix`, which replaces `check-md-links.py`. On December 26 it passed this repository and found the three broken links in a test file. It can also check the web links that links between repositories become.
+- **Licenses.** The new repositories use MPL-2.0 like this one. The forks keep Darling's licenses, and the files we add keep their own headers.
 - **Fork branches.** Each fork leaves upstream's default branch untouched and has a `sugarplum` branch: our pinned upstream commit plus one commit per fix, so that each fix can be offered upstream as a pull request. When the pin moves, the branch is rebased. The branch's old tip is tagged before every rebase, so that every submodule commit the metarepo ever pinned stays reachable. The [rules for Darling changes](../AGENTS.md#darling-changes) (small, temporary, upstream first) then apply to commits instead of patch files.
 - **Submodule URLs.** Darling's 159 submodules have relative URLs such as `../darlingserver.git`, which in our fork would point at repositories the organization does not have. On our branch, `.gitmodules` names our forks for the three we fork and upstream by absolute URL for the other 156. That commit is ours only and is not offered upstream.
 - **The dyld cache probe** is a separate branch of the `darling-dyld` fork, because the stock dyld must stay stock. The `darling` fork keeps pinning the stock one, so the metarepo pins the probe's commit separately.
-- **Shared types.** `sugarplum-skylight-protocol` depends on `sugarplum-models`, which most of the other crates use too. The types the protocol needs must move into its repository first, so that `windowserver` depends on `skylight-protocol` and never the other way round.
 
-1. **Transfer** this repository to the organization as it is, so that its history, issues and issue numbers stay together. Check what happens to the project board, which belongs to a user account.
-2. **Cut the dependencies in place:** the shared types, the test fixtures that `crates/skylight-protocol` and `crates/windowserver-base` read from each other, the overlay build, which stays in the metarepo but also compiles the readback library and the relay, and links and scripts that cross the future borders. Everything still passes from one repository.
-3. **Extract one repository at a time**, with its history, `skylight-protocol` first. Each gets its own checks, license notes and README, and the metarepo pins it.
-4. **Move the Darling changes into the forks.** Fork the four repositories, turn each patch into a commit, and point the build, the dyld probe and the harness scripts that read patch files at the forks. Once the forks build the same runtime, remove `patches/` and the scripts that apply it, and update AGENTS.md and the license section of the README. The forks keep Darling's licenses, and the files we add keep their own headers.
+1. **Cut the dependencies in place**, with everything still passing from one repository: split the overlay build, move the shims, the probes and `harness/session/` (to a top-level `session/`), replace the link checker, write issue references in full, and fix the links and scripts that cross the future borders. Decide which superseded probes in `overlays/src/` to delete.
+2. **Transfer** this repository to the organization as it is, so that its history, issues and issue numbers stay together, and recreate the project board there.
+3. **Extract the documentation**, with its history: `skylight-protocol` and `macos-internals`. They carry the least risk, so they try out the process. Each extracted repository gets its own checks, license and README, and the metarepo pins it.
+4. **Extract the code**, with its history: `compat`, then `rust`.
+5. **Move the Darling changes into the forks.** Fork the four repositories, turn each patch into a commit, and point the build, the dyld probe and the harness scripts that read patch files at the forks. Once the forks build the same runtime, remove `patches/` and the scripts that apply it, and update AGENTS.md and the license section of the README.
 
-Questions: Where do issues live after the split? Do the Big Sur recording tools, and the internals note on the protocol, belong with the protocol or with the internals notes? Do `harness/shims/` and `harness/session/`, which are parts of the session and not tests, stay in the harness?
-
-**Done:** a fresh clone of the metarepo builds everything and passes `paired` on the Debian VM, each extracted repository passes its own checks without the others checked out beside it, and no code lives in two places. Darling built from the forks passes the same VM checks as the patched build, and `patches/` is gone.
+**Done:** a fresh clone of the metarepo builds everything and passes `paired` on the Debian VM, each extracted repository passes its own checks without the others checked out beside it, and no code lives in two places except the fixups check. Darling built from the forks passes the same VM checks as the patched build, and `patches/` is gone. Issues are open only in the metarepo, and every other repository links to them.
 
 ### 30. Protocol reference and internals notes as books
 
@@ -187,7 +191,7 @@ Rewrite the harness that tests `sugarplum-windowserver` on the VM as a Python li
 - **Keep what works:** prefixes assembled from declared layers, cleanup on every exit path, thermal handling, the stock dyld check, calibrated uinput input, window lists from the compositor, one evidence directory per run, and offline tests that include input a check must refuse.
 - **Same commands.** `just vm-test <mode>` keeps its mode names and its behavior from outside.
 - **Standard library first.** A dependency comes from the flake, and reaches the VM with the staged harness, never by a global install there.
-- **Not included:** `harness/macos-probe`, which goes with the protocol tools in [goal 29](#29-split-into-repositories-under-sugarplumproject). Scripts that run inside Darling or the SDDM session (`harness/session`, `harness/shims`) may stay shell.
+- **Not included:** `harness/macos-probe`, the tools that record Big Sur. Scripts that run inside Darling or the SDDM session (`harness/session`, `harness/shims`) may stay shell.
 
 It starts after goal 27, because moving every runner to Apple's SkyLight and dropping the pinned one removes much of what would otherwise be ported. It and goal 29 do not block each other, since the harness stays in the metarepo, but doing this one first leaves fewer scripts to untangle there.
 
@@ -561,4 +565,4 @@ The project chose the Sugarplum and Mirabelle names on December 13, 2026. Develo
 ### Name checks before release
 
 - Debian 13 already ships a [`sugarplum` spam trap](https://packages.debian.org/en/trixie/sugarplum). Use a qualified name such as `sugarplum-desktop` for a future Debian package.
-- A preliminary search on December 14, 2026 found [U.S. SUGARPLUM registration 4610398](https://uspto.report/TM/85794707) for Ballet Beauty's instructional dance videos and [EU MIRABELLE filing 019255708](https://www.trademarkelite.com/europe/trademark/trademark-detail/019255708/MIRABELLE) covering financial management software among other goods and services. Complete trademark clearance for both names before a public release. See the [USPTO search guidance](https://www.uspto.gov/trademarks/search/federal-trademark-searching).
+- A preliminary search on December 14, 2026 found [U.S. SUGARPLUM registration 4610398](https://uspto.report/TM/85794707) for Ballet Beauty's instructional dance videos and [EU MIRABELLE filing 019255708](https://www.trademarkelite.com/europe/trademark/trademark-detail/019255708/MIRABELLE) covering financial management software among other goods and services. The owner accepted both names on December 26, 2026 (#26). See the [USPTO search guidance](https://www.uspto.gov/trademarks/search/federal-trademark-searching).

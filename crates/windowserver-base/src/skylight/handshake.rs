@@ -9,6 +9,7 @@ use sugarplum_skylight_protocol::handshake::{
 use sugarplum_skylight_protocol::message::MigError;
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::Reason;
 use crate::{AppConnection, Backings};
 
 /// The relay's session port, which every process shares.
@@ -42,13 +43,11 @@ impl Handler for NewConnectionPort {
         } = self;
         let (client, pid) = (cx.client, cx.pid);
         if pid == Pid::default() {
-            peer_warn!(cx.server, client, "NewConnectionPort without a pid", %bundle, "NewConnectionPort without a sender pid");
-            return Err(MigError::BadArguments.into());
+            return Err(Reason::NoSenderPid { bundle }.with(MigError::BadArguments));
         }
         // A socket is one connection: a second `NewConnectionPort` on it is refused.
         if !cx.server.register(client, pid) {
-            peer_warn!(cx.server, client, "NewConnectionPort on a bound socket", %bundle, pid = pid.0, "NewConnectionPort on a bound socket");
-            return Err(MigError::BadArguments.into());
+            return Err(Reason::SocketInUse { bundle }.with(MigError::BadArguments));
         }
         if let Some(connection) = cx.server.connections.get_mut(client) {
             connection.app = Some(AppConnection::new(bundle.clone(), event_port));
@@ -65,7 +64,8 @@ impl Handler for ConnectionGetPidAndVersion {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let pid = cx.server.pid_of(self.cid).ok_or(MigError::BadArguments)?;
+        let pid = cx.server.pid_of(self.cid);
+        let pid = pid.ok_or(Reason::NoConnection(self.cid).with(MigError::BadArguments))?;
         Ok(ConnectionGetPidAndVersionReply {
             pid,
             version: UnknownWord(0),

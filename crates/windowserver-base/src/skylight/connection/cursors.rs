@@ -8,6 +8,7 @@ use sugarplum_skylight_protocol::message::MigError;
 use crate::Backings;
 use crate::limits::{MAX_CURSORS_PER_CONNECTION, MAX_SESSION_CURSORS};
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::Reason;
 
 /// Keep the name. One that is registered already stays so, as on Big Sur, where the new cursor replaces the old. The seed is
 /// counted here for the cursors that are taken at once. It is not written to the scoreboard, so an app that compares the two
@@ -17,7 +18,7 @@ impl Handler for RegisterCursorImages {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(MigError::BadArguments)?;
+        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
         let Self {
             name,
             for_session,
@@ -30,14 +31,7 @@ impl Handler for RegisterCursorImages {
             (&mut app.cursors, MAX_CURSORS_PER_CONNECTION)
         };
         if names.len() >= max && !name.is_empty() && !names.contains(&name) {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "cursor limit",
-                cid = cx.client.0,
-                "cursor refused: over a limit"
-            );
-            return Err(ReturnCode::CG_FAILURE.into());
+            return Err(Reason::CursorLimit.with(ReturnCode::CG_FAILURE));
         }
         tracing::debug!(
             cid = cx.client.0,

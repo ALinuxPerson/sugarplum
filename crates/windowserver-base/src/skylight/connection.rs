@@ -38,7 +38,7 @@ use crate::limits::{
 };
 use crate::skylight::connection::helpers::space_ids;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
-use crate::skylight::refusal::Refusal;
+use crate::skylight::refusal::{MEMORY_LIMIT, Reason, Refusal};
 use crate::{BackgroundRegion, Backings, ServiceRequest, Window};
 
 pub(super) fn connection_call<B: Backings>(
@@ -141,7 +141,8 @@ impl Handler for ObscureCursor {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let pid = cx.server.pid_of(self.cid);
-        let pid = pid.ok_or(ReturnCode::CG_ILLEGAL_ARGUMENT)?;
+        let pid =
+            pid.ok_or(Reason::NoConnection(self.cid).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
         let hidden = cx.server.obscure_cursor(pid);
         tracing::debug!(pid = pid.0, hidden, "ObscureCursor");
         cx.fx.redraw |= hidden;
@@ -274,7 +275,7 @@ impl Handler for SetPressureConfigurationOverride {
             "SetPressureConfigurationOverride: not acted on"
         );
         if self.reserved != 0 {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
+            return Err(Reason::ReservedWord(self.reserved).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         Ok(())
     }
@@ -392,7 +393,7 @@ impl Handler for GetConnectionProperty {
         let client = cx.client;
         let app = cx.app()?;
         if self.cid != client {
-            return Err(ReturnCode::CG_FAILURE.into());
+            return Err(Reason::OtherConnection(self.cid).with(ReturnCode::CG_FAILURE));
         }
         let value = app.properties.get(&self.name).cloned();
         Ok(ArrayReply::new(value.unwrap_or_default()))
@@ -406,7 +407,7 @@ impl Handler for GetPortStreamOutofline {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(MigError::BadArguments)?;
+        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
         let (stream, records) = app.events.take(MAX_STREAM_REPLY_BYTES);
         app.events.wake_pending = !app.events.is_empty();
         // One line per fetch, which the apple-skylight runner counts.
@@ -440,7 +441,7 @@ impl Handler for GetRealtimeDisplayDataShmemPort {
         let page = cx
             .server
             .page(cx.client, cx.pid, Page::RealtimeDisplayData, cx.fx)
-            .ok_or(MigError::BadArguments)?;
+            .ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?;
         Ok(GetRealtimeDisplayDataShmemPortReply { page })
     }
 }
@@ -462,7 +463,7 @@ impl Handler for SetKeyTranslationTable {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         if self.table.len() > MAX_KEY_TABLE_BYTES {
-            return Err(ReturnCode::CG_FAILURE.into());
+            return Err(Reason::Limit("key translation table bytes").with(ReturnCode::CG_FAILURE));
         }
         if let Err(error) = cx.server.key_translation.set_table(&self.table) {
             peer_warn!(
@@ -515,12 +516,16 @@ impl Handler for SetConnectionProperty {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let client = cx.client;
         let app = cx.app()?;
-        if self.cid != client
-            || self.plist.len() > MAX_CONNECTION_PROPERTY_BYTES
-            || (!app.properties.contains_key(&self.key)
-                && app.properties.len() >= MAX_CONNECTION_PROPERTIES)
+        if self.cid != client {
+            return Err(Reason::OtherConnection(self.cid).with(ReturnCode::CG_FAILURE));
+        }
+        if self.plist.len() > MAX_CONNECTION_PROPERTY_BYTES {
+            return Err(Reason::Limit("connection property bytes").with(ReturnCode::CG_FAILURE));
+        }
+        if !app.properties.contains_key(&self.key)
+            && app.properties.len() >= MAX_CONNECTION_PROPERTIES
         {
-            return Err(ReturnCode::CG_FAILURE.into());
+            return Err(Reason::Limit("connection properties").with(ReturnCode::CG_FAILURE));
         }
         app.properties.insert(self.key, self.plist);
         Ok(())
@@ -535,15 +540,16 @@ impl Handler for SetAuxConn {
         cx.app()?;
         let Self { psn, cid } = self;
         if cx.server.connections.application(psn).is_none() {
-            return Err(ReturnCode::PROC_NOT_FOUND.into());
+            return Err(Reason::NoProcess(psn).with(ReturnCode::PROC_NOT_FOUND));
         }
         if cx.server.application_of(cx.client) != Some(psn) {
-            return Err(ReturnCode::CG_INVALID_CONNECTION.into());
+            return Err(Reason::OtherProcess(psn).with(ReturnCode::CG_INVALID_CONNECTION));
         }
         let aux = cx.server.connections.app_mut(cid);
-        let aux = aux.ok_or(ReturnCode::CG_INVALID_CONNECTION)?;
+        let aux = aux.ok_or(Reason::NoConnection(cid).with(ReturnCode::CG_INVALID_CONNECTION))?;
         if aux.psn().is_some_and(|other| other != psn) {
-            return Err(ReturnCode::CG_INVALID_OPERATION.into());
+            return Err(Reason::ConnectionOfOtherProcess { cid, psn }
+                .with(ReturnCode::CG_INVALID_OPERATION));
         }
         aux.auxiliary_of = Some(psn);
         Ok(())
@@ -571,11 +577,11 @@ impl Handler for SetEventCapture {
 
         cx.app()?;
         if self.wid != WindowId::NONE && cx.server.find_window(self.wid).is_none() {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
+            return Err(Reason::NoWindow(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         let capture = (!self.mask.is_empty()).then_some(self);
         if capture.is_some() && cx.server.connections.events_are_captured_from(cx.client) {
-            return Err(CAPTURED.into());
+            return Err(Reason::EventsCaptured.with(CAPTURED));
         }
         cx.app()?.event_capture = capture;
         tracing::debug!(cid = cx.client.0, request = ?self, "event capture kept, not acted on");

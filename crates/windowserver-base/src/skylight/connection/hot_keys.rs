@@ -13,6 +13,7 @@ use sugarplum_skylight_protocol::connection::{
 use crate::Backings;
 use crate::limits::{MAX_HOT_KEYS_PER_CONNECTION, MAX_OWN_HOT_KEYS_PER_CONNECTION};
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::Reason;
 
 /// Turn a symbolic hot key on or off for the session. Apple's server also tells its clients of a change (notification `0x2f9`
 /// for off, `0x2fa` for on), which this one does not.
@@ -22,7 +23,7 @@ impl Handler for SetSymbolicHotKeyEnabled {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let Self { hot_key, enabled } = self;
         if hot_key > LAST_SYMBOLIC_HOT_KEY {
-            return Err(ReturnCode::CG_RANGE_CHECK.into());
+            return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_RANGE_CHECK));
         }
         let changed = if enabled {
             cx.server.disabled_hot_keys.remove(&hot_key)
@@ -45,7 +46,7 @@ impl Handler for GetSymbolicHotKeyRepresentation {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let hot_key = self.hot_key;
-        let representation = cx.server.symbolic_hot_key::<Self>(cx.client, hot_key)?;
+        let representation = cx.server.symbolic_hot_key(hot_key)?;
         Ok(GetSymbolicHotKeyRepresentationReply {
             hot_key,
             representation,
@@ -58,11 +59,9 @@ impl Handler for GetSymbolicHotKeyValue {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let pressed = cx
-            .server
-            .symbolic_hot_key::<Self>(cx.client, self.hot_key)?;
+        let pressed = cx.server.symbolic_hot_key(self.hot_key)?;
         let HotKeyTrigger::Key(key) = pressed.trigger else {
-            return Err(ReturnCode::CG_RANGE_CHECK.into());
+            return Err(Reason::HotKeyWithoutKey(self.hot_key).with(ReturnCode::CG_RANGE_CHECK));
         };
         Ok(GetSymbolicHotKeyValueReply { key })
     }
@@ -73,12 +72,9 @@ impl Handler for GetSymbolicHotKeyValuesAndStates {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if self
-            .hot_keys
-            .iter()
-            .any(|&hot_key| hot_key > LAST_SYMBOLIC_HOT_KEY)
-        {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
+        let mut unknown = self.hot_keys.iter().copied();
+        if let Some(hot_key) = unknown.find(|&hot_key| hot_key > LAST_SYMBOLIC_HOT_KEY) {
+            return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         let hot_keys = self
             .hot_keys
@@ -86,7 +82,7 @@ impl Handler for GetSymbolicHotKeyValuesAndStates {
             .map(|&hot_key| {
                 let enabled = cx.server.symbolic_hot_key_enabled(hot_key);
                 cx.server
-                    .symbolic_hot_key::<Self>(cx.client, hot_key)
+                    .symbolic_hot_key(hot_key)
                     .map(|representation| HotKeyState {
                         key: representation.trigger.as_key(),
                         enabled,
@@ -106,7 +102,9 @@ impl Handler for SetSymbolicHotKeyWithOption {
         if !app.hot_keys.contains_key(&self.hot_key)
             && app.hot_keys.len() >= MAX_HOT_KEYS_PER_CONNECTION
         {
-            return Err(ReturnCode::CG_FAILURE.into());
+            return Err(
+                Reason::Limit("symbolic hot keys per connection").with(ReturnCode::CG_FAILURE)
+            );
         }
         app.hot_keys.insert(self.hot_key, self);
         Ok(())
@@ -126,12 +124,12 @@ impl Handler for SetHotKey {
             "SetHotKey: kept, no event is sent for it"
         );
         if !self.has_valid_modifiers() {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
+            return Err(Reason::HotKeyModifiers(self.id).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         if !app.own_hot_keys.contains_key(&self.id)
             && app.own_hot_keys.len() >= MAX_OWN_HOT_KEYS_PER_CONNECTION
         {
-            return Err(ReturnCode::CG_FAILURE.into());
+            return Err(Reason::Limit("hot keys per connection").with(ReturnCode::CG_FAILURE));
         }
         app.own_hot_keys.insert(self.id, self);
         Ok(())
@@ -144,7 +142,8 @@ impl Handler for RemoveHotKey {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let removed = cx.app()?.own_hot_keys.remove(&self.id);
-        removed.map(|_| ()).ok_or(ReturnCode::CG_RANGE_CHECK.into())
+        let removed = removed.ok_or(Reason::NoHotKey(self.id).with(ReturnCode::CG_RANGE_CHECK));
+        removed.map(|_| ())
     }
 }
 
@@ -156,25 +155,27 @@ impl Handler for RegisterForKey {
         cx.app()?;
         let Self { psn, key, register } = self;
         if key > SpecialKey::LAST {
-            return Err(ReturnCode::PARAM_ERR.into());
+            return Err(Reason::NoSpecialKey(key).with(ReturnCode::PARAM_ERR));
         }
         if cx.server.connections.application(psn).is_none() {
-            return Err(ReturnCode::PROC_NOT_FOUND.into());
+            return Err(Reason::NoProcess(psn).with(ReturnCode::PROC_NOT_FOUND));
         }
         let holder = cx.server.session.special_keys.get(&key);
         let holder = holder.map(|&(psn, _)| psn);
         if !register {
             if holder != Some(psn) {
-                return Err(ReturnCode::CG_INVALID_OPERATION.into());
+                return Err(
+                    Reason::SpecialKeyNotHeld { key, psn }.with(ReturnCode::CG_INVALID_OPERATION)
+                );
             }
             cx.server.session.special_keys.remove(&key);
             return Ok(());
         }
         if cx.server.application_of(cx.client) != Some(psn) {
-            return Err(ReturnCode::CG_INVALID_OPERATION.into());
+            return Err(Reason::OtherProcess(psn).with(ReturnCode::CG_INVALID_OPERATION));
         }
-        if holder.is_some_and(|holder| holder != psn) {
-            return Err(ReturnCode::CG_NONE_AVAILABLE.into());
+        if let Some(holder) = holder.filter(|&holder| holder != psn) {
+            return Err(Reason::SpecialKeyTaken { key, holder }.with(ReturnCode::CG_NONE_AVAILABLE));
         }
         cx.server.session.special_keys.insert(key, (psn, cx.client));
         Ok(())

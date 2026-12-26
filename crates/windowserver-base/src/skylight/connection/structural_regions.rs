@@ -13,6 +13,7 @@ use crate::limits::{
     MAX_BLOB_BYTES, MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
 };
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::{Reason, status};
 use crate::structural_regions::StructuralRegion;
 
 /// A range of ids for this connection alone. Ranges never overlap, so an id names one connection's region.
@@ -21,7 +22,7 @@ impl Handler for ReserveStructuralRegionIDRange {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(MigError::BadArguments)?;
+        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
         let count = u64::from(self.count.max(1));
         let reserved: u64 = app
             .structural_ranges
@@ -30,9 +31,10 @@ impl Handler for ReserveStructuralRegionIDRange {
             .sum();
         let first = cx.server.next_structural_id;
         let end = first.0.checked_add(count).map(StructuralRegionId);
-        let end = end.ok_or(ReturnCode::CG_FAILURE)?;
+        let end = end.ok_or(Reason::Limit("structural region ids").with(ReturnCode::CG_FAILURE))?;
         if reserved.saturating_add(count) > MAX_RESERVED_STRUCTURAL_IDS {
-            return Err(ReturnCode::CG_FAILURE.into());
+            let reason = Reason::Limit("structural region ids per connection");
+            return Err(reason.with(ReturnCode::CG_FAILURE));
         }
         app.structural_ranges.push(first..end);
         cx.server.next_structural_id = end;
@@ -118,20 +120,23 @@ impl Handler for TrackingRegionSetForceConfig {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
+        let bytes = self.configuration.byte_len();
         let checked = match cx.server.structural.get(&self.id) {
-            None => Err(ReturnCode::CG_ILLEGAL_ARGUMENT),
+            None => Err(Reason::NoRegion(self.id).with(ReturnCode::CG_ILLEGAL_ARGUMENT)),
             Some(region) if cx.server.pid_of(region.owner) != Some(cx.pid) => {
-                Err(ReturnCode::CG_INVALID_OPERATION)
+                Err(Reason::OtherRegion(self.id).with(ReturnCode::CG_INVALID_OPERATION))
             }
-            Some(_) if !self.configuration.is_valid() => Err(ReturnCode::CG_FAILURE),
+            Some(_) if !self.configuration.is_valid() => {
+                Err(Reason::PressureConfiguration { bytes }.with(ReturnCode::CG_FAILURE))
+            }
             Some(_) => Ok(()),
         };
         tracing::debug!(
             id = self.id.0,
-            bytes = self.configuration.byte_len(),
-            status = checked.err().unwrap_or(ReturnCode::SUCCESS).0,
+            bytes,
+            status = status(&checked).0,
             "TrackingRegionSetForceConfig: not acted on"
         );
-        checked.map_err(Into::into)
+        checked
     }
 }

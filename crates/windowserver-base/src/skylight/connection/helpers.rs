@@ -8,9 +8,9 @@ use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
 use sugarplum_skylight_protocol::connection::{
     HotKeyRepresentation, HotKeyTrigger, KeyEquivalent, LAST_SYMBOLIC_HOT_KEY,
 };
-use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::display_state::DisplayRecord;
 
+use crate::skylight::refusal::{Reason, Refusal};
 use crate::skylight::session::system_state;
 use crate::structural_regions::StructuralRegion;
 use crate::{
@@ -60,13 +60,12 @@ impl<B: Backings> WindowServer<B> {
         displays.into_iter().find(|display| display.id == id)
     }
 
-    /// How a symbolic hot key is pressed, or the status that refuses the request `R` for it: 1007 for an id past the last
+    /// How a symbolic hot key is pressed, or why a request for it is refused: 1007 for an id past the last
     /// one, and 1000 for one this server has no default for, which Apple's has.
-    pub(super) fn symbolic_hot_key<R: RequestMessage>(
-        &mut self,
-        client: ConnectionId,
+    pub(super) fn symbolic_hot_key(
+        &self,
         hot_key: SymbolicHotKey,
-    ) -> Result<HotKeyRepresentation, ReturnCode> {
+    ) -> Result<HotKeyRepresentation, Refusal> {
         /// What a symbolic hot key is pressed with before anyone changes it: an entry of the defaults table in Apple's
         /// server. Only those a recorded client asks about are here. Nothing in this server changes one.
         const fn default_hot_key(hot_key: SymbolicHotKey) -> Option<HotKeyRepresentation> {
@@ -104,20 +103,10 @@ impl<B: Backings> WindowServer<B> {
         }
 
         if hot_key > LAST_SYMBOLIC_HOT_KEY {
-            return Err(ReturnCode::CG_RANGE_CHECK);
+            return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_RANGE_CHECK));
         }
-        default_hot_key(hot_key).ok_or_else(|| {
-            peer_warn!(
-                self,
-                client,
-                "symbolic hot key without a default",
-                cid = client.0,
-                hot_key = hot_key.0,
-                routine = R::routine().map(|routine| routine.name),
-                "symbolic hot key request refused: this server has no default for the hot key"
-            );
-            ReturnCode::CG_FAILURE
-        })
+        default_hot_key(hot_key)
+            .ok_or(Reason::HotKeyWithoutDefault(hot_key).with(ReturnCode::CG_FAILURE))
     }
 
     /// Whether a symbolic hot key is on: every one the server knows of, until a client turns it off.

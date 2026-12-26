@@ -148,8 +148,8 @@ impl<B: Backings> WindowServer<B> {
     /// else at `debug`.
     fn log_refusal(&mut self, client: ConnectionId, pid: Pid, id: MessageId, refusal: &Refusal) {
         let Refusal { code, reason } = refusal;
-        // Its lines are written already, for an unhandled routine in the form the harness reads.
-        if matches!(reason, Reason::Unhandled | Reason::Unexplained) {
+        // Its lines are written already, in the form the harness reads.
+        if matches!(reason, Reason::Unhandled) {
             return;
         }
         macro_rules! log {

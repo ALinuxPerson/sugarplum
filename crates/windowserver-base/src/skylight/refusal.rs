@@ -4,11 +4,15 @@
 //! The status is not a property of the reason: Apple's server has different ones for the same cause in different routines.
 
 use sugarplum_models::{
-    DesktopPoint, OrderMode, PortKind, ReturnCode, SpaceId, SurfaceId, WindowId,
+    ColorSpaceId, ConnectionId, DesktopPoint, DisplayId, KeyFocusId, OrderMode, Pid, PortKind,
+    ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId, SurfaceId, SymbolicHotKey,
+    WindowId,
 };
+use sugarplum_skylight_protocol::connection::{HotKeyId, SpecialKey};
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
-use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::request::Rejection;
+use sugarplum_skylight_protocol::session::NotifyKind;
+use sugarplum_skylight_protocol::session::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::spaces::{NewSpaceType, SpaceCreateOptions};
 use sugarplum_skylight_protocol::window::WindowRight;
 
@@ -36,6 +40,39 @@ pub(super) enum Reason {
     // The sender, and other connections and processes.
     #[error("the sender has no connection")]
     NotConnected,
+    #[error("a connection for {bundle:?} without a pid")]
+    NoSenderPid { bundle: String },
+    #[error("a connection for {bundle:?} on a socket that has one")]
+    SocketInUse { bundle: String },
+    #[error("there is no connection {0}")]
+    NoConnection(ConnectionId),
+    #[error("connection {0} is not the sender's")]
+    OtherConnection(ConnectionId),
+    #[error("connection {cid} is part of another process than {psn}")]
+    ConnectionOfOtherProcess {
+        cid: ConnectionId,
+        psn: ProcessSerialNumber,
+    },
+    #[error("the sender has registered no application")]
+    NoApplication,
+    #[error("there is no process {0}")]
+    NoProcess(ProcessSerialNumber),
+    #[error("process {0} is not the sender's")]
+    OtherProcess(ProcessSerialNumber),
+    #[error("there is no process {0} to bring to the front")]
+    NoFrontProcess(ProcessSerialNumber),
+    #[error("an application {psn} for pid {pid}, which is not the sender's")]
+    ApplicationOfOtherPid { pid: Pid, psn: ProcessSerialNumber },
+    #[error("an application with the reserved number {0}")]
+    ReservedProcess(ProcessSerialNumber),
+    #[error("an application {0}, which another connection has registered")]
+    TakenProcess(ProcessSerialNumber),
+    #[error("another connection is the universal owner")]
+    UniversalOwnerTaken,
+    #[error("a broadcast of kind {} from a connection that is not the universal owner", .0.0)]
+    NotUniversalOwner(NotifyKind),
+    #[error("a broadcast of kind {}, which is not for clients", .0.0)]
+    NotABroadcast(NotifyKind),
 
     // Limits.
     #[error("over the limit of {0}")]
@@ -52,6 +89,12 @@ pub(super) enum Reason {
     },
     #[error("over the limit of surfaces: window {wid} has {held}")]
     SurfaceLimit { wid: WindowId, held: usize },
+    #[error("over the limit of cursors")]
+    CursorLimit,
+    #[error("over the limit of times a connection can take the keys")]
+    KeyFocusLimit,
+    #[error("over the limit of color spaces, with one of {bytes} bytes")]
+    ColorSpaceLimit { bytes: usize },
 
     // Windows and surfaces.
     #[error("there is no window {0}")]
@@ -80,8 +123,17 @@ pub(super) enum Reason {
     SurfaceContent(u32),
 
     // Displays and Spaces.
+    #[error("there is no display {0}")]
+    NoDisplay(DisplayId),
     #[error("there is no display {0:?}")]
     NoDisplayNamed(DisplayIdentifier),
+    #[error("display {display} has no unit {}", .unit.0)]
+    NoDisplayUnit {
+        display: DisplayId,
+        unit: DisplayUnit,
+    },
+    #[error("display {0} has no mode")]
+    NoDisplayMode(DisplayId),
     #[error("there is no Space {0}")]
     NoSpace(SpaceId),
     #[error("none of the {0} Spaces exists")]
@@ -95,9 +147,51 @@ pub(super) enum Reason {
         held: usize,
     },
 
-    /// Until every handler says why: the place that refuses the request logs it.
-    #[error("no reason was given")]
-    Unexplained,
+    // Keys and events.
+    #[error("there is no symbolic hot key {0}")]
+    NoSymbolicHotKey(SymbolicHotKey),
+    #[error("this server has no default for symbolic hot key {0}")]
+    HotKeyWithoutDefault(SymbolicHotKey),
+    #[error("symbolic hot key {0} is not pressed with a key")]
+    HotKeyWithoutKey(SymbolicHotKey),
+    #[error("the connection has no hot key {}", .0.0)]
+    NoHotKey(HotKeyId),
+    #[error("hot key {} has modifiers that no hot key can have", .0.0)]
+    HotKeyModifiers(HotKeyId),
+    #[error("there is no special key {}", .0.0)]
+    NoSpecialKey(SpecialKey),
+    #[error("process {psn} has not registered for special key {}", .key.0)]
+    SpecialKeyNotHeld {
+        key: SpecialKey,
+        psn: ProcessSerialNumber,
+    },
+    #[error("process {holder} has registered for special key {}", .key.0)]
+    SpecialKeyTaken {
+        key: SpecialKey,
+        holder: ProcessSerialNumber,
+    },
+    #[error("the sender is the front process and has the keys already")]
+    HasKeyFocus,
+    #[error("the sender has not taken the keys with id {0}")]
+    NoKeyFocus(KeyFocusId),
+    #[error("another connection has all events to itself")]
+    EventsCaptured,
+    #[error("there is no structural region {0}")]
+    NoRegion(StructuralRegionId),
+    #[error("structural region {0} is another process's")]
+    OtherRegion(StructuralRegionId),
+    #[error("a pressure configuration of {bytes} bytes that is not valid")]
+    PressureConfiguration { bytes: usize },
+    #[error("a reserved word is {0}, not 0")]
+    ReservedWord(u64),
+
+    // Color spaces.
+    #[error("there is no color space {0}")]
+    NoColorSpace(ColorSpaceId),
+    #[error("a color space of {bytes} bytes is too long")]
+    LongColorSpace { bytes: usize },
+    #[error("a color space of {bytes} bytes is not a property list this server reads")]
+    UnreadableColorSpace { bytes: usize },
 }
 
 /// Every connection has a number of handles for the memory the relay makes for it, and this one has used them all.
@@ -125,27 +219,28 @@ impl Reason {
             Self::NoRoutine(_) => Some("unknown Mach message id"),
             Self::Rejected(_) => Some("refused a Mach request"),
             Self::UnboundPort => Some("connection port of another pid"),
+            Self::NoSenderPid { .. } => Some("NewConnectionPort without a pid"),
+            Self::SocketInUse { .. } => Some("NewConnectionPort on a bound socket"),
+            Self::NoFrontProcess(_) => Some("SetFrontProcess for an unknown process"),
+            Self::ApplicationOfOtherPid { .. }
+            | Self::ReservedProcess(_)
+            | Self::TakenProcess(_) => Some("CreateApplication refused"),
+            Self::UniversalOwnerTaken => Some("second universal owner"),
+            Self::NotUniversalOwner(_) | Self::NotABroadcast(_) => Some("broadcast refused"),
             Self::WindowLimit { .. } => Some("window limit"),
             Self::BackingLimit { .. } => Some("backing limit"),
             Self::SurfaceLimit { .. } => Some("surface limit"),
+            Self::CursorLimit => Some("cursor limit"),
+            Self::KeyFocusLimit => Some("key focus limit"),
+            Self::ColorSpaceLimit { .. } => Some("color space limit"),
+            Self::LongColorSpace { .. } | Self::UnreadableColorSpace { .. } => {
+                Some("color space refused")
+            }
             // `changeable_or_ignored` warns of the same kind.
             Self::SurfaceOfOtherWindow(_) => Some("surface of another window"),
             Self::SpaceCreate { .. } => Some("SpaceCreate refused"),
+            Self::HotKeyWithoutDefault(_) => Some("symbolic hot key without a default"),
             _ => None,
         }
-    }
-}
-
-/// Until every handler says why.
-impl From<ReturnCode> for Refusal {
-    fn from(code: ReturnCode) -> Self {
-        Reason::Unexplained.with(code)
-    }
-}
-
-/// Until every handler says why.
-impl From<MigError> for Refusal {
-    fn from(error: MigError) -> Self {
-        Reason::Unexplained.with(error)
     }
 }

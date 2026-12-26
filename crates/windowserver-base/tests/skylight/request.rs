@@ -1,6 +1,8 @@
 //! What every request goes through: the errors it is refused with, and the warnings a client can cause.
 
-use sugarplum_models::{BackingType, ConnectionId, MessageId, PortKind, WindowId, WindowTags};
+use sugarplum_models::{
+    BackingType, ConnectionId, MessageId, PortKind, ProcessSerialNumber, WindowId, WindowTags,
+};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::WindowServer;
@@ -142,6 +144,35 @@ fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_a
         ],
         "first connection: warn, debug, debug; second connection: warn; the same kind again: debug. Seen: {unknown:?}"
     );
+}
+
+#[test]
+fn a_refusal_that_is_a_warning_warns_once_whatever_the_client_sends() {
+    use sugarplum_skylight_protocol::session::{SetFrontProcess, Word};
+    let lines = refusals(|| {
+        let mut server = server();
+        let client = connect(&mut server, 2500, "com.apple.calculator");
+        for low in [0x5001, 0x6001] {
+            let request = SetFrontProcess {
+                psn: ProcessSerialNumber { high: 0, low },
+                options: Word(0),
+                window: Word(0),
+            };
+            let payload = request.encode();
+            let _ = send(&mut server, client, 2500, 5, PortKind::Connection, &payload);
+        }
+    });
+    let line = |psn: &str| {
+        format!(
+            "Mach request refused routine=\"SetFrontProcess\" id={} cid={FIRST} pid=2500 code=-600 reason=there is no process {psn} to bring to the front",
+            SetFrontProcess::ID
+        )
+    };
+    let expected = [
+        (Level::WARN, line("0x0:0x5001")),
+        (Level::DEBUG, line("0x0:0x6001")),
+    ];
+    assert_eq!(lines, expected);
 }
 
 #[test]

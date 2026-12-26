@@ -9,6 +9,7 @@ use sugarplum_skylight_protocol::connection::{
 use crate::Backings;
 use crate::limits::MAX_KEY_FOCUS_PER_CONNECTION;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::Reason;
 
 /// The process that took the keys or else the front app, if it registered an application.
 impl Handler for GetKeyFocusProcess {
@@ -36,22 +37,15 @@ impl Handler for StealKeyFocusReturningID {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         if cx.server.application_of(cx.client).is_none() {
-            return Err(ReturnCode::PROC_NOT_FOUND.into());
+            return Err(Reason::NoApplication.with(ReturnCode::PROC_NOT_FOUND));
         }
         if cx.server.key_focus_count(cx.client) >= MAX_KEY_FOCUS_PER_CONNECTION {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "key focus limit",
-                cid = cx.client.0,
-                "StealKeyFocusReturningID refused: over the limit"
-            );
-            return Err(ReturnCode::CG_FAILURE.into());
+            return Err(Reason::KeyFocusLimit.with(ReturnCode::CG_FAILURE));
         }
         let taken = cx.server.take_key_focus(cx.client, self.options, cx.fx);
         cx.server.tell_clients(cx.fx);
         Ok(StealKeyFocusReturningIDReply {
-            id: taken.ok_or(ReturnCode::CG_INVALID_OPERATION)?,
+            id: taken.ok_or(Reason::HasKeyFocus.with(ReturnCode::CG_INVALID_OPERATION))?,
         })
     }
 }
@@ -64,15 +58,15 @@ impl Handler for ReleaseKeyFocusWithID {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         if cx.server.application_of(cx.client).is_none() {
-            return Err(ReturnCode::PROC_NOT_FOUND.into());
+            return Err(Reason::NoApplication.with(ReturnCode::PROC_NOT_FOUND));
         }
         if self.id == KeyFocusId(0) {
-            return Err(ReturnCode::PARAM_ERR.into());
+            return Err(Reason::NoKeyFocus(self.id).with(ReturnCode::PARAM_ERR));
         }
         let released = cx.server.release_key_focus(cx.client, self.id, cx.fx);
         cx.server.tell_clients(cx.fx);
         if !released {
-            return Err(ReturnCode::CG_INVALID_OPERATION.into());
+            return Err(Reason::NoKeyFocus(self.id).with(ReturnCode::CG_INVALID_OPERATION));
         }
         Ok(())
     }

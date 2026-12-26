@@ -8,6 +8,7 @@ use sugarplum_skylight_protocol::replies::{ArrayReply, WordsReply};
 use crate::Backings;
 use crate::limits::MAX_COLOR_SPACE_BYTES;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::Reason;
 
 /// The serialized color space for an identifier: a recorded or a registered one.
 impl Handler for CopyColorSpace {
@@ -15,7 +16,8 @@ impl Handler for CopyColorSpace {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let color_space = cx.server.color_spaces.get(self.id);
-        Ok(ArrayReply::new(color_space.ok_or(MigError::BadArguments)?))
+        let refusal = Reason::NoColorSpace(self.id).with(MigError::BadArguments);
+        Ok(ArrayReply::new(color_space.ok_or(refusal)?))
     }
 }
 
@@ -26,28 +28,16 @@ impl Handler for RegisterColorSpace {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let color_space = &self.color_space;
+        let bytes = color_space.byte_len();
         // The size is checked before the bytes are read.
-        if color_space.byte_len() > MAX_COLOR_SPACE_BYTES || !color_space.is_readable() {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "color space refused",
-                cid = cx.client.0,
-                len = color_space.byte_len(),
-                "color space refused: not a property list this server reads"
-            );
-            return Err(ReturnCode::CG_FAILURE.into());
+        if bytes > MAX_COLOR_SPACE_BYTES {
+            return Err(Reason::LongColorSpace { bytes }.with(ReturnCode::CG_FAILURE));
+        }
+        if !color_space.is_readable() {
+            return Err(Reason::UnreadableColorSpace { bytes }.with(ReturnCode::CG_FAILURE));
         }
         let Some(id) = cx.server.color_spaces.register(color_space) else {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "color space limit",
-                cid = cx.client.0,
-                len = color_space.byte_len(),
-                "color space refused: over a limit"
-            );
-            return Err(ReturnCode::CG_FAILURE.into());
+            return Err(Reason::ColorSpaceLimit { bytes }.with(ReturnCode::CG_FAILURE));
         };
         Ok(WordsReply::new([id.0]))
     }

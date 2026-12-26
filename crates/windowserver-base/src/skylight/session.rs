@@ -20,13 +20,14 @@ use sugarplum_skylight_protocol::session::{
     GetSystemUIHasRTLDirection, GetWindowServerTimebase, GetWindowServerTimebaseReply,
     InitialEnableOfDisplayUpdates, NotifyKind, PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionWindowModificationNotifications, PostBroadcastNotification,
-    ProcessNotificationMask, RECORDED_DEVICES, ServerMightHaveAcceleration, SessionDeathWatchPort,
+    RECORDED_DEVICES, ServerMightHaveAcceleration, SessionDeathWatchPort,
     SessionDeathWatchPortReply, SetConnectionNotifyInterests, SetDockRectWithReason,
     SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
     SetProcessNotifyInterests, SetUniversalOwner, Word,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::Reason;
 use crate::skylight::session::helpers::{PARAM_ERR, PROC_NOT_FOUND};
 use crate::{Application, Backings, DockPlace};
 
@@ -84,7 +85,8 @@ impl Handler for PackagesEnableConnectionWindowModificationNotifications {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let app = cx.server.connections.app_mut(cx.client);
-        app.ok_or(MigError::BadArguments)?.window_modification = self.enable != Word(0);
+        app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?
+            .window_modification = self.enable != Word(0);
         // True until a window of the connection has been modified, which nothing records yet.
         Ok(true)
     }
@@ -96,7 +98,8 @@ impl Handler for PackagesEnableConnectionOcclusionNotifications {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let app = cx.server.connections.app_mut(cx.client);
-        app.ok_or(MigError::BadArguments)?.occlusion = self.enable != Word(0);
+        app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?
+            .occlusion = self.enable != Word(0);
         // False until a window of the connection has been occluded, which nothing records yet.
         Ok(false)
     }
@@ -107,18 +110,14 @@ impl Handler for SetNotifications {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let refused = |status| SetNotificationsReply {
-            status,
-            word: ProcessNotificationMask::empty(),
-        };
         let Some((owner, _)) = cx.server.connections.application(self.psn) else {
-            return Ok(refused(PROC_NOT_FOUND));
+            return Err(Reason::NoProcess(self.psn).with(PROC_NOT_FOUND));
         };
         if owner != cx.client {
-            return Ok(refused(PARAM_ERR));
+            return Err(Reason::OtherProcess(self.psn).with(PARAM_ERR));
         }
         let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(MigError::BadArguments)?;
+        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
         app.notifications = self.apply(app.notifications);
         Ok(SetNotificationsReply {
             status: ReturnCode::SUCCESS,
@@ -137,19 +136,22 @@ impl Handler for CreateApplication {
         // it. It checks only that the psn is none of the reserved values and not another connection's.
         let reserved =
             self.psn.high == 0 && self.psn.low <= ProcessSerialNumber::CURRENT_PROCESS.low;
-        if self.pid != cx.pid
-            || reserved
-            || cx
-                .server
-                .connections
-                .application(self.psn)
-                .is_some_and(|(owner, _)| owner != cx.client)
-        {
-            peer_warn!(cx.server, cx.client, "CreateApplication refused", pid = cx.pid.0, app_pid = self.pid.0, psn = %self.psn, "CreateApplication refused");
-            return Err(MigError::BadArguments.into());
+        let owner = cx.server.connections.application(self.psn);
+        let refused = if self.pid != cx.pid {
+            let (pid, psn) = (self.pid, self.psn);
+            Some(Reason::ApplicationOfOtherPid { pid, psn })
+        } else if reserved {
+            Some(Reason::ReservedProcess(self.psn))
+        } else if owner.is_some_and(|(owner, _)| owner != cx.client) {
+            Some(Reason::TakenProcess(self.psn))
+        } else {
+            None
+        };
+        if let Some(reason) = refused {
+            return Err(reason.with(MigError::BadArguments));
         }
         let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(MigError::BadArguments)?;
+        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
         tracing::info!(pid = cx.pid.0, psn = %self.psn, name = %self.name, "Mach application");
         app.application = Some(Application {
             psn: self.psn,
@@ -168,10 +170,9 @@ impl Handler for SetFrontProcess {
             cx.pid
         } else {
             let Some((_, target)) = cx.server.connections.application(self.psn) else {
-                peer_warn!(cx.server, cx.client, "SetFrontProcess for an unknown process", cid = cx.client.0, psn = %self.psn, "SetFrontProcess for an unknown process");
                 // `procNotFound` is the Carbon status for a psn nobody registered (as `SetNotifications` answers it), not a
                 // MIG error.
-                return Err(PROC_NOT_FOUND.into());
+                return Err(Reason::NoFrontProcess(self.psn).with(PROC_NOT_FOUND));
             };
             target
         };
@@ -306,14 +307,7 @@ impl Handler for SetUniversalOwner {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         if !cx.server.claim_universal_owner(cx.client) {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "second universal owner",
-                cid = cx.client.0,
-                "SetUniversalOwner refused: another connection is the universal owner"
-            );
-            return Err(ReturnCode::CG_FAILURE.into());
+            return Err(Reason::UniversalOwnerTaken.with(ReturnCode::CG_FAILURE));
         }
         Ok(())
     }
@@ -335,7 +329,7 @@ impl Handler for EventAppUnresponsiveStatus {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         if cx.server.connections.application(self.psn).is_none() {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
+            return Err(Reason::NoProcess(self.psn).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         Ok(EventAppUnresponsiveStatusReply::default())
     }
@@ -384,16 +378,11 @@ impl Handler for PostBroadcastNotification {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let Self { kind, payload } = self;
-        if !(cx.server.is_universal_owner(cx.client) && NotifyKind::BROADCASTS.contains(&kind)) {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "broadcast refused",
-                cid = cx.client.0,
-                kind = kind.0,
-                "PostBroadcastNotification refused: not the universal owner, or a kind that is not for clients"
-            );
-            return Err(ReturnCode::CG_FAILURE.into());
+        if !cx.server.is_universal_owner(cx.client) {
+            return Err(Reason::NotUniversalOwner(kind).with(ReturnCode::CG_FAILURE));
+        }
+        if !NotifyKind::BROADCASTS.contains(&kind) {
+            return Err(Reason::NotABroadcast(kind).with(ReturnCode::CG_FAILURE));
         }
         let sequence = cx.server.session.next_notification();
         tracing::debug!(
@@ -420,6 +409,7 @@ mod tests {
     use sugarplum_skylight_protocol::connection::DisplayChangedSeedCheckValidity;
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::routine::ReplyMessage;
+    use sugarplum_skylight_protocol::session::ProcessNotificationMask;
     use sugarplum_skylight_protocol::session::display_state::{
         DisplayStateSeed, DisplaySystemState,
     };

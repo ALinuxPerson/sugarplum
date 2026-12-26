@@ -10,11 +10,12 @@ use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::{MigError, error_reply};
 use sugarplum_skylight_protocol::request::{self, Call, Rejection};
-use sugarplum_skylight_protocol::routine::{RequestMessage, routine_by_id};
+use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::InitialEnableOfDisplayUpdates;
 
-use crate::skylight::helpers::{Answer, Outcome, done, reply};
-use crate::skylight::{handshake, session};
+use crate::skylight::handler::{Cx, Outcome, log_request};
+use crate::skylight::helpers::{Answer, done};
+use crate::skylight::{handshake, session, status_bar, surface};
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
@@ -95,22 +96,14 @@ impl<B: Backings> WindowServer<B> {
             );
             return Err(MigError::BadArguments);
         }
-        let outcome = Outcome::of(&call);
-        // One line per request for the exploratory run's summary: first use, counts, and how each was answered.
-        tracing::debug!(
-            "mach routine={} id={} port={port:?} pid={} outcome={}",
-            routine_by_id(msgh_id).map_or("?", |routine| routine.name),
-            msgh_id,
-            pid.0,
-            outcome
-        );
-        if outcome == Outcome::Unhandled {
-            let name = routine_by_id(msgh_id).map_or("?", |routine| routine.name);
-            if self.connections.first_unhandled(client, msgh_id) {
-                tracing::info!("unhandled routine={name} id={msgh_id} port={port:?} pid={pid}");
-            } else {
-                tracing::debug!("unhandled routine={name} id={msgh_id} port={port:?} pid={pid}");
-            }
+        let cx = &mut Cx {
+            server: self,
+            client,
+            pid,
+            port,
+        };
+        if let Some(outcome) = Outcome::of(&call) {
+            log_request(msgh_id, cx, outcome);
         }
         match call {
             Call::GetSessionPort(_) => handshake::session_port(),
@@ -155,11 +148,22 @@ impl<B: Backings> WindowServer<B> {
             Call::EventAppUnresponsiveStatus(ask) => self.unresponsive_status(ask),
             // This server shows windows from the start.
             Call::InitialEnableOfDisplayUpdates(_) => done::<InitialEnableOfDisplayUpdates>(),
-            Call::Surface(call) => reply(self.surface_call(client, pid, call)),
+            Call::Surface(call) => Ok(surface::surface_call(call, cx)),
             Call::SetDockRectWithReason(set) => self.set_dock_rect(client, set),
             Call::PostBroadcastNotification(post) => self.broadcast(client, post, fx),
-            Call::StatusBar(call) => self.status_bar_call(&call),
-            Call::Unhandled(_) => Err(MigError::BadId),
+            Call::StatusBar(call) => Ok(status_bar::status_bar_call(call, cx)),
+            Call::Unhandled(routine) => {
+                log_request(msgh_id, cx, Outcome::Unhandled);
+                let name = routine.name;
+                if cx.server.connections.first_unhandled(client, msgh_id) {
+                    tracing::info!("unhandled routine={name} id={msgh_id} port={port:?} pid={pid}");
+                } else {
+                    tracing::debug!(
+                        "unhandled routine={name} id={msgh_id} port={port:?} pid={pid}"
+                    );
+                }
+                Err(MigError::BadId)
+            }
         }
     }
 }

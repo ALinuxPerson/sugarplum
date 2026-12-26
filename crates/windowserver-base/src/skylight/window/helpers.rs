@@ -11,7 +11,8 @@ use sugarplum_skylight_protocol::window::{
     WindowTransformReply,
 };
 
-use crate::skylight::helpers::{Answer, Outcome, reply, words};
+use crate::skylight::handler::Outcome;
+use crate::skylight::helpers::{Answer, reply, words};
 use crate::window::WindowAttributes;
 use crate::{Backings, HitStart, Outgoing, Window, WindowKey, WindowServer};
 

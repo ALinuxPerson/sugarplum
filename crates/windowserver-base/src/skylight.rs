@@ -22,6 +22,7 @@
 
 mod backing;
 mod connection;
+mod handler;
 mod handshake;
 mod helpers;
 mod menu_bar;

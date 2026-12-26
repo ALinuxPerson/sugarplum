@@ -12,7 +12,8 @@ use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::display_state::DisplayRecord;
 
-use crate::skylight::helpers::{Answer, Outcome, reply};
+use crate::skylight::handler::Outcome;
+use crate::skylight::helpers::{Answer, reply};
 use crate::skylight::session::system_state;
 use crate::structural_regions::StructuralRegion;
 use crate::{

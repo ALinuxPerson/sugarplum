@@ -12,7 +12,7 @@ use sugarplum_skylight_protocol::formats::region::Region;
 
 use crate::limits::MAX_BACKING_READS_PER_CONNECTION;
 use crate::memory::BackingRead;
-use crate::skylight::helpers::Outcome;
+use crate::skylight::handler::Outcome;
 use crate::window::BackingGeneration;
 use crate::{Backings, Outgoing, Window, WindowKey, WindowServer};
 

@@ -1,33 +1,22 @@
-//! What the handlers of several groups use: what an answer is, how it is built, and how it is logged.
+//! What the handlers of several groups use: what an answer is, how it is built, and how one is logged that no
+//! [`Handler`](crate::skylight::handler::Handler) gives.
 
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::replies::{StatusReply, WordsReply, WordsRoutine};
 use sugarplum_skylight_protocol::request::Call;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 
-use crate::skylight::{backing, connection, spaces, status_bar, window};
+use crate::skylight::handler::Outcome;
+use crate::skylight::{backing, connection, spaces, window};
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
 /// carries.
 pub(super) type Answer = Result<Option<Vec<u8>>, MigError>;
 
-/// How a routine was answered, for the log line the exploratory run reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
-#[display(rename_all = "lowercase")]
-pub(super) enum Outcome {
-    /// From the server's own state, or by an action on it.
-    Answered,
-    /// Kept on the connection, to drive events later.
-    Stored,
-    /// A stand-in: the content is not known yet.
-    Provisional,
-    /// Not written yet.
-    Unhandled,
-}
-
 impl Outcome {
-    pub(super) const fn of(call: &Call) -> Self {
-        match call {
+    /// The outcome of a call that is not logged by [`run`](crate::skylight::handler::run), which its handler states.
+    pub(super) const fn of(call: &Call) -> Option<Self> {
+        Some(match call {
             Call::GetSessionPort(_)
             | Call::GetCoreGraphicsServerVersion(_)
             | Call::NewConnectionPort(_)
@@ -52,8 +41,7 @@ impl Outcome {
             | Call::EnableOcclusionNotifications(_)
             | Call::CreateApplication(_)
             | Call::SetUniversalOwner(_)
-            | Call::SetDockRectWithReason(_)
-            | Call::Surface(_) => Self::Stored,
+            | Call::SetDockRectWithReason(_) => Self::Stored,
             Call::GetEventShmem(_)
             | Call::GetDisplayShmem(_)
             | Call::GetRealtimeDisplayInfoShmem(_)
@@ -64,9 +52,8 @@ impl Outcome {
             Call::Spaces(call) => spaces::helpers::outcome(call),
             Call::Backing(call) => backing::helpers::outcome(call),
             Call::PostBroadcastNotification(_) => Self::Answered,
-            Call::StatusBar(call) => status_bar::helpers::outcome(call),
-            Call::Unhandled(_) => Self::Unhandled,
-        }
+            Call::Surface(_) | Call::StatusBar(_) | Call::Unhandled(_) => return None,
+        })
     }
 }
 

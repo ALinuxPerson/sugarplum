@@ -2,7 +2,7 @@
 
 use sugarplum_skylight_protocol::spaces::SpaceCall;
 
-use crate::skylight::helpers::Outcome;
+use crate::skylight::handler::Outcome;
 
 pub(in crate::skylight) const fn outcome(call: &SpaceCall) -> Outcome {
     match call {

@@ -1,10 +1,12 @@
 //! Apple's routines for the surfaces of a window, which are kept in the session's state. An app's readback
 //! library draws what they show into the window's frame.
+//!
+//! Every handler first checks that the sender may change the window. If it may not, the status is 1000, or 0 from the
+//! routines that Apple's server answers so whatever happens.
 
-use sugarplum_models::{ConnectionId, OrderMode, Pid, ReturnCode};
-use sugarplum_skylight_protocol::message::status_reply;
-use sugarplum_skylight_protocol::replies::done;
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+mod helpers;
+
+use sugarplum_models::{OrderMode, ReturnCode};
 use sugarplum_skylight_protocol::surface::{
     AddSurface, AddSurfaceReply, BindSurface, OrderSurface, RemoveAllSurfaces, RemoveSurface,
     SetSurfaceOpacity, SetSurfaceResolution, ShapeSurfaceInline, SurfaceCall,
@@ -12,114 +14,78 @@ use sugarplum_skylight_protocol::surface::{
 };
 
 use crate::limits::MAX_SURFACES_PER_WINDOW;
-use crate::{Backings, SurfaceContent, WindowKey, WindowServer};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome, run};
+use crate::skylight::surface::helpers::changeable;
+use crate::{Backings, SurfaceContent};
 
-impl<B: Backings> WindowServer<B> {
-    /// Carry out a surface request and answer it. Only a client that may change the window may change its surfaces. For
-    /// anyone else the status is 1000, or 0 from the routines that Apple's server answers so whatever happens.
-    pub(crate) fn surface_call(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        call: SurfaceCall,
-    ) -> Vec<u8> {
-        use SurfaceCall as S;
-        let (S::Add(AddSurface { wid })
-        | S::Remove(RemoveSurface { wid, .. })
-        | S::RemoveAll(RemoveAllSurfaces { wid })
-        | S::Bind(BindSurface { wid, .. })
-        | S::Order(OrderSurface { wid, .. })
-        | S::Shape(ShapeSurfaceInline { wid, .. })
-        | S::SetOpacity(SetSurfaceOpacity { wid, .. })
-        | S::SetResolution(SetSurfaceResolution { wid, .. })) = call;
-        let key = (pid, wid);
-        let owned = self.may_change_window(client, pid, wid);
-        if !owned {
-            peer_warn!(
-                self,
-                client,
-                "surface of another window",
-                cid = client.0,
-                pid = pid.0,
-                wid = wid.0,
-                "surface request for a window the sender may not change"
-            );
-        }
-        match call {
-            S::Add(_) if owned => self.answer_add_surface(client, key),
-            S::Add(_) => status_reply(AddSurface::ID, ReturnCode::CG_FAILURE),
-            // Big Sur says nothing of a surface that the window does not have.
-            S::Remove(request) if owned => {
-                self.remove_surface(key, request.surface);
-                done::<RemoveSurface>()
-            }
-            S::Remove(_) => status_reply(RemoveSurface::ID, ReturnCode::CG_FAILURE),
-            S::RemoveAll(_) if owned => {
-                self.remove_surfaces(key);
-                done::<RemoveAllSurfaces>()
-            }
-            S::RemoveAll(_) => status_reply(RemoveAllSurfaces::ID, ReturnCode::CG_FAILURE),
-            S::Bind(request) if owned => self.answer_bind_surface(key, request),
-            S::Bind(_) => status_reply(BindSurface::ID, ReturnCode::CG_FAILURE),
-            S::Order(request) => {
-                if let OrderMode::Place(place) = request.place
-                    && owned
-                {
-                    let ordered = self.order_surface(key, request.surface, place, request.relative);
-                    tracing::debug!(wid = wid.0, ?request, ordered, "surface order");
-                }
-                done::<OrderSurface>()
-            }
-            S::Shape(request) => {
-                if owned {
-                    self.set_surface_bounds(key, request.surface, request.bounds);
-                    // The surface is drawn in all of its bounds: no app seen so far sends a shape.
-                    if let Some(shape) = &request.shape {
-                        tracing::debug!(wid = wid.0, ?shape, "surface shape: not kept");
-                    }
-                }
-                done::<ShapeSurfaceInline>()
-            }
-            S::SetOpacity(request) => {
-                if owned {
-                    self.set_surface_opaque(key, request.surface, request.opaque);
-                }
-                done::<SetSurfaceOpacity>()
-            }
-            S::SetResolution(request) => {
-                let set =
-                    owned && self.set_surface_resolution(key, request.surface, request.resolution);
-                tracing::debug!(wid = wid.0, ?request, set, "surface resolution");
-                done::<SetSurfaceResolution>()
-            }
-        }
+pub(super) fn surface_call<B: Backings>(call: SurfaceCall, cx: &mut Cx<'_, B>) -> Option<Vec<u8>> {
+    use SurfaceCall as S;
+    match call {
+        S::Add(request) => run(request, cx),
+        S::Remove(request) => run(request, cx),
+        S::RemoveAll(request) => run(request, cx),
+        S::Bind(request) => run(request, cx),
+        S::Order(request) => run(request, cx),
+        S::Shape(request) => run(request, cx),
+        S::SetOpacity(request) => run(request, cx),
+        S::SetResolution(request) => run(request, cx),
     }
+}
 
-    /// `AddSurface`.
-    fn answer_add_surface(&mut self, client: ConnectionId, key: WindowKey) -> Vec<u8> {
-        let window = self.window(key);
+impl Handler for AddSurface {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let key = changeable(self.wid, cx)?;
+        let window = cx.server.window(key);
         let held = window.map_or(0, |window| window.surfaces().len());
-        let added = (held < MAX_SURFACES_PER_WINDOW).then(|| self.add_surface(key));
+        let added = (held < MAX_SURFACES_PER_WINDOW).then(|| cx.server.add_surface(key));
         let Some(surface) = added.flatten() else {
             peer_warn!(
-                self,
-                client,
+                cx.server,
+                cx.client,
                 "surface limit",
-                cid = client.0,
-                wid = key.1.0,
+                cid = cx.client.0,
+                wid = self.wid.0,
                 held,
                 "surface refused: over a limit"
             );
-            return status_reply(AddSurface::ID, ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE);
         };
-        ReplyMessage::encode(&AddSurfaceReply { surface })
+        Ok(AddSurfaceReply { surface })
     }
+}
 
-    /// `BindSurface`. The context a surface is bound to need not exist yet: this server cannot tell.
-    fn answer_bind_surface(&mut self, key: WindowKey, request: BindSurface) -> Vec<u8> {
-        let refused = status_reply(BindSurface::ID, ReturnCode::CG_ILLEGAL_ARGUMENT);
-        let content = match request.content {
-            Asked::Window(wid) if self.find_window(wid).is_none() => return refused,
+/// Big Sur says nothing of a surface that the window does not have.
+impl Handler for RemoveSurface {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let key = changeable(self.wid, cx)?;
+        cx.server.remove_surface(key, self.surface);
+        Ok(())
+    }
+}
+
+impl Handler for RemoveAllSurfaces {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let key = changeable(self.wid, cx)?;
+        cx.server.remove_surfaces(key);
+        Ok(())
+    }
+}
+
+/// The context a surface is bound to need not exist yet: this server cannot tell.
+impl Handler for BindSurface {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let key = changeable(self.wid, cx)?;
+        let refused = Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+        let content = match self.content {
+            Asked::Window(wid) if cx.server.find_window(wid).is_none() => return refused,
             Asked::Window(wid) => SurfaceContent::Window(wid),
             Asked::Display(display) => SurfaceContent::Display(display),
             Asked::LayerContext(context) => SurfaceContent::LayerContext(context),
@@ -127,13 +93,70 @@ impl<B: Backings> WindowServer<B> {
                 Asked::NOTHING => SurfaceContent::None,
                 Asked::REFUSED => return refused,
                 // Big Sur ignores any other number.
-                _ => return done::<BindSurface>(),
+                _ => return Ok(()),
             },
         };
-        if !self.bind_surface(key, request.surface, content) {
+        if !cx.server.bind_surface(key, self.surface, content) {
             return refused;
         }
-        tracing::debug!(wid = key.1.0, ?request, "surface bound");
-        done::<BindSurface>()
+        tracing::debug!(wid = self.wid.0, request = ?self, "surface bound");
+        Ok(())
+    }
+}
+
+/// The status is 0 whatever happens.
+impl Handler for OrderSurface {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if let (Ok(key), OrderMode::Place(place)) = (changeable(self.wid, cx), self.place) {
+            let ordered = cx
+                .server
+                .order_surface(key, self.surface, place, self.relative);
+            tracing::debug!(wid = self.wid.0, request = ?self, ordered, "surface order");
+        }
+        Ok(())
+    }
+}
+
+/// The status is 0 whatever happens.
+impl Handler for ShapeSurfaceInline {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if let Ok(key) = changeable(self.wid, cx) {
+            cx.server.set_surface_bounds(key, self.surface, self.bounds);
+            // The surface is drawn in all of its bounds: no app seen so far sends a shape.
+            if let Some(shape) = &self.shape {
+                tracing::debug!(wid = self.wid.0, ?shape, "surface shape: not kept");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The status is 0 whatever happens.
+impl Handler for SetSurfaceOpacity {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if let Ok(key) = changeable(self.wid, cx) {
+            cx.server.set_surface_opaque(key, self.surface, self.opaque);
+        }
+        Ok(())
+    }
+}
+
+/// The status is 0 whatever happens.
+impl Handler for SetSurfaceResolution {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let set = changeable(self.wid, cx).is_ok_and(|key| {
+            cx.server
+                .set_surface_resolution(key, self.surface, self.resolution)
+        });
+        tracing::debug!(wid = self.wid.0, request = ?self, set, "surface resolution");
+        Ok(())
     }
 }

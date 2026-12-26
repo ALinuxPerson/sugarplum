@@ -25,12 +25,11 @@ mod imp {
     use sugarplum_skylight_protocol::connection::event_stream::{
         EventRecord, FieldId, StreamRecord,
     };
-    use sugarplum_skylight_protocol::connection::{
-        GetPortStreamOutofline, SessionUser, SetKeyTranslationTable,
-    };
+    use sugarplum_skylight_protocol::connection::{GetPortStreamOutofline, SetKeyTranslationTable};
     use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::routine::RequestMessage;
+    use sugarplum_skylight_protocol::session::SessionUser;
     use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
     use sugarplum_sys::hitoolbox::InputSource;
     use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey, WindowServer};

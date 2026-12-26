@@ -16,15 +16,16 @@ use sugarplum_models::{
     PixelSize, PortKind, ProcessSerialNumber, SpaceId, StatusItemRegistration, Stride, WindowId,
     WindowLevel, WindowPoint, WindowTags, XkbKeycode,
 };
+use sugarplum_skylight_protocol::connection::SetBackgroundEventMaskAndShape;
 use sugarplum_skylight_protocol::connection::event_stream::{
     EventRecord, FieldId, FieldValue, KitEvent, ProcessNotification, StreamRecord,
 };
-use sugarplum_skylight_protocol::connection::{SessionUser, SetBackgroundEventMaskAndShape};
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::menu_bar::{
     MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
 };
 use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{
     CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications, Word,
 };

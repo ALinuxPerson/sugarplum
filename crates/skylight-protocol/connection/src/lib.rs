@@ -1,5 +1,5 @@
 //! The connection-level routines a client calls around its windows: event coalescing, update batching, hot keys,
-//! connection properties, cursors, show/hide requests between processes, color spaces and the display seed.
+//! connection properties, cursors, show/hide requests between processes and color spaces.
 //!
 //! Layouts are from the Big Sur recordings (`goal27-mig-paired-3` and `-nohost`, decoded with
 //! `harness/macos-probe/mig-samples.py`). Each type says what is understood and what is a recorded constant, with
@@ -12,20 +12,14 @@
 
 mod color_spaces;
 mod cursors;
-mod display_data;
-mod displays;
 pub mod event_stream;
 mod events;
 mod hot_keys;
 mod key_focus;
-mod menu_bar;
 mod properties;
-mod session_dictionary;
 mod show_hide;
-mod spaces;
 mod structural_regions;
 mod updates;
-mod window_lists;
 
 use derive_more::{AsRef, From};
 use sugarplum_skylight_protocol_base::calls;
@@ -33,25 +27,17 @@ use sugarplum_skylight_protocol_base::formats::plist::{Plist, Value};
 
 pub use color_spaces::*;
 pub use cursors::*;
-pub use display_data::*;
-pub use displays::*;
 pub use events::*;
 pub use hot_keys::*;
 pub use key_focus::*;
-pub use menu_bar::*;
 pub use properties::*;
-pub use session_dictionary::*;
 pub use show_hide::*;
-pub use spaces::*;
 pub use structural_regions::*;
 pub use updates::*;
-pub use window_lists::*;
 
 calls! {
     /// A decoded connection-level call.
     ConnectionCall -> ConnectionReply {
-        OnScreenCount(GetOnScreenWindowCount),
-        WindowList(GetWindowListWithTags),
         HotKeyRepresentation(GetSymbolicHotKeyRepresentation),
         HotKeyEnabled(IsSymbolicHotKeyEnabled),
         SetHotKeyEnabled(SetSymbolicHotKeyEnabled),
@@ -67,15 +53,12 @@ calls! {
         DisableUpdate(DisableUpdateForConnection),
         ReenableUpdate(ReenableUpdateForConnectionSync),
         HotKey(SetSymbolicHotKeyWithOption),
-        SeedValid(DisplayChangedSeedCheckValidity),
         CompleteService(CompleteServiceReq),
         ShowHide(AppShowHideOp),
         ColorSpace(CopyColorSpace),
         KeyFocus(GetKeyFocusProcess),
         StealKeyFocus(StealKeyFocusReturningID),
         ReleaseKeyFocus(ReleaseKeyFocusWithID),
-        InterruptMenuBar(InterruptMenuBarReveal),
-        EnsureSpace(EnsureSpaceSwitchToActiveProcess),
         Dequeue(DequeueHideOrShowServiceReq),
         CursorRegistered(IsCursorRegistered),
         SetCursor(SetRegisteredCursor),
@@ -85,13 +68,6 @@ calls! {
         GetProperty(GetConnectionProperty),
         SetProperty(SetConnectionProperty),
         EventStream(GetPortStreamOutofline),
-        DisplayDataPort(GetRealtimeDisplayDataShmemPort),
-        RefreshTiming(DisplayGetRefreshTiming),
-        PresetCount(DisplayGetPresetCount),
-        ThermallyLimited(DisplayIsThermallyLimited),
-        DisplayInfo(CopyDisplayInfoDictionary),
-        Accelerator(AcceleratorForDisplayNumber),
-        DisplayService(ServiceForDisplayNumber),
         ReserveRegions(ReserveStructuralRegionIDRange),
         AddRegion(AddStructuralRegionOfType),
         RegionEventMask(StructuralRegionSetEventMask),
@@ -102,9 +78,6 @@ calls! {
         TrackingForceConfig(TrackingRegionSetForceConfig),
         KeyTable(SetKeyTranslationTable),
         BackgroundMask(SetBackgroundEventMaskAndShape),
-        Spaces(CopySpaces),
-        SpacesForWindows(CopySpacesForWindows),
-        SessionDictionary(CopySessionClientDictionary),
         AuxConnection(SetAuxConn),
         RegisterKey(RegisterForKey),
         HotKeyMode(SetGlobalHotKeyOperatingMode),

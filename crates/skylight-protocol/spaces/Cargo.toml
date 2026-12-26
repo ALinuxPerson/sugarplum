@@ -12,7 +12,6 @@ sugarplum-models.workspace = true
 sugarplum-skylight-protocol-base.workspace = true
 
 bitflags.workspace = true
-zerocopy.workspace = true
 
 [dev-dependencies]
 euclid.workspace = true

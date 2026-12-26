@@ -50,3 +50,25 @@ impl Handler for SetDockRectWithReason {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_skylight_protocol::routine::ReplyMessage;
+
+    use super::*;
+    use crate::skylight::request::tests::{ask, new_client, sender, server};
+
+    #[test]
+    fn the_dock_and_session_answers_come_from_the_servers_state() {
+        let mut server = server();
+        let client = new_client(&mut server, 30);
+        let dock = server.dock_place();
+        let reply = ask(&mut server, client, sender(30, 2), &GetDockRectWithReason);
+        let expected = ReplyMessage::encode(&GetDockRectWithReasonReply {
+            rect: dock.rect,
+            reason: dock.reason,
+            orientation: dock.orientation,
+        });
+        assert_eq!(reply, expected);
+    }
+}

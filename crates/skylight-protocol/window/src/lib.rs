@@ -12,6 +12,7 @@ mod appearance;
 mod events;
 mod helpers;
 mod lifetime;
+mod lists;
 mod ordering;
 mod ownership;
 mod placement;
@@ -19,12 +20,12 @@ mod properties;
 mod shape;
 
 use sugarplum_skylight_protocol_base::calls;
-use sugarplum_skylight_protocol_menu_bar::SetMenuBars;
 use sugarplum_skylight_protocol_transaction::TransactionCommitAsync;
 
 pub use appearance::*;
 pub use events::*;
 pub use lifetime::*;
+pub use lists::*;
 pub use ordering::*;
 pub use ownership::*;
 pub use placement::*;
@@ -87,8 +88,9 @@ calls! {
         OrderFront(OrderFrontConditionally),
         Reorder(ReorderWindows),
         Constraints(PackagesSetWindowConstraints),
-        MenuBars(SetMenuBars),
         TrustedForObscuring(WindowSetTrustedForObscuring),
+        OnScreenCount(GetOnScreenWindowCount),
+        WindowList(GetWindowListWithTags),
     }
 }
 

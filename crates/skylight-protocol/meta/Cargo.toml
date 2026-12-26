@@ -12,6 +12,7 @@ sugarplum-models.workspace = true
 sugarplum-skylight-protocol-backing.workspace = true
 sugarplum-skylight-protocol-base.workspace = true
 sugarplum-skylight-protocol-connection.workspace = true
+sugarplum-skylight-protocol-displays.workspace = true
 sugarplum-skylight-protocol-handshake.workspace = true
 sugarplum-skylight-protocol-menu-bar.workspace = true
 sugarplum-skylight-protocol-session.workspace = true

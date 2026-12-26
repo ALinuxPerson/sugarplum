@@ -1,92 +1,22 @@
-//! The connection-level routines: the session's dictionary, structural regions, and what a connection keeps and how much.
+//! The connection-level routines: structural regions, and what a connection keeps and how much.
 
 use euclid::{point2, size2};
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{
-    ConnectionId, DesktopSize, Pid, PortHandle, PortKind, SymbolicHotKey, UpdateSeed, WindowId,
+    ConnectionId, Pid, PortHandle, PortKind, SymbolicHotKey, UpdateSeed, WindowId,
 };
 use sugarplum_skylight_protocol::connection::{
     CursorImage, DisableUpdateForConnection, IsCursorRegistered, ReenableUpdateForConnectionSync,
-    RegisterCursorImages, SessionUser,
+    RegisterCursorImages,
 };
-use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::window::TerminateWindow;
-use sugarplum_windowserver_base::{Config, Outgoing, WindowServer, limits};
+use sugarplum_windowserver_base::{Outgoing, WindowServer, limits};
 
 use crate::support::{
     NoPixels, ask, client_with_window, connect, region, region_of_bands, register_application,
     reply, reserve, retcode, send, server, status, window_region, word, words_reply,
 };
-
-#[test]
-fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
-    use sugarplum_skylight_protocol::connection::CopySessionClientDictionary;
-    use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
-    let server = |long_name: &str| {
-        let config = Config {
-            desktop: DesktopSize::new(1280, 800),
-            scale: sugarplum_models::DisplayScale::new(1),
-            hotkeys: false,
-        };
-        let user = SessionUser {
-            gid: 20,
-            short_name: "tester".into(),
-            long_name: long_name.into(),
-        };
-        WindowServer::new(config, user, NoPixels::default())
-    };
-    let ask = |server: &mut WindowServer<NoPixels>| {
-        let socket = server.connect().unwrap();
-        let request = CopySessionClientDictionary {
-            audit_session: 100_006,
-            uid: 501,
-            zero: 0,
-        };
-        let answer = reply(&send(
-            server,
-            socket,
-            1300,
-            1,
-            PortKind::Session,
-            &RequestMessage::encode(&request),
-        ));
-        let message = Message::parse(&answer).unwrap();
-        let plist = message.region(0).unwrap();
-        assert_eq!(
-            u32::from_le_bytes(message.body[8..12].try_into().unwrap()) as usize,
-            plist.len()
-        );
-        let plist = Plist::from(plist.to_vec());
-        plist.read().unwrap().into_dictionary().unwrap()
-    };
-    let entries = ask(&mut server("Test User"));
-    let int = |number: i64| Value::from(number);
-    let text = |text: &str| Value::String(text.into());
-    let expected = [
-        ("kCGSSessionOnConsoleKey", Value::Boolean(true)),
-        ("kCGSSessionIDKey", int(257)),
-        ("kSCSecuritySessionID", int(100_006)),
-        ("kCGSSessionAuditIDKey", int(100_006)),
-        ("kCGSSessionUserIDKey", int(501)),
-        ("kCGSSessionGroupIDKey", int(20)),
-        ("kCGSSessionUserNameKey", text("tester")),
-        ("kCGSessionLongUserNameKey", text("Test User")),
-        ("kCGSessionLoginDoneKey", Value::Boolean(true)),
-        ("kCGSSessionSystemSafeBoot", Value::Boolean(false)),
-        ("kCGSSessionLoginwindowSafeLogin", Value::Boolean(false)),
-    ];
-    assert_eq!(entries.len(), expected.len());
-    for ((key, value), (expected_key, expected_value)) in entries.iter().zip(expected) {
-        assert_eq!((key.as_str(), value), (expected_key, &expected_value));
-    }
-    // With no full name the long name is the short one.
-    let entries = ask(&mut server(""));
-    assert_eq!(
-        entries.iter().nth(7),
-        Some((&"kCGSessionLongUserNameKey".to_owned(), &text("tester")))
-    );
-}
 
 /// Send a request that has no reply port, as the relay forwards it (token 0): nothing comes back.
 fn tell(server: &mut WindowServer<NoPixels>, client: ConnectionId, pid: u32, request: &[u8]) {

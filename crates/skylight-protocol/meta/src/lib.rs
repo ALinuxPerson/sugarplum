@@ -17,17 +17,18 @@
 //!   `config/skylight-mig/20G1443.tsv`), which port kind serves which subsystem, and the generic size and
 //!   shape check every stub makes.
 //! - [`handshake`]: the typed requests and replies of the connection handshake, with their layouts.
-//! - [`session`]: the typed session-port routines (notification interests, applications, the front process, the display
-//!   system state, devices, and the questions answered from state). [`session::display_state`] is the state of the displays
-//!   `GetDisplaySystemState` returns.
+//! - [`session`]: the typed session-port routines (notification interests, applications, the front process, the Dock's place,
+//!   devices, and the questions answered from state).
+//! - [`displays`]: the typed questions about the displays, and the seed of their configuration. [`displays::display_state`]
+//!   is the state of the displays `GetDisplaySystemState` returns.
 //! - [`shmem`]: the routines that return the shared pages Apple's client maps.
-//! - [`window`]: the typed window routines (creation, shape, level, tags, properties, ordering).
-//! - [`menu_bar`]: `SetMenuBars`, an app's menu bar.
+//! - [`window`]: the typed window routines (creation, shape, level, tags, properties, ordering, window lists).
+//! - [`menu_bar`]: the typed routines about the menu bar: `SetMenuBars`, an app's own, and the questions about the bar.
 //! - [`connection`]: the typed connection-level routines (events, hot keys, cursors, structural regions, properties,
-//!   color spaces, window lists). [`connection::event_stream`] is the event stream `GetPortStreamOutofline` returns (events
+//!   color spaces). [`connection::event_stream`] is the event stream `GetPortStreamOutofline` returns (events
 //!   and notifications as typed records).
 //! - [`spaces`]: the typed routines about Spaces and managed displays, and the list of a Space's windows.
-//! - [`status_bar`]: the typed questions about the menu bar and the status items in it.
+//! - [`status_bar`]: the typed questions about the status items in the menu bar.
 //! - [`transaction`]: `TransactionCommitAsync` and the packed list of operations in it.
 //! - [`surface`]: the routines of a window's surfaces, the layers of a window that show something of their own.
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
@@ -50,6 +51,7 @@ pub use sugarplum_models::{MessageId, WindowId};
 pub use sugarplum_skylight_protocol_backing as backing;
 pub use sugarplum_skylight_protocol_base::{body, fields, formats, message, replies, routine};
 pub use sugarplum_skylight_protocol_connection as connection;
+pub use sugarplum_skylight_protocol_displays as displays;
 pub use sugarplum_skylight_protocol_handshake as handshake;
 pub use sugarplum_skylight_protocol_menu_bar as menu_bar;
 pub use sugarplum_skylight_protocol_session as session;

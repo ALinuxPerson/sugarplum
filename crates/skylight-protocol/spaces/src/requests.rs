@@ -3,7 +3,7 @@
 mod impls;
 
 use sugarplum_models::{
-    ConnectionId, DisplayUuid, HostTime, SpaceId, WindowId, WindowRole, WindowTags,
+    ConnectionId, DisplayUuid, SpaceId, SpaceMask, WindowId, WindowRole, WindowTags,
 };
 use sugarplum_skylight_protocol_base::body::{LossyText, MAX_NAME, OutOfLine, OutOfLineList};
 use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
@@ -13,7 +13,7 @@ use sugarplum_skylight_protocol_base::{calls, request};
 
 use super::{SpaceCreateOptions, WindowListOptions};
 use crate::replies::{
-    GetRevealedMenuBarBoundsReply, ManagedDisplayGetCurrentSpaceReply, SpaceCopyNameReply,
+    GetSpaceManagementModeReply, ManagedDisplayGetCurrentSpaceReply, SpaceCopyNameReply,
     SpaceCreateReply, SpaceGetTypeReply,
 };
 
@@ -25,8 +25,6 @@ calls! {
         ManagedShape(SpaceCopyManagedShape),
         Current(ManagedDisplayGetCurrentSpace),
         AllowsWindow(ManagedDisplayCurrentSpaceAllowsWindow),
-        MenuBarBounds(GetRevealedMenuBarBounds),
-        ActiveMenuBarDisplay(SetActiveMenuBarDisplayIdentifier),
         RoleWindow(ManagedDisplaySetRoleWindow),
         Windows(CopyWindowsWithOptionsAndTags),
         Create(SpaceCreate),
@@ -34,10 +32,13 @@ calls! {
         Show(ShowSpaces),
         AddWindows(AddWindowsToSpaces),
         ManagedDisplays(CopyManagedDisplaySpaces),
-        MenuBarDisplay(CopyActiveMenuBarDisplayIdentifier),
         Preferences(SetPreferencesForWorkspaces),
         ReassociateWindows(ReassociateWindowsSpacesByGeometry),
         NotificationConnection(SetNotificationConnectionForWorkspaces),
+        Spaces(CopySpaces),
+        SpacesForWindows(CopySpacesForWindows),
+        EnsureSpace(EnsureSpaceSwitchToActiveProcess),
+        ManagementMode(GetSpaceManagementMode),
     }
 }
 
@@ -94,18 +95,6 @@ request! {
 }
 
 request! {
-    /// `GetRevealedMenuBarBounds` (29568): where the menu bar of a Space is when it is shown.
-    ///
-    /// - **Reply:** [`GetRevealedMenuBarBoundsReply`](super::GetRevealedMenuBarBoundsReply).
-    /// - **Samples:** 3 in `goal27-mig-menu3`.
-    #[derive(Copy, Eq)]
-    GetRevealedMenuBarBounds = 29568 -> GetRevealedMenuBarBoundsReply {
-        /// The Space.
-        space: SpaceId,
-    }
-}
-
-request! {
     /// `SpaceCopyManagedShape` (29562): the part of the desktop a Space is shown on.
     ///
     /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of a serialized
@@ -116,22 +105,6 @@ request! {
     SpaceCopyManagedShape = 29562 -> ArrayReply<Self> {
         /// The Space: 1 in every sample.
         space: SpaceId,
-    }
-}
-
-request! {
-    /// `SetActiveMenuBarDisplayIdentifier` (29567): make the display with the menu the user opened the active one,
-    /// whose bar is not dimmed.
-    ///
-    /// - **Request:** 88 bytes in every sample: the identifier is an inline string.
-    /// - **Reply:** none.
-    /// - **Samples:** 3 in `goal27-mig-menu3`.
-    #[derive(Eq)]
-    SetActiveMenuBarDisplayIdentifier = 29567 -> () {
-        /// The display: [`DisplayUuid::MAIN`] in every sample.
-        display: DisplayIdentifier as LossyText<MAX_NAME>,
-        /// When it became active. The server ignores a request older than the last one it took.
-        time: HostTime,
     }
 }
 
@@ -253,15 +226,6 @@ request! {
 }
 
 request! {
-    /// `CopyActiveMenuBarDisplayIdentifier` (29566): the display whose menu bar is the active one.
-    ///
-    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of a property list that is its
-    ///   UUID as a string ([`display_identifier`](super::display_identifier)), whose count is its length in bytes.
-    /// - **Samples:** 1 in `goal27-mig-dock`.
-    CopyActiveMenuBarDisplayIdentifier = 29566 -> ArrayReply<Self>
-}
-
-request! {
     /// `SetPreferencesForWorkspaces` (29456): the user's settings for Spaces.
     ///
     /// - **Reply:** a status, 0.
@@ -285,4 +249,52 @@ request! {
         /// The connection: the sender's own in both samples.
         cid: ConnectionId,
     }
+}
+
+request! {
+    /// `EnsureSpaceSwitchToActiveProcess` (29650): not understood beyond the name.
+    ///
+    /// - **Request:** 24 bytes, no arguments.
+    /// - **Reply:** none.
+    /// - **Samples:** 8.
+    EnsureSpaceSwitchToActiveProcess = 29650 -> ()
+}
+
+request! {
+    /// `CopySpaces` (29524): the Space ids a mask selects.
+    ///
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of `u64` ids, whose count is the
+    ///   number of ids.
+    /// - **Samples:** 50, all with the mask `0x80007`. The reply is the one Space `1` on the reference VM.
+    #[derive(Copy)]
+    CopySpaces = 29524 -> ArrayReply<Self> {
+        /// Which Spaces to report.
+        mask: SpaceMask,
+    }
+}
+
+request! {
+    /// `CopySpacesForWindows` (29525): the Spaces that hold windows.
+    ///
+    /// - **Request:** complex, one out-of-line array of `u32` window ids: a mask and the number of windows, which must
+    ///   equal the array's size over four, rounded down, else `MIG_TYPE_ERROR`.
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of `u64` Space ids, whose count is
+    ///   the number of ids.
+    /// - **Samples:** 42, each of one window, with the masks `0x10007` and `0x40007`.
+    #[derive(Eq)]
+    CopySpacesForWindows = 29525 -> ArrayReply<Self> {
+        /// Which Spaces to report.
+        mask: SpaceMask,
+        /// The windows.
+        windows: Vec<WindowId> as OutOfLineList,
+    }
+}
+
+request! {
+    /// `GetSpaceManagementMode` (29555): whether Spaces are managed per display.
+    ///
+    /// - **Client:** `SLSGetSpaceManagementMode`.
+    /// - **Reply:** [`GetSpaceManagementModeReply`](super::GetSpaceManagementModeReply).
+    /// - **Samples:** 35.
+    GetSpaceManagementMode = 29555 -> GetSpaceManagementModeReply
 }

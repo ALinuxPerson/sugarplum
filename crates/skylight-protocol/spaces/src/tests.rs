@@ -1,6 +1,6 @@
 use sugarplum_models::{
-    ConnectionId, Desktop, DesktopRect, DisplayUuid, Pid, SpaceId, SpaceType, SpaceUuid, WindowId,
-    WindowRole, WindowTags,
+    ConnectionId, Desktop, DisplayUuid, Pid, SpaceId, SpaceType, SpaceUuid, WindowId, WindowRole,
+    WindowTags,
 };
 use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
@@ -97,19 +97,6 @@ fn a_role_window_is_named_after_its_displays_text() {
         let message = Message::parse(&payload).unwrap();
         assert_eq!(ManagedDisplaySetRoleWindow::decode(&message), Ok(request));
     }
-}
-
-#[test]
-fn the_revealed_bar_is_four_unaligned_doubles() {
-    let bar = DesktopRect::new(0, 0, 1280, 24);
-    let reply = ReplyMessage::encode(&GetRevealedMenuBarBoundsReply { bounds: Some(bar) });
-    assert_eq!(reply.len(), 68);
-    // The recorded words: 1280.0 is 0x40940000_00000000 and 24.0 is 0x40380000_00000000.
-    let words = [0, 0, 0, 0, 0, 0x4094_0000, 0, 0x4038_0000_u32];
-    assert_eq!(values(&reply), words.map(u32::to_le_bytes).concat());
-    let none = ReplyMessage::encode(&GetRevealedMenuBarBoundsReply { bounds: None });
-    let words = [0, 0x7ff0_0000, 0, 0x7ff0_0000, 0, 0, 0, 0_u32];
-    assert_eq!(values(&none), words.map(u32::to_le_bytes).concat());
 }
 
 #[test]
@@ -279,13 +266,6 @@ fn the_managed_display_and_its_spaces_are_the_recorded_plists() {
     let message = Message::parse(&reply).unwrap();
     assert_eq!(message.header.size, 56);
     assert_eq!(message.body[8..], (ours.len() as u32).to_le_bytes());
-
-    // The menu bar's display is a string at the root.
-    let display = display_identifier(DisplayUuid::MAIN);
-    assert_eq!(
-        display.read().unwrap().as_string(),
-        Some("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF")
-    );
 }
 
 #[test]
@@ -315,4 +295,12 @@ fn windows_are_reassociated_by_a_list_out_of_line() {
         ReassociateWindowsSpacesByGeometry::decode(&message),
         Ok(request)
     );
+}
+
+#[test]
+fn the_management_mode_is_eight_bytes() {
+    let mode = GetSpaceManagementModeReply {
+        mode: 0x0807_0605_0403_0201,
+    };
+    assert_eq!(values(&mode.encode()), [1, 2, 3, 4, 5, 6, 7, 8]);
 }

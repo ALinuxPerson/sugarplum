@@ -1902,6 +1902,7 @@ dependencies = [
  "sugarplum-skylight-protocol-backing",
  "sugarplum-skylight-protocol-base",
  "sugarplum-skylight-protocol-connection",
+ "sugarplum-skylight-protocol-displays",
  "sugarplum-skylight-protocol-handshake",
  "sugarplum-skylight-protocol-menu-bar",
  "sugarplum-skylight-protocol-session",
@@ -1950,6 +1951,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sugarplum-skylight-protocol-displays"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "derive_more",
+ "euclid",
+ "num_enum",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "thiserror 2.0.21",
+ "zerocopy",
+]
+
+[[package]]
 name = "sugarplum-skylight-protocol-handshake"
 version = "0.1.0"
 dependencies = [
@@ -1974,13 +1989,9 @@ name = "sugarplum-skylight-protocol-session"
 version = "0.1.0"
 dependencies = [
  "bitflags",
- "derive_more",
  "euclid",
- "num_enum",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
- "thiserror 2.0.21",
- "zerocopy",
 ]
 
 [[package]]
@@ -1999,7 +2010,6 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
- "zerocopy",
 ]
 
 [[package]]
@@ -2037,7 +2047,6 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
- "sugarplum-skylight-protocol-menu-bar",
  "sugarplum-skylight-protocol-transaction",
  "zerocopy",
 ]

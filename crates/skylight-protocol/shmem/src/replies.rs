@@ -1,9 +1,11 @@
-//! The replies that hand out shared pages: one port descriptor per page, each `MOVE_SEND` as in every recorded reply, and
-//! nothing else (no NDR record and no status).
+//! The replies that hand out shared pages: one port descriptor per page, with the disposition of the
+//! recorded replies, and nothing else (no NDR record and no status).
 
 use sugarplum_skylight_protocol_base::reply;
 
-use super::requests::{GetDisplayShmem, GetEventShmem, GetRealtimeDisplayInfoShmem};
+use super::requests::{
+    GetDisplayShmem, GetEventShmem, GetRealtimeDisplayDataShmemPort, GetRealtimeDisplayInfoShmem,
+};
 
 reply! {
     /// The reply to [`GetEventShmem`]: the handles of the event pages.
@@ -41,5 +43,16 @@ reply! {
     ports {
         /// The memory object of [`Page::RealtimeDisplayInfo`](super::Page::RealtimeDisplayInfo).
         info: MoveSend,
+    }
+}
+
+reply! {
+    /// The reply to [`GetRealtimeDisplayDataShmemPort`](super::GetRealtimeDisplayDataShmemPort): a port to the page.
+    ///
+    /// - **Layout:** 40 bytes, complex: one port (`COPY_SEND`) and no body.
+    GetRealtimeDisplayDataShmemPortReply for GetRealtimeDisplayDataShmemPort, 40 bytes
+    ports {
+        /// The memory object of the page.
+        page: CopySend,
     }
 }

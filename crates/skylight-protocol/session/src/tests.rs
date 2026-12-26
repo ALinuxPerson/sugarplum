@@ -43,12 +43,6 @@ fn every_field_of_a_reply_has_its_own_place() {
         [0, 0, 0, 0, 1, 2, 3, 4]
     );
     assert_eq!(
-        body(&GetSpaceManagementModeReply {
-            mode: 0x0807_0605_0403_0201
-        }),
-        [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
-    );
-    assert_eq!(
         body(&GetWindowServerTimebaseReply {
             numerator: 0x0403_0201,
             denominator: 0x0807_0605

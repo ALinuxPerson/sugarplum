@@ -15,23 +15,27 @@ use sugarplum_models::{
     WindowRole, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::{
-    AcceleratorForDisplayNumber, ConnectionSetSpinning, ForceWaitCursorActive,
-    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates,
-    HotKeyId, HotKeyOptions, IsSymbolicHotKeyEnabled, KeyEquivalent, ObscureCursor, RemoveHotKey,
-    SessionUser, SetHotKey, SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
+    ConnectionSetSpinning, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
+    GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyId, HotKeyOptions,
+    IsSymbolicHotKeyEnabled, KeyEquivalent, ObscureCursor, RemoveHotKey, SetHotKey,
+    SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
 };
+use sugarplum_skylight_protocol::displays::AcceleratorForDisplayNumber;
+use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::menu_bar::{
+    GetRevealedMenuBarBounds, SetActiveMenuBarDisplayIdentifier,
+};
 use sugarplum_skylight_protocol::message::{Descriptor, Message};
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_skylight_protocol::session::display_state::DisplayUnit;
+use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{SetFrontProcess, SetUniversalOwner, Word};
 use sugarplum_skylight_protocol::spaces::{
-    CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBounds,
-    ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier, SpaceCopyManagedShape,
+    CopyWindowsWithOptionsAndTags, ManagedDisplayCurrentSpaceAllowsWindow,
+    ManagedDisplayGetCurrentSpace, ManagedDisplaySetRoleWindow, SpaceCopyManagedShape,
     SpaceCopyName, SpaceGetType, WindowListOptions,
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};

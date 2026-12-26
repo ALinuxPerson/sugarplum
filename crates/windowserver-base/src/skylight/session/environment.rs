@@ -3,10 +3,11 @@
 use sugarplum_models::{AppearanceTheme, PortHandle};
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::session::{
-    GetAppearanceTheme, GetAppearanceThemeReply, GetDebugOptions, GetDebugOptionsReply, GetDevices,
-    GetSystemUIHasRTLDirection, GetWindowServerTimebase, GetWindowServerTimebaseReply,
-    InitialEnableOfDisplayUpdates, RECORDED_DEVICES, ServerMightHaveAcceleration,
-    SessionDeathWatchPort, SessionDeathWatchPortReply, Word,
+    CopySessionClientDictionary, GetAppearanceTheme, GetAppearanceThemeReply, GetDebugOptions,
+    GetDebugOptionsReply, GetDevices, GetSystemUIHasRTLDirection, GetWindowServerTimebase,
+    GetWindowServerTimebaseReply, InitialEnableOfDisplayUpdates, RECORDED_DEVICES,
+    ServerMightHaveAcceleration, SessionDeathWatchPort, SessionDeathWatchPortReply, Word,
+    session_dictionary,
 };
 
 use crate::Backings;
@@ -85,5 +86,17 @@ impl Handler for InitialEnableOfDisplayUpdates {
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(())
+    }
+}
+
+/// The server's own session: its user, and the request's audit session and uid, echoed.
+impl Handler for CopySessionClientDictionary {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(ArrayReply::new(session_dictionary(
+            &self,
+            cx.server.session.user(),
+        )))
     }
 }

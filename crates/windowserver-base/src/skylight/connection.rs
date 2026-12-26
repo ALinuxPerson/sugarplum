@@ -1,22 +1,16 @@
 //! Apple's connection-level routines (event coalescing, update batching, hot keys, connection properties, cursors,
-//! show and hide requests, color spaces, the display-changed seed), answered from or stored in the server's state.
+//! show and hide requests, color spaces), answered from or stored in the server's state.
 
 mod color_spaces;
 mod cursors;
-mod display_data;
-mod displays;
 mod events;
 mod helpers;
 mod hot_keys;
 mod key_focus;
-mod menu_bar;
 mod properties;
-mod session_dictionary;
 mod show_hide;
-mod spaces;
 mod structural_regions;
 mod updates;
-mod window_lists;
 
 use sugarplum_skylight_protocol::connection::{ConnectionCall, ConnectionReply};
 
@@ -37,16 +31,9 @@ pub(super) fn connection_call<B: Backings>(
         HotKeyEnabled,
         ShowCursor,
         ObscureCursor,
-        Accelerator,
-        DisplayService,
-        OnScreenCount,
-        WindowList,
         HotKeyRepresentation,
         HotKeyValue,
         HotKeyValues,
-        Spaces,
-        SpacesForWindows,
-        SessionDictionary,
         // The handlers of all the others begin with [`Cx::app`].
         DisableUpdate,
         ReenableUpdate,
@@ -55,24 +42,16 @@ pub(super) fn connection_call<B: Backings>(
         RemoveHotKey,
         WaitCursor,
         PressureConfiguration,
-        SeedValid,
         CompleteService,
         ShowHide,
         KeyFocus,
         StealKeyFocus,
         ReleaseKeyFocus,
-        InterruptMenuBar,
-        EnsureSpace,
         Dequeue,
         CursorRegistered,
         RegisterCursor,
         GetProperty,
         EventStream,
-        DisplayDataPort,
-        RefreshTiming,
-        PresetCount,
-        ThermallyLimited,
-        DisplayInfo,
         ReserveRegions,
         AddRegion,
         RemoveRegion,
@@ -100,10 +79,11 @@ pub(super) fn connection_call<B: Backings>(
 mod tests {
     use sugarplum_models::{ConnectionId, Pid, SymbolicHotKey};
     use sugarplum_skylight_protocol::connection::{
-        ConnectionSetSpinning, GetCursorScale, GetOnScreenWindowCount, IsSymbolicHotKeyEnabled,
+        ConnectionSetSpinning, GetCursorScale, IsSymbolicHotKeyEnabled,
     };
     use sugarplum_skylight_protocol::message::MigError;
     use sugarplum_skylight_protocol::routine::RequestMessage;
+    use sugarplum_skylight_protocol::window::GetOnScreenWindowCount;
 
     use crate::WindowServer;
     use crate::skylight::request::tests::{NoPixels, ask, code, retcode, sender, server};

@@ -9,6 +9,7 @@ members = [
     "crates/skylight-protocol/backing",
     "crates/skylight-protocol/base",
     "crates/skylight-protocol/connection",
+    "crates/skylight-protocol/displays",
     "crates/skylight-protocol/handshake",
     "crates/skylight-protocol/menu-bar",
     "crates/skylight-protocol/meta",
@@ -41,6 +42,7 @@ sugarplum-skylight-protocol = { path = "crates/skylight-protocol/meta" }
 sugarplum-skylight-protocol-backing = { path = "crates/skylight-protocol/backing" }
 sugarplum-skylight-protocol-base = { path = "crates/skylight-protocol/base" }
 sugarplum-skylight-protocol-connection = { path = "crates/skylight-protocol/connection" }
+sugarplum-skylight-protocol-displays = { path = "crates/skylight-protocol/displays" }
 sugarplum-skylight-protocol-handshake = { path = "crates/skylight-protocol/handshake" }
 sugarplum-skylight-protocol-menu-bar = { path = "crates/skylight-protocol/menu-bar" }
 sugarplum-skylight-protocol-session = { path = "crates/skylight-protocol/session" }

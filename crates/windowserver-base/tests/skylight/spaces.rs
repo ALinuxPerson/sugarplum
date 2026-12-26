@@ -16,7 +16,7 @@ use crate::support::{
 
 #[test]
 fn the_spaces_are_answered_from_the_spaces_model() {
-    use sugarplum_skylight_protocol::connection::{CopySpaces, CopySpacesForWindows};
+    use sugarplum_skylight_protocol::spaces::{CopySpaces, CopySpacesForWindows};
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1200);
     let ids = |answer: &[u8]| -> Vec<u64> {

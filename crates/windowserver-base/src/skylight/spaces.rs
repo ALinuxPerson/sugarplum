@@ -1,5 +1,7 @@
 //! Apple's routines about Spaces, answered from the session's Spaces model and its windows.
 
+mod helpers;
+
 use euclid::Box2D;
 use sugarplum_models::{
     ConnectionId, DisplayUuid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel, WindowTags,
@@ -8,20 +10,21 @@ use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::spaces::{
-    AddWindowsToSpaces, CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces,
-    CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBounds, GetRevealedMenuBarBoundsReply,
-    ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    ManagedDisplayGetCurrentSpaceReply, ManagedDisplaySetRoleWindow, ManagedSpace, NewSpace,
-    NewSpaceType, ReassociateWindowsSpacesByGeometry, SetActiveMenuBarDisplayIdentifier,
+    AddWindowsToSpaces, CopyManagedDisplaySpaces, CopySpaces, CopySpacesForWindows,
+    CopyWindowsWithOptionsAndTags, EnsureSpaceSwitchToActiveProcess, GetSpaceManagementMode,
+    GetSpaceManagementModeReply, ManagedDisplayCurrentSpaceAllowsWindow,
+    ManagedDisplayGetCurrentSpace, ManagedDisplayGetCurrentSpaceReply, ManagedDisplaySetRoleWindow,
+    ManagedSpace, NewSpace, NewSpaceType, ReassociateWindowsSpacesByGeometry,
     SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
     SpaceCopyManagedShape, SpaceCopyName, SpaceCopyNameReply, SpaceCreate, SpaceCreateOptions,
     SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, SpaceReply, WindowListOptions,
-    display_identifier, managed_displays,
+    managed_displays,
 };
 
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 use crate::skylight::refusal::{Reason, Refusal};
+use crate::skylight::spaces::helpers::space_ids;
 use crate::{Backings, SpaceRecord, Window};
 
 pub(super) fn space_call<B: Backings>(
@@ -29,13 +32,12 @@ pub(super) fn space_call<B: Backings>(
     cx: &mut Cx<'_, B>,
 ) -> Result<SpaceReply, Refusal> {
     dispatch!(call, cx, SpaceCall => SpaceReply {
+        // These need no connection of the sender's, so their handlers do not ask for one with [`Cx::app`].
         Name,
         Type,
         ManagedShape,
         Current,
         AllowsWindow,
-        MenuBarBounds,
-        ActiveMenuBarDisplay,
         ReassociateWindows,
         RoleWindow,
         Windows,
@@ -44,9 +46,13 @@ pub(super) fn space_call<B: Backings>(
         Show,
         AddWindows,
         ManagedDisplays,
-        MenuBarDisplay,
         Preferences,
         NotificationConnection,
+        Spaces,
+        SpacesForWindows,
+        ManagementMode,
+        // This one's handler begins with [`Cx::app`].
+        EnsureSpace,
     })
 }
 
@@ -113,31 +119,6 @@ impl Handler for ManagedDisplayCurrentSpaceAllowsWindow {
             return Err(reason.with(ReturnCode::CG_FAILURE));
         }
         Ok(true)
-    }
-}
-
-impl Handler for GetRevealedMenuBarBounds {
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let known = cx.server.space_type(self.space).is_some();
-        Ok(GetRevealedMenuBarBoundsReply {
-            bounds: known.then(|| cx.server.menu_bar().rect),
-        })
-    }
-}
-
-/// There is one display, whose menu bar is always the active one.
-impl Handler for SetActiveMenuBarDisplayIdentifier {
-    const OUTCOME: Outcome = Outcome::Provisional;
-
-    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        tracing::debug!(
-            display = %self.display,
-            time_ns = self.time.as_nanos(),
-            "SetActiveMenuBarDisplayIdentifier: not acted on"
-        );
-        Ok(())
     }
 }
 
@@ -342,14 +323,6 @@ impl Handler for CopyManagedDisplaySpaces {
     }
 }
 
-impl Handler for CopyActiveMenuBarDisplayIdentifier {
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(ArrayReply::new(display_identifier(DisplayUuid::MAIN)))
-    }
-}
-
 /// Apple's server takes preferences that say nothing too.
 impl Handler for SetPreferencesForWorkspaces {
     const OUTCOME: Outcome = Outcome::Stored;
@@ -368,5 +341,60 @@ impl Handler for SetNotificationConnectionForWorkspaces {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server.spaces.set_spaces_listener(self.cid);
         Ok(())
+    }
+}
+
+impl Handler for CopySpaces {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(ArrayReply::new(space_ids(&cx.server.spaces(self.mask))))
+    }
+}
+
+impl Handler for CopySpacesForWindows {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let spaces = cx.server.spaces_for_windows(self.mask, &self.windows);
+        Ok(ArrayReply::new(space_ids(&spaces)))
+    }
+}
+
+/// The mode is 1 in every recording.
+impl Handler for GetSpaceManagementMode {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(GetSpaceManagementModeReply { mode: 1 })
+    }
+}
+
+/// Provisional: nothing is known of what it does beyond the name.
+impl Handler for EnsureSpaceSwitchToActiveProcess {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_skylight_protocol::routine::ReplyMessage;
+
+    use super::*;
+    use crate::skylight::request::tests::{ask, new_client, sender, server};
+
+    #[test]
+    fn spaces_are_managed_as_in_the_recordings() {
+        let mut server = server();
+        let client = new_client(&mut server, 30);
+        let reply = ask(&mut server, client, sender(30, 3), &GetSpaceManagementMode);
+        assert_eq!(
+            reply,
+            ReplyMessage::encode(&GetSpaceManagementModeReply { mode: 1 })
+        );
     }
 }

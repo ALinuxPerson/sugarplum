@@ -1,14 +1,15 @@
-//! `SetMenuBars` as recorded, decoded by [`decode`] and encoded again, and the record made of it.
+//! The recorded requests about the menu bar, decoded by [`decode`] and encoded again, and the record made of `SetMenuBars`.
 
 use color::{AlphaColor, Rgba8};
 use sugarplum_models::{
-    DesktopLength, DisplayId, MenuBarRecord, MenuBarRect, MenuBarTitle, PortKind, SpaceId, WindowId,
+    DesktopLength, DisplayId, DisplayUuid, MenuBarRecord, MenuBarRect, MenuBarTitle, PortKind,
+    SpaceId, WindowId,
 };
+use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::menu_bar::*;
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_skylight_protocol::window::WindowCall;
 
 /// The body after the descriptor of all 42 recorded requests, with one bar.
 const BODY: &str = "0000000001000000 01000000 00000000 00000000 00000000 ffffffff ffffffff ffffffff \
@@ -48,7 +49,7 @@ const fn title(x: f64, y: f64, width: f64, height: f64) -> MenuBarTitle {
 
 fn typed(payload: &[u8]) -> SetMenuBars {
     match decode(PortKind::Connection, SetMenuBars::ID, payload) {
-        Ok(Call::Window(WindowCall::MenuBars(request))) => request,
+        Ok(Call::MenuBar(MenuBarCall::MenuBars(request))) => request,
         other => panic!("{other:?}"),
     }
 }
@@ -311,5 +312,37 @@ fn absent_and_odd_values_are_kept_out_of_the_record() {
     for odd in [f64::NAN, f64::NEG_INFINITY, 1e300] {
         request.bars[0].titles[0] = title(158.0, 0.0, odd, 24.0);
         assert_eq!(request.record().highlight, None, "{odd}");
+    }
+}
+
+#[test]
+fn the_recorded_questions_about_the_bar_decode() {
+    // Without arguments, a request is its header.
+    let exists = [0, 24, 0, 0, 0, 29370_u32].map(u32::to_le_bytes).concat();
+    // An inline string is its offset, its size with the NUL and its bytes, padded to a word.
+    let rtl = [
+        &[0, 80, 0, 0, 0, 29639, 0, 1, 0, 0x25_u32]
+            .map(u32::to_le_bytes)
+            .concat()[..],
+        b"FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF\0\0\0\0",
+    ]
+    .concat();
+    assert_eq!(rtl.len(), 80);
+    let display = DisplayIdentifier::Uuid(DisplayUuid::MAIN);
+    for (id, payload, want) in [
+        (
+            MenuBarExists::ID,
+            exists,
+            MenuBarCall::MenuBarExists(MenuBarExists),
+        ),
+        (
+            GetMenuBarUsesRTLLayoutOnDisplayLegacy::ID,
+            rtl,
+            MenuBarCall::UsesRtlLayout(GetMenuBarUsesRTLLayoutOnDisplayLegacy { display }),
+        ),
+    ] {
+        assert_eq!(want.encode(), payload);
+        let decoded = decode(PortKind::Connection, id, &payload).unwrap();
+        assert_eq!(decoded, Call::MenuBar(want));
     }
 }

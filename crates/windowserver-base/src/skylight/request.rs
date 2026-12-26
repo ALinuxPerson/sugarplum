@@ -14,7 +14,9 @@ use sugarplum_skylight_protocol::routine::RequestMessage;
 
 use crate::skylight::handler::{Cx, Outcome, dispatch, log_request, routine_name};
 use crate::skylight::refusal::{Reason, Refusal};
-use crate::skylight::{backing, connection, spaces, status_bar, surface, window};
+use crate::skylight::{
+    backing, connection, displays, menu_bar, spaces, status_bar, surface, window,
+};
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
@@ -95,6 +97,7 @@ impl<B: Backings> WindowServer<B> {
             GetEventShmem,
             GetDisplayShmem,
             GetRealtimeDisplayInfoShmem,
+            GetRealtimeDisplayDataShmemPort,
             SetProcessNotifyInterests,
             SetConnectionNotifyInterests,
             SetGestureEventSubmask,
@@ -104,7 +107,6 @@ impl<B: Backings> WindowServer<B> {
             CreateApplication,
             SetFrontProcess,
             GetDockRectWithReason,
-            GetSpaceManagementMode,
             ServerMightHaveAcceleration,
             GetAppearanceTheme,
             GetSystemUIHasRTLDirection,
@@ -112,20 +114,21 @@ impl<B: Backings> WindowServer<B> {
             GetDebugOptions,
             SessionDeathWatchPort,
             GetDevices,
-            GetDisplaySystemState,
             SetUniversalOwner,
-            GetMenuBarAutohideEnabled,
             EventAppUnresponsiveStatus,
             InitialEnableOfDisplayUpdates,
             SetDockRectWithReason,
             PostBroadcastNotification,
+            CopySessionClientDictionary,
         }
         groups {
             Window: window::window_call,
             Connection: connection::connection_call,
+            Displays: displays::display_call,
             Spaces: spaces::space_call,
             Backing: backing::backing_call,
             Surface: surface::surface_call,
+            MenuBar: menu_bar::menu_bar_call,
             StatusBar: status_bar::status_bar_call,
         }
         otherwise {
@@ -178,10 +181,10 @@ impl<B: Backings> WindowServer<B> {
 pub(crate) mod tests {
     use sugarplum_ipc::ClientMessage;
     use sugarplum_models::{DesktopSize, PortHandle};
-    use sugarplum_skylight_protocol::connection::SessionUser;
     use sugarplum_skylight_protocol::handshake::{ClientFlags, GetSessionPort};
     use sugarplum_skylight_protocol::message::{Message, MessageBuilder};
     use sugarplum_skylight_protocol::routine::served_on;
+    use sugarplum_skylight_protocol::session::SessionUser;
 
     use super::*;
     use crate::{Config, Delivery, WindowKey};

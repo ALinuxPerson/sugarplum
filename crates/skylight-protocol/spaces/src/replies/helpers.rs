@@ -41,10 +41,3 @@ pub fn managed_displays(
     ]);
     Plist::write(&Value::from(vec![display]))
 }
-
-/// The reply plist of [`CopyActiveMenuBarDisplayIdentifier`](crate::CopyActiveMenuBarDisplayIdentifier): a display's
-/// UUID as text.
-#[must_use]
-pub fn display_identifier(display: DisplayUuid) -> Plist {
-    Plist::write(&Value::from(display.to_string()))
-}

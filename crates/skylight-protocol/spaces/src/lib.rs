@@ -5,9 +5,7 @@
 //! managed display is named by its UUID; all ones ([`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)) is the main
 //! display.
 //!
-//! `GetRevealedMenuBarBounds` and `SetActiveMenuBarDisplayIdentifier` are only in a fifth recording, `goal27-mig-menu3`, in
-//! which Calculator's View menu is opened three times: their samples are from there. `ManagedDisplaySetRoleWindow` is in no
-//! recording.
+//! `ManagedDisplaySetRoleWindow` is in no recording.
 
 #![forbid(unsafe_code)]
 

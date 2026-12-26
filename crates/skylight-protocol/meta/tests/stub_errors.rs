@@ -35,7 +35,7 @@ use sugarplum_models::{
 };
 use sugarplum_skylight_protocol::backing::FlushRegion;
 use sugarplum_skylight_protocol::connection::{
-    AddStructuralRegionOfType, ConnectionCall, CopySpacesForWindows, GetConnectionProperty,
+    AddStructuralRegionOfType, ConnectionCall, GetConnectionProperty,
     GetSymbolicHotKeyValuesAndStates, IsCursorRegistered, ReenableUpdateForConnectionSync,
     RegisterColorSpace, RegisterCursorImages, SetBackgroundEventMaskAndShape,
     SetConnectionProperty, SetKeyTranslationTable, SetPressureConfigurationOverride,
@@ -43,7 +43,10 @@ use sugarplum_skylight_protocol::connection::{
 };
 use sugarplum_skylight_protocol::formats::region::{Region, Unestablished};
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
-use sugarplum_skylight_protocol::menu_bar::SetMenuBars;
+use sugarplum_skylight_protocol::menu_bar::{
+    GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarCall, SetActiveMenuBarDisplayIdentifier,
+    SetMenuBars,
+};
 use sugarplum_skylight_protocol::message::{Disposition, Message, MessageBuilder, MigError};
 use sugarplum_skylight_protocol::request::{Call, Rejection, decode};
 use sugarplum_skylight_protocol::routine::{RequestMessage, RequestSize, routine_by_id};
@@ -51,12 +54,8 @@ use sugarplum_skylight_protocol::session::{
     CreateApplication, SetConnectionNotifyInterests, SetProcessNotifyInterests,
 };
 use sugarplum_skylight_protocol::spaces::{
-    AddWindowsToSpaces, CopyWindowsWithOptionsAndTags, ManagedDisplaySetRoleWindow,
-    SetActiveMenuBarDisplayIdentifier, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
-    SpaceCreate,
-};
-use sugarplum_skylight_protocol::status_bar::{
-    GetMenuBarUsesRTLLayoutOnDisplayLegacy, StatusBarCall,
+    AddWindowsToSpaces, CopySpacesForWindows, CopyWindowsWithOptionsAndTags,
+    ManagedDisplaySetRoleWindow, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall, SpaceCreate,
 };
 use sugarplum_skylight_protocol::transaction::{MAX_INLINE_LIST, TransactionCommitAsync};
 use sugarplum_skylight_protocol::window::{
@@ -308,11 +307,11 @@ impl Named {
             Ok(Call::Connection(ConnectionCall::SetProperty(request))) => Ok(request.key),
             Ok(Call::Connection(ConnectionCall::CursorRegistered(request))) => Ok(request.name),
             Ok(Call::Connection(ConnectionCall::SetCursor(request))) => Ok(request.name),
-            Ok(Call::Spaces(SpaceCall::ActiveMenuBarDisplay(request))) => {
+            Ok(Call::MenuBar(MenuBarCall::ActiveMenuBarDisplay(request))) => {
                 Ok(request.display.to_string())
             }
             Ok(Call::Spaces(SpaceCall::RoleWindow(request))) => Ok(request.display.to_string()),
-            Ok(Call::StatusBar(StatusBarCall::UsesRtlLayout(request))) => {
+            Ok(Call::MenuBar(MenuBarCall::UsesRtlLayout(request))) => {
                 Ok(request.display.to_string())
             }
             Ok(Call::CreateApplication(request)) => Ok(request.name),
@@ -1030,7 +1029,7 @@ fn copy_spaces_for_windows_ignores_what_is_left_of_an_odd_size() {
     let decoded = |bytes: &[u8]| {
         let payload = request.build(&[Sent::Region(bytes)], &[1]);
         match decode(request.port, request.id, &payload) {
-            Ok(Call::Connection(ConnectionCall::SpacesForWindows(request))) => Ok(request.windows),
+            Ok(Call::Spaces(SpaceCall::SpacesForWindows(request))) => Ok(request.windows),
             Err(rejection) => Err(rejection.error()),
             other => panic!("{other:?}"),
         }

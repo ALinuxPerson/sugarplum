@@ -1,12 +1,11 @@
-//! Apple's routines about the menu bar and its status items.
+//! Apple's routines about the menu bar's status items.
 
 mod helpers;
 
 use sugarplum_models::{AppearanceTheme, DisplayUuid, ReturnCode};
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::status_bar::{
-    CopySystemStatusBarMetrics, GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists,
-    MenuBarExistsReply, PreferredPositionReply, StatusBarCall, StatusBarReply,
+    CopySystemStatusBarMetrics, PreferredPositionReply, StatusBarCall, StatusBarReply,
     SystemStatusBarGetWindowPreferredPosition, status_bar_metrics,
 };
 
@@ -20,8 +19,6 @@ pub(super) fn status_bar_call<B: Backings>(
 ) -> Result<StatusBarReply, Refusal> {
     dispatch!(call, cx, StatusBarCall => StatusBarReply {
         PreferredPosition,
-        MenuBarExists,
-        UsesRtlLayout,
         Metrics,
     })
 }
@@ -39,29 +36,6 @@ impl Handler for SystemStatusBarGetWindowPreferredPosition {
         Ok(PreferredPositionReply {
             position: item.preferred_position,
         })
-    }
-}
-
-/// Provisional: Big Sur keeps this for each login session, and it is false until the session's menu bar is there. Here
-/// the server draws a bar from the start.
-impl Handler for MenuBarExists {
-    const OUTCOME: Outcome = Outcome::Provisional;
-
-    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(MenuBarExistsReply { exists: true })
-    }
-}
-
-impl Handler for GetMenuBarUsesRTLLayoutOnDisplayLegacy {
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let display = self.display.uuid();
-        let space = display.and_then(|display| cx.server.current_space(display));
-        if space.is_none() {
-            return Err(Reason::NoDisplayNamed(self.display).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
-        }
-        Ok(cx.server.menu_bar().rtl)
     }
 }
 

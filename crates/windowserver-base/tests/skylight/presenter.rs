@@ -6,10 +6,10 @@ use sugarplum_models::{
     BackingType, BufferGeneration, ConnectionId, DesktopPoint, DesktopSize, FrameNumber, HostTime,
     Pid, PixelScale, PortHandle, PortKind, Seq, Stride, WindowId, WindowTags,
 };
-use sugarplum_skylight_protocol::connection::SessionUser;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{Backings, Config, Outgoing, WindowKey, WindowServer};
 
 use crate::support::{

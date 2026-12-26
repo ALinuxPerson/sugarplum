@@ -6,13 +6,16 @@ use sugarplum_models::{
     AppearanceTheme, DockOrientation, DockReason, Pid, PortHandle, PortKind, ProcessSerialNumber,
     ReturnCode,
 };
-use sugarplum_skylight_protocol::connection::{CopySpaces, CopySpacesForWindows};
+use sugarplum_skylight_protocol::displays::display_state::DisplayStateSeed;
+use sugarplum_skylight_protocol::displays::{DisplayCall, GetDisplaySystemState};
 use sugarplum_skylight_protocol::message::{Message, encode_request};
 use sugarplum_skylight_protocol::replies::{ArrayReply, ArrayRoutine};
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::session::display_state::DisplayStateSeed;
 use sugarplum_skylight_protocol::session::*;
+use sugarplum_skylight_protocol::spaces::{
+    CopySpaces, CopySpacesForWindows, GetSpaceManagementMode, GetSpaceManagementModeReply,
+};
 use zerocopy::IntoBytes;
 
 /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of
@@ -576,7 +579,7 @@ fn the_occlusion_switch_and_the_display_system_state_decode_from_the_recording()
         panic!("wrong routine");
     };
     assert_eq!(switch.enable, Word(1));
-    let Call::GetDisplaySystemState(state) =
+    let Call::Displays(DisplayCall::SystemState(state)) =
         call(PortKind::Session, &recorded::DISPLAY_SYSTEM_STATE)
     else {
         panic!("wrong routine");

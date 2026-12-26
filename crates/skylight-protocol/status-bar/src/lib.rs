@@ -1,4 +1,4 @@
-//! The questions AppKit asks about the menu bar and its status items. An app registers an item with a transaction
+//! The questions AppKit asks about the menu bar's status items. An app registers an item with a transaction
 //! (`transaction::Operation::RegisterStatusItem`).
 //!
 //! Layouts are from the disassembly of the server stubs in SkyLight 20G1443 and agree with the Big Sur recording

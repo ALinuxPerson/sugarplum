@@ -10,7 +10,6 @@ workspace = true
 [dependencies]
 sugarplum-models.workspace = true
 sugarplum-skylight-protocol-base.workspace = true
-sugarplum-skylight-protocol-menu-bar.workspace = true
 sugarplum-skylight-protocol-transaction.workspace = true
 
 bitflags.workspace = true

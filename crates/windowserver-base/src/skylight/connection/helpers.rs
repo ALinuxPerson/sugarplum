@@ -1,20 +1,16 @@
 //! What the connection-level routines use to answer, and what tells those concerned of a change of the key focus.
 
 use sugarplum_models::{
-    ConnectionId, DisplayId, ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId,
-    SymbolicHotKey,
+    ConnectionId, ProcessSerialNumber, ReturnCode, StructuralRegionId, SymbolicHotKey,
 };
 use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
 use sugarplum_skylight_protocol::connection::{HotKeyRepresentation, LAST_SYMBOLIC_HOT_KEY};
-use sugarplum_skylight_protocol::session::display_state::DisplayRecord;
 
 use crate::hot_keys::default_hot_key;
 use crate::skylight::refusal::{Reason, Refusal};
-use crate::skylight::session::system_state;
 use crate::structural_regions::StructuralRegion;
 use crate::{
-    AppConnection, Backings, KeyFocusEvent, KeyFocusHolder, KeyFocusNotice, Outgoing, Window,
-    WindowServer,
+    AppConnection, Backings, KeyFocusEvent, KeyFocusHolder, KeyFocusNotice, Outgoing, WindowServer,
 };
 
 /// Implements [`Handler`] for the routines that only store what was sent, on the sender's connection.
@@ -52,18 +48,6 @@ macro_rules! stored_on_region {
 pub(super) use stored_on_region;
 
 impl<B: Backings> WindowServer<B> {
-    /// The windows of the connection `cid`, or all of them for 0, that are ordered in or that are not, front to back.
-    pub(super) fn windows_by_order(
-        &self,
-        cid: ConnectionId,
-        ordered_in: bool,
-    ) -> impl Iterator<Item = &Window> {
-        self.windows_front_to_back()
-            .into_iter()
-            .filter(move |win| cid == ConnectionId(0) || win.owner() == cid)
-            .filter(move |win| win.is_ordered_in() == ordered_in)
-    }
-
     /// The application a connection is part of.
     pub(super) fn application_of(&self, client: ConnectionId) -> Option<ProcessSerialNumber> {
         self.connections.app(client).and_then(AppConnection::psn)
@@ -73,14 +57,6 @@ impl<B: Backings> WindowServer<B> {
     pub(super) fn knows_cursor(&self, client: ConnectionId, name: &str) -> bool {
         let own = self.connections.app(client).map(|app| &app.cursors);
         own.is_some_and(|own| own.contains(name)) || self.cursors.knows(name)
-    }
-
-    /// What `GetDisplaySystemState` says of a display, or `None` if there is no such one.
-    pub(super) fn display_record(&mut self, id: DisplayId) -> Option<DisplayRecord> {
-        let config = self.display();
-        let seeds = self.display_description.seeds(config);
-        let displays = system_state(config, seeds).displays;
-        displays.into_iter().find(|display| display.id == id)
     }
 
     /// How a symbolic hot key is pressed, or why a request for it is refused: 1007 for an id past the last
@@ -153,15 +129,3 @@ impl<B: Backings> WindowServer<B> {
         self.queue_process_notification((to, pid), kind, value, subject, &mut fx.deliveries);
     }
 }
-
-/// The ids of Spaces as a reply has them.
-pub(super) fn space_ids(spaces: &[SpaceId]) -> Vec<u8> {
-    spaces
-        .iter()
-        .flat_map(|space| space.0.to_le_bytes())
-        .collect()
-}
-
-/// The status for a display that does not exist, which is the one that the routines about a display's Spaces have for it.
-/// Which one Apple's server has is not known.
-pub(super) const UNKNOWN_DISPLAY: ReturnCode = ReturnCode::CG_ILLEGAL_ARGUMENT;

@@ -1,7 +1,7 @@
 //! The session itself: its user, and what its special clients, such as Dock, have told the server about it.
 
 use sugarplum_models::ConnectionId;
-use sugarplum_skylight_protocol::connection::SessionUser;
+use sugarplum_skylight_protocol::session::SessionUser;
 
 use crate::DockPlace;
 

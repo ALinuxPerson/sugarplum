@@ -6,6 +6,7 @@ mod helpers;
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::shmem::{
     GetDisplayShmem, GetDisplayShmemReply, GetEventShmem, GetEventShmemReply,
+    GetRealtimeDisplayDataShmemPort, GetRealtimeDisplayDataShmemPortReply,
     GetRealtimeDisplayInfoShmem, GetRealtimeDisplayInfoShmemReply, Page,
 };
 
@@ -54,6 +55,20 @@ impl Handler for GetRealtimeDisplayInfoShmem {
             .page(cx.client, cx.pid, Page::RealtimeDisplayInfo, cx.fx)
             .ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?;
         Ok(GetRealtimeDisplayInfoShmemReply { info })
+    }
+}
+
+/// The process's page of realtime display data.
+impl Handler for GetRealtimeDisplayDataShmemPort {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        let page = cx
+            .server
+            .page(cx.client, cx.pid, Page::RealtimeDisplayData, cx.fx)
+            .ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?;
+        Ok(GetRealtimeDisplayDataShmemPortReply { page })
     }
 }
 

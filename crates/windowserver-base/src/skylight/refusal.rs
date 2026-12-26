@@ -9,10 +9,10 @@ use sugarplum_models::{
     WindowId,
 };
 use sugarplum_skylight_protocol::connection::{HotKeyId, SpecialKey};
+use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::request::Rejection;
 use sugarplum_skylight_protocol::session::NotifyKind;
-use sugarplum_skylight_protocol::session::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::spaces::{NewSpaceType, SpaceCreateOptions};
 use sugarplum_skylight_protocol::window::WindowRight;
 

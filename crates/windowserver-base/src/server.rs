@@ -6,7 +6,7 @@ use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
     Pid, RefreshRate, SpaceId, SpaceMask, SpaceType, StructuralRegionId, WindowId, WindowRole,
 };
-use sugarplum_skylight_protocol::connection::SessionUser;
+use sugarplum_skylight_protocol::session::SessionUser;
 
 use crate::background::Background;
 use crate::color_spaces::ColorSpaces;

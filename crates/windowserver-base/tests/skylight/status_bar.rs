@@ -9,6 +9,9 @@ use sugarplum_models::{
 use sugarplum_skylight_protocol::connection::event_stream::{FieldId, FieldValue, StreamRecord};
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::menu_bar::{
+    GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists, MenuBarExistsReply,
+};
+use sugarplum_skylight_protocol::menu_bar::{
     MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
 };
 use sugarplum_skylight_protocol::replies::ArrayReply;
@@ -17,8 +20,7 @@ use sugarplum_skylight_protocol::session::{
     NotifyKind, SetConnectionNotifyInterests, SetFrontProcess, Word,
 };
 use sugarplum_skylight_protocol::status_bar::{
-    CopySystemStatusBarMetrics, GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists,
-    MenuBarExistsReply, PreferredPositionReply, SystemStatusBarGetWindowPreferredPosition,
+    CopySystemStatusBarMetrics, PreferredPositionReply, SystemStatusBarGetWindowPreferredPosition,
     status_bar_metrics,
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};

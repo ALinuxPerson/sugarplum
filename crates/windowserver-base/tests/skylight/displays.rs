@@ -1,20 +1,71 @@
-//! What a client is told of one display.
+//! What a client is told of the displays.
 
 use sugarplum_models::{DisplayId, PortKind};
-use sugarplum_skylight_protocol::connection::{
+use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
+use sugarplum_skylight_protocol::displays::{
     CopyDisplayInfoDictionary, DisplayGetPresetCount, DisplayIsThermallyLimited,
-    InterruptMenuBarReveal, ServiceForDisplayNumber,
+    ServiceForDisplayNumber,
 };
 use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol::menu_bar::InterruptMenuBarReveal;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_skylight_protocol::session::display_state::DisplayUnit;
+use sugarplum_windowserver_base::WindowServer;
 
-use crate::support::{ask, client_with_window, reply, retcode, send, server, status, word};
+use crate::support::{
+    NoPixels, ask, client_with_window, reply, retcode, send, server, status, word,
+};
 
 /// The display every client is told of, and one that there is not.
 const MAIN: DisplayId = DisplayId(0x5b81_c5c0);
+
 const NONE: DisplayId = DisplayId(7);
+
+#[test]
+fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_that_has_it() {
+    use sugarplum_models::DisplayChangedSeed;
+    use sugarplum_skylight_protocol::displays::GetDisplaySystemState;
+    use sugarplum_skylight_protocol::displays::display_state::{
+        DisplayStateSeed, DisplaySystemState,
+    };
+    let mut server = server();
+    let (client, _) = client_with_window(&mut server, 900);
+    let ask = |server: &mut WindowServer<NoPixels>, seed: u64, token: u32| {
+        let request = RequestMessage::encode(&GetDisplaySystemState {
+            seed: DisplayStateSeed(seed),
+        });
+        reply(&send(
+            server,
+            client,
+            900,
+            token,
+            PortKind::Session,
+            &request,
+        ))
+    };
+    let state = ask(&mut server, 0, 20);
+    let message = Message::parse(&state).unwrap();
+    let state = DisplaySystemState::decode(message.region(0).unwrap()).unwrap();
+    assert_eq!(state.seeds.state, DisplayStateSeed(8));
+    assert_eq!(state.seeds.changed, DisplayChangedSeed(4));
+    let [display] = &state.displays[..] else {
+        panic!("{} displays", state.displays.len());
+    };
+    let (config, mode) = (server.display(), display.mode().unwrap());
+    assert_eq!(display.bounds.size, config.size.to_f64());
+    assert_eq!(
+        (mode.size, mode.pixel_size),
+        (config.size, config.pixel_size())
+    );
+    let unchanged = ask(&mut server, 8, 21);
+    assert_eq!(
+        Message::parse(&unchanged)
+            .unwrap()
+            .region(0)
+            .map(<[u8]>::len),
+        Some(0)
+    );
+}
 
 #[test]
 fn the_display_has_no_presets_and_is_not_dimmed() {

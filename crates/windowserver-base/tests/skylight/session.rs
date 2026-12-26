@@ -1,55 +1,79 @@
 //! The session-level routines.
 
-use sugarplum_models::{ConnectionId, Pid, PortKind, ProcessSerialNumber, WindowId};
+use sugarplum_models::{ConnectionId, DesktopSize, Pid, PortKind, ProcessSerialNumber, WindowId};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_windowserver_base::WindowServer;
+use sugarplum_skylight_protocol::session::SessionUser;
+use sugarplum_windowserver_base::{Config, WindowServer};
 
 use crate::support::{NoPixels, ask, client_with_window, connect, reply, retcode, send, server};
 
 #[test]
-fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_that_has_it() {
-    use sugarplum_models::DisplayChangedSeed;
-    use sugarplum_skylight_protocol::session::GetDisplaySystemState;
-    use sugarplum_skylight_protocol::session::display_state::{
-        DisplayStateSeed, DisplaySystemState,
+fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
+    use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
+    use sugarplum_skylight_protocol::session::CopySessionClientDictionary;
+    let server = |long_name: &str| {
+        let config = Config {
+            desktop: DesktopSize::new(1280, 800),
+            scale: sugarplum_models::DisplayScale::new(1),
+            hotkeys: false,
+        };
+        let user = SessionUser {
+            gid: 20,
+            short_name: "tester".into(),
+            long_name: long_name.into(),
+        };
+        WindowServer::new(config, user, NoPixels::default())
     };
-    let mut server = server();
-    let (client, _) = client_with_window(&mut server, 900);
-    let ask = |server: &mut WindowServer<NoPixels>, seed: u64, token: u32| {
-        let request = RequestMessage::encode(&GetDisplaySystemState {
-            seed: DisplayStateSeed(seed),
-        });
-        reply(&send(
+    let ask = |server: &mut WindowServer<NoPixels>| {
+        let socket = server.connect().unwrap();
+        let request = CopySessionClientDictionary {
+            audit_session: 100_006,
+            uid: 501,
+            zero: 0,
+        };
+        let answer = reply(&send(
             server,
-            client,
-            900,
-            token,
+            socket,
+            1300,
+            1,
             PortKind::Session,
-            &request,
-        ))
+            &RequestMessage::encode(&request),
+        ));
+        let message = Message::parse(&answer).unwrap();
+        let plist = message.region(0).unwrap();
+        assert_eq!(
+            u32::from_le_bytes(message.body[8..12].try_into().unwrap()) as usize,
+            plist.len()
+        );
+        let plist = Plist::from(plist.to_vec());
+        plist.read().unwrap().into_dictionary().unwrap()
     };
-    let state = ask(&mut server, 0, 20);
-    let message = Message::parse(&state).unwrap();
-    let state = DisplaySystemState::decode(message.region(0).unwrap()).unwrap();
-    assert_eq!(state.seeds.state, DisplayStateSeed(8));
-    assert_eq!(state.seeds.changed, DisplayChangedSeed(4));
-    let [display] = &state.displays[..] else {
-        panic!("{} displays", state.displays.len());
-    };
-    let (config, mode) = (server.display(), display.mode().unwrap());
-    assert_eq!(display.bounds.size, config.size.to_f64());
+    let entries = ask(&mut server("Test User"));
+    let int = |number: i64| Value::from(number);
+    let text = |text: &str| Value::String(text.into());
+    let expected = [
+        ("kCGSSessionOnConsoleKey", Value::Boolean(true)),
+        ("kCGSSessionIDKey", int(257)),
+        ("kSCSecuritySessionID", int(100_006)),
+        ("kCGSSessionAuditIDKey", int(100_006)),
+        ("kCGSSessionUserIDKey", int(501)),
+        ("kCGSSessionGroupIDKey", int(20)),
+        ("kCGSSessionUserNameKey", text("tester")),
+        ("kCGSessionLongUserNameKey", text("Test User")),
+        ("kCGSessionLoginDoneKey", Value::Boolean(true)),
+        ("kCGSSessionSystemSafeBoot", Value::Boolean(false)),
+        ("kCGSSessionLoginwindowSafeLogin", Value::Boolean(false)),
+    ];
+    assert_eq!(entries.len(), expected.len());
+    for ((key, value), (expected_key, expected_value)) in entries.iter().zip(expected) {
+        assert_eq!((key.as_str(), value), (expected_key, &expected_value));
+    }
+    // With no full name the long name is the short one.
+    let entries = ask(&mut server(""));
     assert_eq!(
-        (mode.size, mode.pixel_size),
-        (config.size, config.pixel_size())
-    );
-    let unchanged = ask(&mut server, 8, 21);
-    assert_eq!(
-        Message::parse(&unchanged)
-            .unwrap()
-            .region(0)
-            .map(<[u8]>::len),
-        Some(0)
+        entries.iter().nth(7),
+        Some((&"kCGSessionLongUserNameKey".to_owned(), &text("tester")))
     );
 }
 

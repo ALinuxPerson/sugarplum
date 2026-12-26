@@ -30,13 +30,6 @@ fn a_preferred_position_is_a_float() {
 }
 
 #[test]
-fn the_menu_bar_exists_as_recorded() {
-    let reply = ReplyMessage::encode(&MenuBarExistsReply { exists: true });
-    assert_eq!(reply.len(), 40);
-    assert_eq!(body(&reply), [0, 0, 0, 0, 1, 0, 0, 0]);
-}
-
-#[test]
 fn the_metrics_say_what_the_recorded_ones_do() {
     // The region of all 11 replies.
     let recorded = [

@@ -3,10 +3,12 @@
 mod helpers;
 mod impls;
 
-use sugarplum_models::{DesktopRect, SpaceId, SpaceType, SpaceUuid};
+use sugarplum_models::{SpaceId, SpaceType, SpaceUuid};
 use sugarplum_skylight_protocol_base::reply;
 
-use super::requests::{ManagedDisplayGetCurrentSpace, SpaceCreate, SpaceGetType};
+use super::requests::{
+    GetSpaceManagementMode, ManagedDisplayGetCurrentSpace, SpaceCreate, SpaceGetType,
+};
 
 pub use helpers::*;
 
@@ -64,11 +66,14 @@ pub struct ManagedSpace {
     pub uuid: Option<SpaceUuid>,
 }
 
-/// The reply to [`GetRevealedMenuBarBounds`](super::GetRevealedMenuBarBounds): where the menu bar is.
-///
-/// - **Layout:** 68 bytes: a status that is always 0 and a rectangle of four `f64`s, which are not aligned.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetRevealedMenuBarBoundsReply {
-    /// The bar, or `None` for a Space that does not exist: `CGRectNull`, whose origin is infinite and whose size is 0.
-    pub bounds: Option<DesktopRect>,
+reply! {
+    /// The reply to [`GetSpaceManagementMode`](super::GetSpaceManagementMode): the mode.
+    ///
+    /// - **Layout:** 44 bytes: a status and the mode as a `u64`.
+    /// - **Samples:** 35, and the mode is 1 in all.
+    GetSpaceManagementModeReply for GetSpaceManagementMode, 44 bytes
+    status body {
+        /// The mode.
+        mode: u64,
+    }
 }

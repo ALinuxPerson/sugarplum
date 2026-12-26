@@ -21,12 +21,13 @@ use sugarplum_skylight_protocol::connection::event_stream::{
     EventRecord, FieldId, FieldValue, StreamRecord,
 };
 use sugarplum_skylight_protocol::connection::{
-    GetPortStreamOutofline, SessionUser, SetBackgroundEventMaskAndShape, SetKeyTranslationTable,
+    GetPortStreamOutofline, SetBackgroundEventMaskAndShape, SetKeyTranslationTable,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, GetSessionPort, NewConnectionPort};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
 use sugarplum_skylight_protocol::shmem::GetEventShmem;
 use sugarplum_skylight_protocol::window::{

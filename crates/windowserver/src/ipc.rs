@@ -355,13 +355,13 @@ mod tests {
         HostTime, OrderMode, OrderPlace, Pid, PixelSize, PortKind, ScreenshotError,
         ScreenshotFlags, Seq, Stride, WindowBox, WindowId, WindowTags,
     };
-    use sugarplum_skylight_protocol::connection::SessionUser;
     use sugarplum_skylight_protocol::formats::region::Region;
     use sugarplum_skylight_protocol::handshake::{
         ClientFlags, GetSessionPort, GetSessionPortReply, NewConnectionPort,
     };
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+    use sugarplum_skylight_protocol::session::SessionUser;
     use sugarplum_skylight_protocol::shmem::GetEventShmem;
     use sugarplum_skylight_protocol::window::{CreateWindow, OrderWindow};
     use sugarplum_windowserver_base::{Config, Input, WindowKey, WindowServer};

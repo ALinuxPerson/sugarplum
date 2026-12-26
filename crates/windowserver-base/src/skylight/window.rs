@@ -10,6 +10,7 @@ mod events;
 mod handler;
 mod helpers;
 mod lifetime;
+mod lists;
 mod ordering;
 mod ownership;
 mod placement;
@@ -66,7 +67,6 @@ pub(super) fn window_call<B: Backings>(
         DeleteRegion,
         OrderFront,
         DeferredOrdering,
-        MenuBars,
         Reorder,
         DeleteProperty,
         OpaqueShape,
@@ -82,5 +82,7 @@ pub(super) fn window_call<B: Backings>(
         MainAppearance,
         TrustedForObscuring,
         Constraints,
+        OnScreenCount,
+        WindowList,
     })
 }

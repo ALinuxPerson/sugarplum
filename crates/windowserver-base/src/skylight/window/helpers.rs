@@ -45,6 +45,18 @@ impl<B: Backings> WindowServer<B> {
         self.set_window_title(key, title, fx);
         self.tell_clients(fx);
     }
+
+    /// The windows of the connection `cid`, or all of them for 0, that are ordered in or that are not, front to back.
+    pub(super) fn windows_by_order(
+        &self,
+        cid: ConnectionId,
+        ordered_in: bool,
+    ) -> impl Iterator<Item = &Window> {
+        self.windows_front_to_back()
+            .into_iter()
+            .filter(move |win| cid == ConnectionId(0) || win.owner() == cid)
+            .filter(move |win| win.is_ordered_in() == ordered_in)
+    }
 }
 
 /// The answer to `GetWindowOwner`. The access bits and the sharing state are the recorded constants

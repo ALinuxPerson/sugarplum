@@ -18,9 +18,8 @@ use sugarplum_skylight_protocol::backing::{
 };
 use sugarplum_skylight_protocol::connection::event_stream::{FieldId, StreamRecord};
 use sugarplum_skylight_protocol::connection::{
-    CopyColorSpace, GetOnScreenWindowCount, GetPortStreamOutofline,
-    GetSymbolicHotKeyRepresentation, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
-    RegisterColorSpace, SessionUser, recorded_color_space,
+    CopyColorSpace, GetPortStreamOutofline, GetSymbolicHotKeyRepresentation,
+    IsSymbolicHotKeyEnabled, RegisterColorSpace, recorded_color_space,
 };
 use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
@@ -30,12 +29,14 @@ use sugarplum_skylight_protocol::menu_bar::{
 };
 use sugarplum_skylight_protocol::message::{Descriptor, Message};
 use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{SetFrontProcess, Word};
 use sugarplum_skylight_protocol::window::{
     CreateWindow, DoDeferredOrdering, GetWindowHasAlpha, MoveWindowOnMatchingDisplayChangedSeed,
     OrderWindow, SetWindowHasAlpha, SetWindowLevel, SetWindowListTags, SetWindowResolution,
     ShapeWindow, TerminateWindow,
 };
+use sugarplum_skylight_protocol::window::{GetOnScreenWindowCount, GetWindowListWithTags};
 use sugarplum_windowserver_base::limits::{
     MAX_BACKING_READS_PER_CONNECTION, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES,
 };

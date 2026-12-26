@@ -7,11 +7,12 @@
 //! - `refusal`: why a request is refused, and with which status.
 //! - `request`: takes a request the relay forwards, has it decoded, and hands it to its handler.
 //! - `handshake`: a session, a connection, and who a connection is.
-//! - `session`: the session port's routines, and what clients are told of the session's display.
+//! - `session`: the session port's routines.
+//! - `displays`: the routines about the displays, and what clients are told of the session's display.
 //! - `shmem`: the pages a process shares with the server.
 //! - `connection`: the connection-level routines.
 //! - `window`: the window routines.
-//! - `menu_bar`: an app's menu bar.
+//! - `menu_bar`: an app's menu bar, and the questions about the bar.
 //! - `status_bar`: the menu bar as status items see it, and what the app of an item is told of it.
 //! - `transaction`: several window operations applied as one.
 //! - `spaces`: the routines about Spaces.
@@ -25,6 +26,7 @@
 
 mod backing;
 mod connection;
+mod displays;
 mod handler;
 mod handshake;
 mod menu_bar;

@@ -5,22 +5,26 @@ use sugarplum_skylight_protocol_base::calls;
 
 use crate::backing::{BackingCall, BackingReply};
 use crate::connection::{ConnectionCall, ConnectionReply};
+use crate::displays::{DisplayCall, DisplayReply};
 use crate::handshake::{
     ConnectionGetPidAndVersion, GetCoreGraphicsServerVersion, GetSessionPort, NewConnectionPort,
 };
+use crate::menu_bar::{MenuBarCall, MenuBarReply};
 use crate::message::{Message, MessageError, MigError};
 use crate::routine::{Routine, routine_by_id, served_on};
 use crate::session::{
-    CreateApplication, EventAppUnresponsiveStatus, GetAppearanceTheme, GetDebugOptions, GetDevices,
-    GetDisplaySystemState, GetDockRectWithReason, GetMenuBarAutohideEnabled,
-    GetSpaceManagementMode, GetSystemUIHasRTLDirection, GetWindowServerTimebase,
-    InitialEnableOfDisplayUpdates, PackagesEnableConnectionOcclusionNotifications,
+    CopySessionClientDictionary, CreateApplication, EventAppUnresponsiveStatus, GetAppearanceTheme,
+    GetDebugOptions, GetDevices, GetDockRectWithReason, GetSystemUIHasRTLDirection,
+    GetWindowServerTimebase, InitialEnableOfDisplayUpdates,
+    PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionWindowModificationNotifications, PostBroadcastNotification,
     ServerMightHaveAcceleration, SessionDeathWatchPort, SetConnectionNotifyInterests,
     SetDockRectWithReason, SetFrontProcess, SetGestureEventSubmask, SetNotifications,
     SetProcessNotifyInterests, SetUniversalOwner,
 };
-use crate::shmem::{GetDisplayShmem, GetEventShmem, GetRealtimeDisplayInfoShmem};
+use crate::shmem::{
+    GetDisplayShmem, GetEventShmem, GetRealtimeDisplayDataShmemPort, GetRealtimeDisplayInfoShmem,
+};
 use crate::spaces::{SpaceCall, SpaceReply};
 use crate::status_bar::{StatusBarCall, StatusBarReply};
 use crate::surface::{SurfaceCall, SurfaceReply};
@@ -36,6 +40,7 @@ calls! {
         GetEventShmem(GetEventShmem),
         GetDisplayShmem(GetDisplayShmem),
         GetRealtimeDisplayInfoShmem(GetRealtimeDisplayInfoShmem),
+        GetRealtimeDisplayDataShmemPort(GetRealtimeDisplayDataShmemPort),
         SetProcessNotifyInterests(SetProcessNotifyInterests),
         SetConnectionNotifyInterests(SetConnectionNotifyInterests),
         SetNotifications(SetNotifications),
@@ -47,31 +52,33 @@ calls! {
         GetAppearanceTheme(GetAppearanceTheme),
         GetSystemUIHasRTLDirection(GetSystemUIHasRTLDirection),
         ServerMightHaveAcceleration(ServerMightHaveAcceleration),
-        GetSpaceManagementMode(GetSpaceManagementMode),
         GetDockRectWithReason(GetDockRectWithReason),
         GetWindowServerTimebase(GetWindowServerTimebase),
         GetDebugOptions(GetDebugOptions),
         SessionDeathWatchPort(SessionDeathWatchPort),
         GetDevices(GetDevices),
-        GetDisplaySystemState(GetDisplaySystemState),
         SetUniversalOwner(SetUniversalOwner),
         SetDockRectWithReason(SetDockRectWithReason),
         PostBroadcastNotification(PostBroadcastNotification),
-        GetMenuBarAutohideEnabled(GetMenuBarAutohideEnabled),
         EventAppUnresponsiveStatus(EventAppUnresponsiveStatus),
         InitialEnableOfDisplayUpdates(InitialEnableOfDisplayUpdates),
+        CopySessionClientDictionary(CopySessionClientDictionary),
     }
     groups {
         /// A window routine, see [`window`](crate::window).
         Window(WindowCall -> WindowReply),
         /// A connection-level routine, see [`connection`](crate::connection).
         Connection(ConnectionCall -> ConnectionReply),
+        /// A routine about the displays, see [`displays`](crate::displays).
+        Displays(DisplayCall -> DisplayReply),
         /// A routine about Spaces, see [`spaces`](crate::spaces).
         Spaces(SpaceCall -> SpaceReply),
         /// A routine of a window's backing, see [`backing`](crate::backing).
         Backing(BackingCall -> BackingReply),
         /// A routine of a window's surfaces, see [`surface`](crate::surface).
         Surface(SurfaceCall -> SurfaceReply),
+        /// A routine about the menu bar, see [`menu_bar`](crate::menu_bar).
+        MenuBar(MenuBarCall -> MenuBarReply),
         /// A routine about the menu bar's status items, see [`status_bar`](crate::status_bar).
         StatusBar(StatusBarCall -> StatusBarReply),
     }
@@ -170,8 +177,7 @@ mod tests {
         GetWindowBackingPortReply, SynchronizeWindowBackingStore,
     };
     use crate::connection::{
-        GetOnScreenWindowCount, GetSymbolicHotKeyRepresentation,
-        GetSymbolicHotKeyRepresentationReply, GetWindowListWithTags, GetWindowListWithTagsReply,
+        GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
         HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled, KeyEquivalent,
         RegisterColorSpace, RegisterColorSpaceReply, SetSymbolicHotKeyEnabled,
         recorded_color_space,
@@ -183,7 +189,10 @@ mod tests {
     use crate::message::{Disposition, MessageBuilder, encode_request};
     use crate::replies::WordsReply;
     use crate::routine::{Reply, ReplyMessage, RequestMessage};
-    use crate::window::DoDeferredOrdering;
+    use crate::window::{
+        DoDeferredOrdering, GetOnScreenWindowCount, GetWindowListWithTags,
+        GetWindowListWithTagsReply,
+    };
 
     /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of each
     /// kernel-delivered message), and the replies it built.
@@ -391,7 +400,7 @@ mod tests {
         );
         assert_eq!(
             call,
-            Call::Connection(ConnectionCall::OnScreenCount(GetOnScreenWindowCount {
+            Call::Window(WindowCall::OnScreenCount(GetOnScreenWindowCount {
                 cid: ConnectionId(0x1680b)
             }))
         );
@@ -462,7 +471,7 @@ mod tests {
         );
         assert_eq!(
             call,
-            Call::Connection(ConnectionCall::WindowList(GetWindowListWithTags {
+            Call::Window(WindowCall::WindowList(GetWindowListWithTags {
                 cid: ConnectionId(0x3793),
                 max: 2,
                 on_screen: true,
@@ -488,7 +497,7 @@ mod tests {
         }
         assert_eq!(
             decode(PortKind::Connection, MessageId(29266), &masked).unwrap(),
-            Call::Connection(ConnectionCall::WindowList(GetWindowListWithTags {
+            Call::Window(WindowCall::WindowList(GetWindowListWithTags {
                 cid: ConnectionId(0x3793),
                 max: 2,
                 on_screen: false,

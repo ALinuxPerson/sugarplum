@@ -31,11 +31,9 @@ fn every_recorded_window_request_decodes_and_encodes_back_to_the_recorded_bytes(
         let decoded =
             decode(PortKind::Connection, id, &request).unwrap_or_else(|e| panic!("{id}: {e}"));
         seen.insert(id.0);
-        let again = match decoded {
-            Call::Window(call) => call.encode(),
-            Call::Connection(call) => call.encode(),
-            other => panic!("{id} decoded as {other:?}, not a window or connection call"),
-        };
+        let again = decoded
+            .encode()
+            .unwrap_or_else(|| panic!("{id} decoded as {decoded:?}, which is not typed"));
         // The request, byte for byte: what was decoded is what is encoded (the recordings test does this for all of them).
         assert_eq!(again, request, "encode of the decoded {id}");
     }
@@ -222,6 +220,8 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         AppShowHideOp, CompleteServiceReq, ConnectionCall, CopyColorSpace,
         DequeueHideOrShowServiceReq, ServiceRequestId,
     };
+    use sugarplum_skylight_protocol::session::CopySessionClientDictionary;
+    use sugarplum_skylight_protocol::spaces::{CopySpaces, CopySpacesForWindows, SpaceCall};
     let windows = [
         WindowCall::Owner(GetWindowOwner { wid: WindowId(7) }),
         WindowCall::IsOrderedIn(WindowIsOrderedIn { wid: WindowId(7) }),
@@ -270,26 +270,10 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         ConnectionCall::ColorSpace(CopyColorSpace {
             id: ColorSpaceId(0x7ba0_6ee3),
         }),
-        ConnectionCall::Spaces(sugarplum_skylight_protocol::connection::CopySpaces {
-            mask: SpaceMask::from_bits_retain(0x0008_0007),
-        }),
-        ConnectionCall::SpacesForWindows(
-            sugarplum_skylight_protocol::connection::CopySpacesForWindows {
-                mask: SpaceMask::from_bits_retain(0x0001_0007),
-                windows: vec![WindowId(0x41)],
-            },
-        ),
-        ConnectionCall::SessionDictionary(
-            sugarplum_skylight_protocol::connection::CopySessionClientDictionary {
-                audit_session: 100_006,
-                uid: 501,
-                zero: 0,
-            },
-        ),
     ];
     for call in connection {
         let id = Message::parse(&call.encode()).unwrap().header.id;
-        let port = if id == CopyColorSpace::ID || id.0 == 29016 {
+        let port = if id == CopyColorSpace::ID {
             PortKind::Session
         } else {
             PortKind::Connection
@@ -298,6 +282,34 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
             panic!()
         };
         assert_eq!(call, second);
+    }
+    let others = [
+        (
+            PortKind::Connection,
+            Call::Spaces(SpaceCall::Spaces(CopySpaces {
+                mask: SpaceMask::from_bits_retain(0x0008_0007),
+            })),
+        ),
+        (
+            PortKind::Connection,
+            Call::Spaces(SpaceCall::SpacesForWindows(CopySpacesForWindows {
+                mask: SpaceMask::from_bits_retain(0x0001_0007),
+                windows: vec![WindowId(0x41)],
+            })),
+        ),
+        (
+            PortKind::Session,
+            Call::CopySessionClientDictionary(CopySessionClientDictionary {
+                audit_session: 100_006,
+                uid: 501,
+                zero: 0,
+            }),
+        ),
+    ];
+    for (port, call) in others {
+        let payload = call.encode().unwrap();
+        let id = Message::parse(&payload).unwrap().header.id;
+        assert_eq!(decode(port, id, &payload).unwrap(), call);
     }
     // The recorded color spaces are binary plists of the sizes the replies had.
     assert_eq!(

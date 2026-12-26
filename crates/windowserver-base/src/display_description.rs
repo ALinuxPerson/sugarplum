@@ -1,7 +1,7 @@
 //! The display configuration that clients know, and the seeds that number its changes.
 
 use sugarplum_models::{DisplayChangedSeed, DisplayConfig};
-use sugarplum_skylight_protocol::session::display_state::{DisplaySeeds, DisplayStateSeed};
+use sugarplum_skylight_protocol::displays::display_state::{DisplaySeeds, DisplayStateSeed};
 
 /// The display configuration clients were last told of, and its seeds. Requests that carry a seed are compared
 /// against these, so everything that needs one asks [`DisplayDescription::seeds`].

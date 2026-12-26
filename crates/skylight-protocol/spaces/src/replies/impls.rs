@@ -1,17 +1,15 @@
-//! How a Space's name and the revealed menu bar's bounds are encoded, and what the routines' replies are made of.
+//! How a Space's name is encoded, and what the routines' replies are made of.
 
-use sugarplum_skylight_protocol_base::body::double_rect;
 use sugarplum_skylight_protocol_base::formats::plist::Plist;
 use sugarplum_skylight_protocol_base::message::MessageBuilder;
 use sugarplum_skylight_protocol_base::replies::ArrayRoutine;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
-use zerocopy::little_endian::F64;
 
+use super::SpaceCopyNameReply;
 use super::helpers::MAX_SPACE_NAME;
-use super::{GetRevealedMenuBarBoundsReply, SpaceCopyNameReply};
 use crate::requests::{
-    CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces, CopyWindowsWithOptionsAndTags,
-    GetRevealedMenuBarBounds, SpaceCopyManagedShape, SpaceCopyName,
+    CopyManagedDisplaySpaces, CopySpaces, CopySpacesForWindows, CopyWindowsWithOptionsAndTags,
+    SpaceCopyManagedShape, SpaceCopyName,
 };
 
 // The count is the number of `u32` ids: 0, 1 or 2 in the recorded replies.
@@ -32,12 +30,6 @@ impl ArrayRoutine for CopyManagedDisplaySpaces {
     const BYTES_PER_COUNT: usize = 1;
 }
 
-// The count is the byte length: 80 in the recorded reply.
-impl ArrayRoutine for CopyActiveMenuBarDisplayIdentifier {
-    type Array = Plist;
-    const BYTES_PER_COUNT: usize = 1;
-}
-
 impl ReplyMessage for SpaceCopyNameReply {
     type Request = SpaceCopyName;
 
@@ -51,18 +43,14 @@ impl ReplyMessage for SpaceCopyNameReply {
     }
 }
 
-impl ReplyMessage for GetRevealedMenuBarBoundsReply {
-    type Request = GetRevealedMenuBarBounds;
+// The count is the number of `u64` ids: 1 for 8 bytes in 50 of 50 replies.
+impl ArrayRoutine for CopySpaces {
+    type Array = Vec<u8>;
+    const BYTES_PER_COUNT: usize = size_of::<u64>();
+}
 
-    fn encode(&self) -> Vec<u8> {
-        let rect = self.bounds.map_or(
-            [f64::INFINITY, f64::INFINITY, 0.0, 0.0].map(F64::new),
-            double_rect,
-        );
-        MessageBuilder::reply_to(GetRevealedMenuBarBounds::ID)
-            .ndr()
-            .value(sugarplum_models::ReturnCode::SUCCESS.0)
-            .fixed(&rect)
-            .build()
-    }
+// The count is the number of `u64` ids: 1 for 8 bytes in 38 of 42 replies, 0 for none in 4.
+impl ArrayRoutine for CopySpacesForWindows {
+    type Array = Vec<u8>;
+    const BYTES_PER_COUNT: usize = size_of::<u64>();
 }

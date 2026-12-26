@@ -6,11 +6,10 @@ use sugarplum_models::{
     OrderPlace, Pid, PortKind, Stride, StructuralRegionId, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
-use sugarplum_skylight_protocol::connection::{
-    AddStructuralRegionOfType, SessionUser, UndecodedWords,
-};
+use sugarplum_skylight_protocol::connection::{AddStructuralRegionOfType, UndecodedWords};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::window::{OrderWindow, TerminateWindow};
 use sugarplum_windowserver_base::{Backings, Config, Outgoing, WindowKey, WindowServer};
 

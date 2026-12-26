@@ -13,7 +13,7 @@ use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::WindowAttributes;
 use smithay::utils::{Physical, Point, Transform};
 use sugarplum_models::{DisplayScale, ScreenshotError};
-use sugarplum_skylight_protocol::connection::SessionUser;
+use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{Config, FADE_STEP, Input, WindowServer};
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};

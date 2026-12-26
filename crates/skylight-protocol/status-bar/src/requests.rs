@@ -1,19 +1,15 @@
-//! The requests about the menu bar and its status items, and the enum that decodes them.
+//! The requests about the menu bar's status items, and the enum that decodes them.
 
 use sugarplum_models::WindowId;
-use sugarplum_skylight_protocol_base::body::{LossyText, MAX_NAME};
-use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::{calls, request};
 
-use crate::replies::{MenuBarExistsReply, PreferredPositionReply};
+use crate::replies::PreferredPositionReply;
 
 calls! {
-    /// A decoded question about the menu bar or its status items.
+    /// A decoded question about the menu bar's status items.
     StatusBarCall -> StatusBarReply {
         PreferredPosition(SystemStatusBarGetWindowPreferredPosition),
-        MenuBarExists(MenuBarExists),
-        UsesRtlLayout(GetMenuBarUsesRTLLayoutOnDisplayLegacy),
         Metrics(CopySystemStatusBarMetrics),
     }
 }
@@ -29,29 +25,6 @@ request! {
     SystemStatusBarGetWindowPreferredPosition = 29274 -> PreferredPositionReply {
         /// The item's window.
         wid: WindowId,
-    }
-}
-
-request! {
-    /// `MenuBarExists` (29370): whether the session has a menu bar.
-    ///
-    /// - **Reply:** [`MenuBarExistsReply`](super::MenuBarExistsReply).
-    /// - **Samples:** 2 in `goal27-mig-status-items`.
-    MenuBarExists = 29370 -> MenuBarExistsReply
-}
-
-request! {
-    /// `GetMenuBarUsesRTLLayoutOnDisplayLegacy` (29639): whether the menu bar of a display is laid out from right to
-    /// left.
-    ///
-    /// - **Request:** 80 bytes in every sample.
-    /// - **Reply:** a boolean, or status 1001 for a display that
-    ///   does not exist.
-    /// - **Samples:** 7 in `goal27-mig-status-items`. The reply is false in all.
-    #[derive(Eq)]
-    GetMenuBarUsesRTLLayoutOnDisplayLegacy = 29639 -> bool {
-        /// The display: [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN) in every sample.
-        display: DisplayIdentifier as LossyText<MAX_NAME>,
     }
 }
 

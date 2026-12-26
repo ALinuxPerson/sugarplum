@@ -65,15 +65,14 @@ impl<B: Backings> WindowServer<B> {
 #[cfg(test)]
 mod tests {
     use sugarplum_ipc::ServerMessage;
-    use sugarplum_models::{DesktopPoint, EvdevCode, HostTime, PortKind};
+    use sugarplum_models::{DesktopPoint, EvdevCode, HostTime};
     use sugarplum_skylight_protocol::message::Message;
-    use sugarplum_skylight_protocol::routine::RequestMessage;
     use sugarplum_skylight_protocol::shmem::GetEventShmem;
 
     use super::*;
     use crate::Input;
     use crate::skylight::request::tests::{
-        call, effects, new_connection, reply_payload, retcode, sender, server,
+        ask, new_connection, reply_payload, retcode, send, sender, server,
     };
 
     /// Where each write of the effects goes, in order, with its bytes.
@@ -105,16 +104,9 @@ mod tests {
         // No scoreboard, nothing to write.
         assert_eq!(writes(&server.input(at(1, 1), HostTime::default())), []);
         server.place_pointer(DesktopPoint::new(640, 400));
-        let request = RequestMessage::encode(&GetEventShmem);
         let page = PortHandle::memory(0).unwrap();
         for relay in relays {
-            let fx = effects(
-                &mut server,
-                relay,
-                sender(300, 1),
-                PortKind::Session,
-                &request,
-            );
+            let fx = send(&mut server, relay, sender(300, 1), &GetEventShmem);
             assert_eq!(writes(&fx), [(relay, page, 0, &START[..])]);
         }
         for (input, bytes) in [
@@ -143,17 +135,15 @@ mod tests {
         let mut server = server();
         let control = server.connect().unwrap();
         let app = server.connect().unwrap();
-        let connected = call(
+        let connected = ask(
             &mut server,
             app,
             sender(300, 1),
-            PortKind::Session,
             &new_connection("com.apple.calculator"),
         );
         assert_eq!(retcode(&connected), 0);
-        let request = RequestMessage::encode(&GetEventShmem);
         let scoreboard_of = |server: &mut _, pid| {
-            let fx = effects(server, control, sender(pid, 2), PortKind::Session, &request);
+            let fx = send(server, control, sender(pid, 2), &GetEventShmem);
             let reply = reply_payload(fx.deliveries.last().unwrap());
             Message::parse(reply).unwrap().port(0)
         };

@@ -164,6 +164,7 @@ pub(crate) mod tests {
     use sugarplum_skylight_protocol::connection::SessionUser;
     use sugarplum_skylight_protocol::handshake::{ClientFlags, GetSessionPort};
     use sugarplum_skylight_protocol::message::{Message, MessageBuilder};
+    use sugarplum_skylight_protocol::routine::served_on;
 
     use super::*;
     use crate::{Config, Delivery, WindowKey};
@@ -202,15 +203,45 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn new_connection(bundle: &str) -> Vec<u8> {
-        RequestMessage::encode(&NewConnectionPort {
+    pub(crate) fn new_connection(bundle: &str) -> NewConnectionPort {
+        NewConnectionPort {
             event_port: PortHandle(3),
             bundle: bundle.into(),
             flags: ClientFlags([0, 0, 1]),
-        })
+        }
     }
 
-    /// Send a request and return the one reply payload, as the relay would receive it.
+    /// Send a request on the port that clients send it on, and return the one reply payload. [`call`] sends any bytes on any
+    /// port.
+    pub(crate) fn ask<R: RequestMessage>(
+        server: &mut WindowServer<NoPixels>,
+        client: ConnectionId,
+        who: Sender,
+        request: &R,
+    ) -> Vec<u8> {
+        call(server, client, who, port_of::<R>(), &request.encode())
+    }
+
+    /// Send a request as [`ask`] does, and return all the deliveries it leads to, in order.
+    pub(crate) fn send<R: RequestMessage>(
+        server: &mut WindowServer<NoPixels>,
+        client: ConnectionId,
+        who: Sender,
+        request: &R,
+    ) -> Outgoing {
+        effects(server, client, who, port_of::<R>(), &request.encode())
+    }
+
+    /// The connection port if it serves the routine, or else the session port.
+    fn port_of<R: RequestMessage>() -> PortKind {
+        if served_on(PortKind::Connection, R::routine().unwrap().subsystem) {
+            PortKind::Connection
+        } else {
+            PortKind::Session
+        }
+    }
+
+    /// Send a message and return the one reply payload, as the relay would receive it.
     pub(crate) fn call(
         server: &mut WindowServer<NoPixels>,
         client: ConnectionId,
@@ -245,7 +276,7 @@ pub(crate) mod tests {
         error.into()
     }
 
-    /// All the deliveries a Mach request leads to, in order.
+    /// Send a message and return all the deliveries it leads to, in order.
     pub(crate) fn effects(
         server: &mut WindowServer<NoPixels>,
         client: ConnectionId,
@@ -266,11 +297,10 @@ pub(crate) mod tests {
     /// A client of pid `pid` on a new socket, connected as `NewConnectionPort` connects it.
     pub(crate) fn new_client(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
         let socket = server.connect().unwrap();
-        let _ = call(
+        let _ = ask(
             server,
             socket,
             sender(pid, 1),
-            PortKind::Session,
             &new_connection("com.apple.calculator"),
         );
         socket
@@ -336,13 +366,7 @@ pub(crate) mod tests {
             code(MigError::BadArguments),
             "not bound yet"
         );
-        let _ = call(
-            &mut server,
-            socket,
-            sender(9, 2),
-            PortKind::Session,
-            &new_connection("a"),
-        );
+        let _ = ask(&mut server, socket, sender(9, 2), &new_connection("a"));
         let reply = call(
             &mut server,
             socket,

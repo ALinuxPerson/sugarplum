@@ -640,34 +640,37 @@ stored_on_region! {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::{ConnectionId, Pid, PortKind, SymbolicHotKey};
+    use sugarplum_models::{ConnectionId, Pid, SymbolicHotKey};
     use sugarplum_skylight_protocol::routine::RequestMessage;
 
     use super::*;
-    use crate::skylight::request::tests::{call, code, retcode, sender, server};
+    use crate::WindowServer;
+    use crate::skylight::request::tests::{NoPixels, ask, code, retcode, sender, server};
 
     #[test]
     fn a_sender_without_a_connection_is_refused_all_but_the_routines_that_need_none() {
+        fn status<R: RequestMessage>(
+            server: &mut WindowServer<NoPixels>,
+            client: ConnectionId,
+            request: &R,
+        ) -> i32 {
+            retcode(&ask(server, client, sender(700, 1), request))
+        }
         let mut server = server();
         let client = server.connect().unwrap();
         // Its process is known, which the check before the handlers asks for.
         assert!(server.register(client, Pid(700)));
-        let mut status = |port, request: Vec<u8>| {
-            let answer = call(&mut server, client, sender(700, 1), port, &request);
-            retcode(&answer)
-        };
         let refused = code(MigError::BadArguments);
         let stored = ConnectionSetSpinning { spinning: true };
-        assert_eq!(status(PortKind::Connection, stored.encode()), refused);
+        assert_eq!(status(&mut server, client, &stored), refused);
         // Nothing of the connection is in this answer.
-        let scale = GetCursorScale.encode();
-        assert_eq!(status(PortKind::Connection, scale), refused);
+        assert_eq!(status(&mut server, client, &GetCursorScale), refused);
 
         let cid = ConnectionId(0);
-        let count = GetOnScreenWindowCount { cid }.encode();
-        assert_eq!(status(PortKind::Connection, count), 0);
+        let count = GetOnScreenWindowCount { cid };
+        assert_eq!(status(&mut server, client, &count), 0);
         let hot_key = SymbolicHotKey(0xa4);
-        let enabled = IsSymbolicHotKeyEnabled { hot_key }.encode();
-        assert_eq!(status(PortKind::Session, enabled), 0);
+        let enabled = IsSymbolicHotKeyEnabled { hot_key };
+        assert_eq!(status(&mut server, client, &enabled), 0);
     }
 }

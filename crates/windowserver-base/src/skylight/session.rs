@@ -416,33 +416,27 @@ impl Handler for PostBroadcastNotification {
 #[cfg(test)]
 mod tests {
     use sugarplum_ipc::ServerMessage;
-    use sugarplum_models::{DesktopSize, DisplayChangedSeed, DisplayScale, Pid, PortKind};
+    use sugarplum_models::{DesktopSize, DisplayChangedSeed, DisplayScale, Pid};
     use sugarplum_skylight_protocol::connection::DisplayChangedSeedCheckValidity;
     use sugarplum_skylight_protocol::message::Message;
-    use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+    use sugarplum_skylight_protocol::routine::ReplyMessage;
     use sugarplum_skylight_protocol::session::display_state::{
         DisplayStateSeed, DisplaySystemState,
     };
 
     use super::*;
     use crate::skylight::request::tests::{
-        NoPixels, call, code, effects, new_client, reply_payload, retcode, sender, server,
+        NoPixels, ask, code, new_client, reply_payload, retcode, send, sender, server,
     };
     use crate::{Config, WindowServer};
 
     #[test]
     fn a_changed_display_configuration_gets_new_seeds_and_the_old_ones_are_refused() {
         let ask_state = |server: &mut WindowServer<NoPixels>, client, cached| {
-            let ask = GetDisplaySystemState {
+            let request = GetDisplaySystemState {
                 seed: DisplayStateSeed(cached),
             };
-            let reply = call(
-                server,
-                client,
-                sender(30, 2),
-                PortKind::Session,
-                &RequestMessage::encode(&ask),
-            );
+            let reply = ask(server, client, sender(30, 2), &request);
             let message = Message::parse(&reply).unwrap();
             match message.region(0).unwrap() {
                 [] => None,
@@ -450,16 +444,10 @@ mod tests {
             }
         };
         let is_current = |server: &mut WindowServer<NoPixels>, client, seed| {
-            let ask = DisplayChangedSeedCheckValidity {
+            let request = DisplayChangedSeedCheckValidity {
                 seed: DisplayChangedSeed(seed),
             };
-            let reply = call(
-                server,
-                client,
-                sender(30, 3),
-                PortKind::Connection,
-                &RequestMessage::encode(&ask),
-            );
+            let reply = ask(server, client, sender(30, 3), &request);
             reply[36] != 0
         };
         let mut server = server();
@@ -510,13 +498,7 @@ mod tests {
         let client = new_client(&mut server, 30);
         let other = new_client(&mut server, 31);
         let app = create_application(30, 0x34034);
-        let reply = call(
-            &mut server,
-            client,
-            sender(30, 2),
-            PortKind::Connection,
-            &RequestMessage::encode(&app),
-        );
+        let reply = ask(&mut server, client, sender(30, 2), &app);
         assert_eq!(retcode(&reply), 0);
         assert_eq!(
             server
@@ -531,22 +513,10 @@ mod tests {
         );
         // Another process cannot register the same number, or a pid that is not its own.
         let again = create_application(31, 0x34034);
-        let reply = call(
-            &mut server,
-            other,
-            sender(31, 2),
-            PortKind::Connection,
-            &RequestMessage::encode(&again),
-        );
+        let reply = ask(&mut server, other, sender(31, 2), &again);
         assert_eq!(retcode(&reply), code(MigError::BadArguments));
         let wrong = create_application(99, 0x35035);
-        let reply = call(
-            &mut server,
-            other,
-            sender(31, 3),
-            PortKind::Connection,
-            &RequestMessage::encode(&wrong),
-        );
+        let reply = ask(&mut server, other, sender(31, 3), &wrong);
         assert_eq!(retcode(&reply), code(MigError::BadArguments));
 
         assert_eq!(server.active_pid(), None);
@@ -555,13 +525,7 @@ mod tests {
             options: Word(0),
             window: Word(0),
         };
-        let fx = effects(
-            &mut server,
-            client,
-            sender(30, 4),
-            PortKind::Connection,
-            &RequestMessage::encode(&front),
-        );
+        let fx = send(&mut server, client, sender(30, 4), &front);
         // The activation is queued for the app as an event, and its event port is woken, ahead of the reply.
         assert!(matches!(
             fx.deliveries[0].message,
@@ -577,13 +541,7 @@ mod tests {
             psn: ProcessSerialNumber { high: 0, low: 7 },
             ..front
         };
-        let reply = call(
-            &mut server,
-            client,
-            sender(30, 5),
-            PortKind::Connection,
-            &RequestMessage::encode(&unknown),
-        );
+        let reply = ask(&mut server, client, sender(30, 5), &unknown);
         assert_eq!(
             (reply.len(), retcode(&reply)),
             (36, -600),
@@ -593,13 +551,7 @@ mod tests {
             psn: ProcessSerialNumber::CURRENT_PROCESS,
             ..front
         };
-        let _ = effects(
-            &mut server,
-            other,
-            sender(31, 6),
-            PortKind::Connection,
-            &RequestMessage::encode(&current),
-        );
+        let _ = send(&mut server, other, sender(31, 6), &current);
         assert_eq!(server.active_pid(), Some(Pid(31)));
     }
 
@@ -608,26 +560,14 @@ mod tests {
         let mut server = server();
         let client = new_client(&mut server, 30);
         let app = create_application(30, 0x34034);
-        let _ = call(
-            &mut server,
-            client,
-            sender(30, 2),
-            PortKind::Connection,
-            &RequestMessage::encode(&app),
-        );
+        let _ = ask(&mut server, client, sender(30, 2), &app);
         for (set, answered) in [(0xd000, 0xd010), (0x20d000, 0x20d010), (0xc000, 0x20d010)] {
             let request = SetNotifications {
                 psn: app.psn,
                 set: ProcessNotificationMask::from_bits_retain(set),
                 clear: ProcessNotificationMask::empty(),
             };
-            let reply = call(
-                &mut server,
-                client,
-                sender(30, 3),
-                PortKind::Connection,
-                &RequestMessage::encode(&request),
-            );
+            let reply = ask(&mut server, client, sender(30, 3), &request);
             let message = Message::parse(&reply).unwrap();
             assert_eq!(
                 u32::from_le_bytes(message.body[12..16].try_into().unwrap()),
@@ -644,13 +584,7 @@ mod tests {
             set: ProcessNotificationMask::from_bits_retain(1),
             clear: ProcessNotificationMask::empty(),
         };
-        let reply = call(
-            &mut server,
-            client,
-            sender(30, 4),
-            PortKind::Connection,
-            &RequestMessage::encode(&unknown),
-        );
+        let reply = ask(&mut server, client, sender(30, 4), &unknown);
         assert_eq!(retcode(&reply), -600);
         let other = new_client(&mut server, 31);
         let foreign = SetNotifications {
@@ -658,37 +592,19 @@ mod tests {
             set: ProcessNotificationMask::from_bits_retain(1),
             clear: ProcessNotificationMask::empty(),
         };
-        let reply = call(
-            &mut server,
-            other,
-            sender(31, 5),
-            PortKind::Connection,
-            &RequestMessage::encode(&foreign),
-        );
+        let reply = ask(&mut server, other, sender(31, 5), &foreign);
         assert_eq!(retcode(&reply), -50);
 
         let interests = SetConnectionNotifyInterests {
             kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0x388)],
         };
-        let reply = call(
-            &mut server,
-            client,
-            sender(30, 6),
-            PortKind::Connection,
-            &RequestMessage::encode(&interests),
-        );
+        let reply = ask(&mut server, client, sender(30, 6), &interests);
         assert_eq!(retcode(&reply), 0);
         let process = SetProcessNotifyInterests {
             option: Word(2),
             kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0xc8)],
         };
-        let fx = effects(
-            &mut server,
-            client,
-            sender(30, 8),
-            PortKind::Connection,
-            &RequestMessage::encode(&process),
-        );
+        let fx = send(&mut server, client, sender(30, 8), &process);
         // It is answered like its sibling: a bare 36-byte success, which the client waits for.
         let [reply] = &fx.deliveries[..] else {
             panic!("expected the reply, got {:?}", fx.deliveries);
@@ -701,13 +617,7 @@ mod tests {
         let mask = SetGestureEventSubmask {
             mask: sugarplum_skylight_protocol::session::GestureMask(0x6000_0000_0000_0100),
         };
-        let _ = call(
-            &mut server,
-            client,
-            sender(30, 7),
-            PortKind::Connection,
-            &RequestMessage::encode(&mask),
-        );
+        let _ = ask(&mut server, client, sender(30, 7), &mask);
         assert_eq!(
             server.connections.app(client).unwrap().gesture_mask,
             mask.mask
@@ -722,13 +632,7 @@ mod tests {
             option: Word(0),
             kinds: Vec::new(),
         };
-        let fx = effects(
-            &mut server,
-            client,
-            sender(30, 9),
-            PortKind::Connection,
-            &RequestMessage::encode(&process),
-        );
+        let fx = send(&mut server, client, sender(30, 9), &process);
         let [reply] = &fx.deliveries[..] else {
             panic!("expected the reply");
         };
@@ -740,26 +644,14 @@ mod tests {
         let mut server = server();
         let client = new_client(&mut server, 30);
         let dock = server.dock_place();
-        let reply = call(
-            &mut server,
-            client,
-            sender(30, 2),
-            PortKind::Connection,
-            &RequestMessage::encode(&GetDockRectWithReason),
-        );
+        let reply = ask(&mut server, client, sender(30, 2), &GetDockRectWithReason);
         let expected = ReplyMessage::encode(&GetDockRectWithReasonReply {
             rect: dock.rect,
             reason: dock.reason,
             orientation: dock.orientation,
         });
         assert_eq!(reply, expected);
-        let reply = call(
-            &mut server,
-            client,
-            sender(30, 3),
-            PortKind::Connection,
-            &RequestMessage::encode(&GetSpaceManagementMode),
-        );
+        let reply = ask(&mut server, client, sender(30, 3), &GetSpaceManagementMode);
         assert_eq!(
             reply,
             ReplyMessage::encode(&GetSpaceManagementModeReply { mode: 1 })

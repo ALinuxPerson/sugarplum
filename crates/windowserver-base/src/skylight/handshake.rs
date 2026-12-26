@@ -80,7 +80,9 @@ mod tests {
     use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 
     use super::*;
-    use crate::skylight::request::tests::{call, code, new_connection, retcode, sender, server};
+    use crate::skylight::request::tests::{
+        ask, call, code, new_connection, retcode, sender, server,
+    };
 
     #[test]
     fn the_session_routines_answer_with_the_reserved_session_handle() {
@@ -95,13 +97,7 @@ mod tests {
             &RequestMessage::encode(&GetSessionPort),
         );
         assert_eq!(reply, ReplyMessage::encode(&GetSessionPortReply));
-        let reply = call(
-            &mut server,
-            control,
-            who,
-            PortKind::Session,
-            &RequestMessage::encode(&GetCoreGraphicsServerVersion),
-        );
+        let reply = ask(&mut server, control, who, &GetCoreGraphicsServerVersion);
         assert_eq!(
             reply,
             ReplyMessage::encode(&GetCoreGraphicsServerVersionReply::default())
@@ -113,11 +109,10 @@ mod tests {
         let mut server = server();
         let control = server.connect().unwrap();
         let socket = server.connect().unwrap();
-        let reply = call(
+        let reply = ask(
             &mut server,
             socket,
             sender(0x39c, 1),
-            PortKind::Session,
             &new_connection("com.apple.calculator"),
         );
         assert_eq!(
@@ -138,14 +133,8 @@ mod tests {
         assert_eq!(app.event_port, PortHandle(3));
 
         // The control socket asks about it on the session port, as SLSConnectionGetPID does.
-        let ask = RequestMessage::encode(&ConnectionGetPidAndVersion { cid: socket });
-        let reply = call(
-            &mut server,
-            control,
-            sender(0x1234, 2),
-            PortKind::Session,
-            &ask,
-        );
+        let about = ConnectionGetPidAndVersion { cid: socket };
+        let reply = ask(&mut server, control, sender(0x1234, 2), &about);
         assert_eq!(
             reply,
             ConnectionGetPidAndVersionReply {
@@ -156,24 +145,12 @@ mod tests {
         );
 
         // An unknown connection is a MIG error, and so is binding a socket twice.
-        let unknown = RequestMessage::encode(&ConnectionGetPidAndVersion {
+        let unknown = ConnectionGetPidAndVersion {
             cid: ConnectionId(0xdead),
-        });
-        let reply = call(
-            &mut server,
-            control,
-            sender(1, 3),
-            PortKind::Session,
-            &unknown,
-        );
+        };
+        let reply = ask(&mut server, control, sender(1, 3), &unknown);
         assert_eq!(retcode(&reply), code(MigError::BadArguments));
-        let reply = call(
-            &mut server,
-            socket,
-            sender(0x39c, 4),
-            PortKind::Session,
-            &new_connection("x"),
-        );
+        let reply = ask(&mut server, socket, sender(0x39c, 4), &new_connection("x"));
         assert_eq!(retcode(&reply), code(MigError::BadArguments));
     }
 
@@ -181,7 +158,7 @@ mod tests {
     fn a_connection_port_descriptor_must_be_a_moved_send_right() {
         let mut server = server();
         let socket = server.connect().unwrap();
-        let mut new = new_connection("com.apple.calculator");
+        let mut new = new_connection("com.apple.calculator").encode();
         new[38] = Disposition::CopySend.into();
         let reply = call(&mut server, socket, sender(9, 1), PortKind::Session, &new);
         assert_eq!(retcode(&reply), code(MigError::TypeError));
@@ -194,13 +171,7 @@ mod tests {
         let sockets = [20, 30].map(|pid| {
             let socket = server.connect().unwrap();
             let hello = new_connection("com.apple.calculator");
-            let _ = call(
-                &mut server,
-                socket,
-                sender(pid, 1),
-                PortKind::Session,
-                &hello,
-            );
+            let _ = ask(&mut server, socket, sender(pid, 1), &hello);
             socket
         });
         let _ = server.disconnect(sockets[1]);

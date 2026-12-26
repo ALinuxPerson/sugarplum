@@ -577,7 +577,7 @@ fn a_new_window_goes_below_a_floating_one_that_is_already_there() {
 }
 
 #[test]
-fn a_status_registration_and_a_menu_extra_title_restack_the_window() {
+fn a_status_item_gets_its_level_from_its_app_or_its_registration_and_not_from_its_title() {
     let mut server = server();
     let a = connect(&mut server, 10);
     let square = rect(0, 0, 30, 24);
@@ -591,6 +591,9 @@ fn a_status_registration_and_a_menu_extra_title_restack_the_window() {
     let _ = act(&mut server, |server, fx| {
         server.set_window_title(extra, "com.apple.menuextra.clock".to_string(), fx);
     });
+    assert_eq!(stack(&server), [extra, normal, menu, item]);
+    // The level is its app's to set, whether it is registered or not.
+    let _ = set_level(&mut server, extra, WindowLevel::Status);
     assert_eq!(stack(&server), [normal, menu, item, extra]);
     // A status item keeps its level, so a level message does not move it.
     let _ = set_level(&mut server, item, WindowLevel::Normal);

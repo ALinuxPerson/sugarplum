@@ -2,7 +2,7 @@
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayUuid, Pid, PixelSize, WindowId,
-    WindowLevel, WindowRole, WindowTags,
+    WindowRole, WindowTags,
 };
 
 use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
@@ -117,11 +117,6 @@ impl<B: Backings> WindowServer<B> {
         fx.redraw = true;
         win.title = title;
         tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
-        // Mark the extra before its first frame and before AppKit's
-        // later status-slot registration can identify it.
-        if win.title.starts_with("com.apple.menuextra.") {
-            self.change_level(key, WindowLevel::Status);
-        }
     }
 
     /// How many windows a connection has.

@@ -54,7 +54,7 @@ Record facts, not Apple code: summaries go into the internals notes as their REA
 | Priority | Items |
 | --- | --- |
 | P0 | A-1 and A-2 (activation events and keys without an active app), E-1 to E-5 (event fields and routing), M-3 and M-4 (menu window properties and repaint) |
-| P1 | W-1 to W-7 (window creation and stacking), E-6, E-8, E-9, E-12, K-2 to K-4 (keyboard), M-5 (menu backdrop), ST-1 to ST-4 (status items), D-1 to D-6 (display, Dock), R-1 to R-5 (rendering and flush), N-1 (notification procs), S-1 to S-4 (launch arguments and environment), L-1 to L-4 (RunningBoard and LaunchServices) |
+| P1 | W-1 to W-7 (window creation and stacking), E-6, E-8, E-9, E-12, K-2 to K-4 (keyboard), M-5 (menu backdrop), ST-1 to ST-3 (status items), D-1 to D-6 (display, Dock), R-1 to R-5 (rendering and flush), N-1 (notification procs), S-1 to S-4 (launch arguments and environment), L-1 to L-4 (RunningBoard and LaunchServices) |
 | P2 | SP-1 to SP-5 (Spaces), C-1 (cursor), D-7 to D-9, X-1 to X-6 (other shims), IDs and limits (W-8) |
 
 ## Rows by side, for goals 27 and 28
@@ -63,7 +63,7 @@ Record facts, not Apple code: summaries go into the internals notes as their REA
 
 | Side | What goal 27 does to it | Rows |
 | --- | --- | --- |
-| **Server** | Decided in `sugarplum-windowserver-base`. Goal 27 keeps the handlers and calls them from Apple's messages, so a fix made now carries over. | W-1, W-3, W-4, W-7, W-8, A-1, E-1, E-2, E-3, E-6, E-8, E-12, ST-1, ST-4, D-4, D-6, SP-1 to SP-5, C-1 |
+| **Server** | Decided in `sugarplum-windowserver-base`. Goal 27 keeps the handlers and calls them from Apple's messages, so a fix made now carries over. | W-1, W-3, W-4, W-7, W-8, A-1, E-1, E-2, E-3, E-6, E-8, E-12, ST-1, D-4, D-6, SP-1 to SP-5, C-1 |
 | **Overlay, answered by the server later** | Decided in the Rust overlay today. Under goal 27 Apple's SkyLight asks WindowServer instead, so the check says what the server must do or reply. Record the facts now. The overlay is a pinned build whose source was removed on December 23, so it gets no fixes. | W-2, W-5, W-6, W-9, A-2, E-4, E-5, E-9, K-2, K-3, K-4, M-3, ST-2, ST-3, D-1, D-2, D-3, D-5, D-7, D-8, D-9, N-1, N-2, N-3 |
 | **Overlay only** | Apple's SkyLight does this itself, so the row goes away with the overlay. Check only for a runner. | A-6, N-4 |
 | **Pixel path** | Stays with goal 27's `SLSSetWindowLayerContext` override and readback, and is replaced in goal 28 by Apple's render server. Their checks are goal 28's inventory. | S-1, M-4, M-5, R-1 to R-5 |
@@ -143,7 +143,6 @@ HIToolbox tracks the bar itself, and WindowServer draws it from `SLSSetMenuBars`
 | ST-1 | P1 | Server layout from the right edge by priority, index and preferred position, no spacing or margin, inside the bar owner's `menuBarStatusBarAvailableSpace`; items from the first that does not fit are hidden, and only owners on Apple's SkyLight are told (#69) (`layout_status` in [`operations/menu_bar.rs`](../crates/windowserver-base/src/operations/menu_bar.rs)). | mac for the available space, overflow and the recorded items; binary for the order ([facts](internals/events-and-menus.md#status-items-and-menu-extras)) | Answered on December 25 for ControlCenter's and SystemUIServer's items. Open: Spotlight and the input menu were not recorded, and an item without a preferred position is not given one. |
 | ST-2 | P1 | Apps on Apple's SkyLight are told where their items are: notification 1310 or 1311 and an AppKit event of subtype 4 with the new frame. In the pinned build of ours, which no app loads any more, SkyLight calls `-[NSWindow setFrameOrigin:]` on the app's own window when the server sends `StatusFrame`. | mac for 1310 and the event, binary for 1311 ([facts](internals/events-and-menus.md#status-items-and-menu-extras)) | Answered on December 25 (scenario `status-items`). `StatusFrame` goes with the pinned build. |
 | ST-3 | P1 | AppKit opens status item menus itself. `SLSCopySystemStatusBarMetrics` returns NULL, and a second click on an item sometimes leaves its menu open (#68). | guess | Trace `SLSCopySystemStatusBarMetrics` (return value) and what AppKit does between the press and the menu showing, and between a second press and the menu closing. |
-| ST-4 | P1 | The server gives a window titled `com.apple.menuextra.*` the status level as soon as it is titled, before registration (`title_window` in `operations/windows.rs`, the `Title` request). | guess | Record the levels of menu extra windows and their panels before and after registration with T-3. |
 
 ## 8. Displays, Dock and scale
 

@@ -30,7 +30,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 - **No `tokio` in any process:**
   - `sugarplum-windowserver` runs on `calloop` (Smithay is built on `calloop` and its GLES renderer is `!Send`). Use `calloop`'s own executor if `async fn` is ever needed.
   - `sugarplum-layer-readback` keeps one writer and one reader thread rather than running a multi-threaded async runtime inside every Darling app process.
-- **No actor model in WindowServer:** its state is tightly coupled (for example, hit-testing needs windows, stacking order, and Dock pixels), so WindowServer is one sans-IO `WindowServer` state machine owning plain sub-structs.
+- **No actor model in WindowServer:** its state is tightly coupled (for example, hit-testing needs windows, stacking order, and Dock pixels), so WindowServer is one sans-IO `WindowServer` state machine that owns its state [in parts](#rules) (rule 14).
 
 ## Rules
 
@@ -117,6 +117,12 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 11. **`const fn` and `#[inline]`:** mark functions `const fn` where possible (`clippy::missing_const_for_fn`). Use `#[inline]` only on small, non-generic `pub` functions called from other crates.
 12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`: blocking in the readback library, non-blocking in the compositor and the Mach relay) and resolve runtime paths exclusively through `sugarplum_models::paths` (`HostPath` and `DarlingPath`, taking the environment as an argument; only the `sugarplum-windowserver` binary calls `directories`).
 13. **Test layout:** unit tests go in an inline `#[cfg(test)] mod tests { … }` at the bottom of the file they test. Tests that only need a crate's public API may go in the crate's `tests/` directory instead. A unit test sends a request with `ask` or `send` of `skylight/request.rs`, and only a malformed one or one on another port with `call` or `effects`. Never give a test module its own file under `src/`, except in the crates of the message groups (rule 1). A test of a message that needs `request::decode`, or a group its crate does not depend on, goes in `crates/skylight-protocol/meta/tests/`, in the file of its group.
+14. **State in parts:** each field of `WindowServer` is a part: a struct in a file named after its subject that owns everything about it, such as `Scene` (the windows and their order) or `Focus` (the front app and who gets the keys). Don't add a loose map, set, `Option`, counter or next id to `WindowServer`. Put new state in the part whose subject it is, or make a new part if there is none. `config`, `backings` and `clock` are the exceptions.
+   - **Choose the part by subject**, not by what is easy to reach: which app is in front belongs in `Focus`, although every connection has a process. State stays on `AppConnection` if it goes with the connection and no rule spans connections, as an app's own hot keys do.
+   - **Private fields:** a part with a rule to keep or something to clean up has private fields, and its methods keep the rule. "Only written by" or "never overlap" in a field's comment means that it needs an owner. A plain record without rules may have public fields.
+   - **A part knows no other part.** It may name another's id and value types, such as `WindowKey`, but neither holds nor takes the part. Its struct and methods name no `WindowServer`, `Outgoing`, `Event` or `Backings`, and no status codes; an `impl` block of `WindowServer` in the same file may. A part returns what changed, or a small error type. `WindowServer` then decides who is told and what is redrawn, and the handler which status the client gets.
+   - **Cleanup is a method of the part**, for what goes with a connection or a window. Call it `forget_connection` or `forget_window` in a new part. `WindowServer` calls it and doesn't filter a part's collections itself.
+   - **What spans parts is a method of `WindowServer`**, such as activating an app or releasing a window. A part's own methods are its interface and not helpers, so rule 10 doesn't apply to one with a single caller.
 
 ## Documentation of Requests and Replies
 

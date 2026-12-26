@@ -32,7 +32,8 @@ The fields of `WindowServer` afterwards, 20 in all:
 | `spaces: Spaces` | `spaces`, and `spaces_listener`, `switch_space_on_activation` of `SessionState` | Gains two |
 | `keyboard: Keyboard` | `keyboard`, `key_translation` | Gains one |
 | `connections: Connections` | `connections`, `next_service_request`, `unread_opcodes` | Gains two, loses the focus |
-| `config`, `backings`, `pointer`, `background`, `menu_bars`, `status_items`, `memory`, `display_description`, `color_spaces`, `front_reports`, `clock` | The same | None |
+| `memory: Memory` | The same | Closes `scoreboards` |
+| `config`, `backings`, `pointer`, `background`, `menu_bars`, `status_items`, `display_description`, `color_spaces`, `front_reports`, `clock` | The same | None |
 
 `session_user` goes to `SessionState` and not to `Config`: that way `WindowServer::new` keeps its signature, and no test or backend that builds a `Config` changes.
 
@@ -320,6 +321,19 @@ The private fields of `Window`, and the one path for a window that goes.
 
 The user, universal owner and Dock's place to `SessionState`; the Spaces listener and preference to `Spaces`; the key translation to `Keyboard`; the service request number to `Connections`, with a method that queues a request and says whether there was room; the pattern in `disconnect`. `clock` stays and gets `advance_clock(now)` for the three places that take the later of two times.
 
+**`Memory::scoreboards`** is the one field of an existing part that has something to clean up and is still open: `skylight/shmem/helpers.rs` reads it, adds to it and changes its entries. Make it private, and `Scoreboard` too, behind three methods:
+
+```rust
+/// The page of the scoreboard made on a socket.
+fn scoreboard(&self, client: ConnectionId) -> Option<PortHandle>;
+/// Keep the scoreboard made on a socket, which holds the pointer at `cursor`.
+fn add_scoreboard(&mut self, client: ConnectionId, page: PortHandle, cursor: CursorLocation);
+/// Note that the pointer is at `cursor`. Returns the scoreboards that held another place, in connection order: the caller writes to them.
+fn move_cursor(&mut self, cursor: CursorLocation) -> Vec<(ConnectionId, PortHandle)>;
+```
+
+`WindowServer` still makes the page and writes to it, before `add_scoreboard`, and the writes still go ahead of everything else in `Outgoing`.
+
 **Two things change here.** Name both in the commit message:
 
 - `unread_opcodes` moves to `Connection`, beside `unhandled`: an operation we can't read is logged at `warn` once for each connection instead of once for the session. No harness script reads that line.
@@ -327,7 +341,7 @@ The user, universal owner and Dock's place to `SessionState`; the Spaces listene
 
 ### 8. Documentation
 
-- [`RUST_STYLE.md`](../RUST_STYLE.md): in rule 1, what `scene/` holds and the [rules for every part](#rules-for-every-part).
+- [`RUST_STYLE.md`](../RUST_STYLE.md): in rule 1, what `scene/` holds. The [rules for every part](#rules-for-every-part) are there already, as rule 14: check that they still fit.
 - [`HANDOFF.md`](../../HANDOFF.md): the "Code layout" entry and the runs.
 - Delete this file.
 
@@ -340,6 +354,7 @@ The user, universal owner and Dock's place to `SessionState`; the Spaces listene
   - `Focus`: activating the app that is in front changes nothing; activating another forgets the key window, and `front_left` does not; a window that goes takes the key window and pending click with it.
   - `StructuralRegions`: ranges never overlap, `Exhausted` comes before `Limit`, a refused request takes no ids, only the owner changes or removes a region, and both `forget` methods.
   - `HotKeys`: a closed connection's special keys go, and what is turned off stays off.
+  - `Memory`: `move_cursor` names each scoreboard once for a new place and none for the same one, and not that of a closed socket.
   - `disconnect`: a connection that has something in every part leaves nothing behind, and one without a process leaves no universal owner or Dock's place.
 
 ## Checks

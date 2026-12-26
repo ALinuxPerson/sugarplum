@@ -39,7 +39,7 @@ use crate::limits::{
     MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES,
 };
 use crate::request::{Answer, Outcome, reply, words};
-use crate::{Delivery, MachWindowServer, Outgoing};
+use crate::{MachWindowServer, Outgoing};
 
 pub(crate) use color_spaces::ColorSpaces;
 pub(crate) use state::Clients;
@@ -134,7 +134,7 @@ impl<B: Backings> MachWindowServer<B> {
                 mach.updates_disabled = mach.updates_disabled.saturating_add(1);
                 reply(done::<DisableUpdateForConnection>())
             }
-            C::ReenableUpdate(request) => reenable_update(mach, client, pid, request, fx),
+            C::ReenableUpdate(request) => reenable_update(mach, client, request, fx),
             C::HotKey(request) => hot_keys::set_hot_key(mach, request),
             C::SetHotKey(request) => hot_keys::set_own_hot_key(mach, request),
             C::RemoveHotKey(request) => hot_keys::remove_own_hot_key(mach, request),
@@ -556,20 +556,17 @@ fn set_connection_property(
 fn reenable_update(
     mach: &mut MachConnection,
     client: ConnectionId,
-    pid: Pid,
     request: ReenableUpdateForConnectionSync,
     fx: &mut Outgoing,
 ) -> Answer {
     mach.updates_disabled = mach.updates_disabled.saturating_sub(1);
     if request.semaphore != PortHandle::NULL {
-        fx.deliveries.push(Delivery {
-            to: client,
-            pid,
-            message: ServerMessage::MachSignal {
+        fx.send(
+            client,
+            ServerMessage::MachSignal {
                 port: request.semaphore,
             },
-            payload: Vec::new(),
-        });
+        );
     }
     reply(done::<ReenableUpdateForConnectionSync>())
 }
@@ -595,14 +592,12 @@ fn fetch_events(
     );
     if mach.events.wake_pending {
         tracing::debug!("mach event wake pid={} cid={}", pid.0, client.0);
-        fx.deliveries.push(Delivery {
-            to: client,
-            pid,
-            message: ServerMessage::MachWake {
+        fx.send(
+            client,
+            ServerMessage::MachWake {
                 port: mach.event_port,
             },
-            payload: Vec::new(),
-        });
+        );
     }
     reply(array_reply::<GetPortStreamOutofline>(stream))
 }

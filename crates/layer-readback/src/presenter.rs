@@ -18,10 +18,8 @@ use std::time::{Duration, Instant};
 use rustc_hash::FxHashMap;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
-use sugarplum_models::{DisplayConfig, Pid, Seq, WindowId};
-use sugarplum_protocol::{
-    ClientMessage, Connected, Encode, FRAME_LEN, FrameDecoder, Header, ServerMessage,
-};
+use sugarplum_models::{DisplayConfig, Pid, WindowId};
+use sugarplum_protocol::{ClientMessage, DecodeError, MessageDecoder, ServerMessage, encode};
 use sugarplum_sys::darwin;
 
 use crate::outbox::Outbox;
@@ -44,6 +42,8 @@ struct Inner {
     gone: Vec<WindowId>,
     /// The reader saw the connection end, or the compositor refused the hello.
     link_lost: bool,
+    /// Why the reader could not read any further, if that is what ended the connection.
+    unreadable: Option<DecodeError>,
     /// The compositor refused the hello, for example while it still holds this process's previous presenter: the link
     /// is given up and made again after [`RECONNECT_INTERVAL`].
     refused: bool,
@@ -188,19 +188,21 @@ impl Presenter {
                     tracing::debug!(path = %self.path.display(), "presenter socket open");
                     self.serve(&link);
                     drop(link);
-                    let (accepted, refused) = {
-                        let inner = self.lock();
+                    let (accepted, refused, unreadable) = {
+                        let mut inner = self.lock();
                         if inner.stop {
                             return;
                         }
-                        (inner.display.is_some(), inner.refused)
+                        let unreadable = inner.unreadable.take();
+                        (inner.display.is_some(), inner.refused, unreadable)
                     };
                     reported = true;
                     if accepted {
                         refusal_reported = false;
                     }
                     if !refused {
-                        tracing::warn!("presenter connection lost");
+                        let error = unreadable.map(tracing::field::display);
+                        tracing::warn!(error, "presenter connection lost");
                     } else if refusal_reported {
                         tracing::debug!("the compositor refused the presenter");
                     } else {
@@ -249,6 +251,7 @@ impl Presenter {
             inner.display = None;
             inner.accepted.clear();
             inner.link_lost = false;
+            inner.unreadable = None;
             inner.refused = false;
         }
         let reading = stream.try_clone()?;
@@ -272,18 +275,19 @@ impl Presenter {
             open: Some(open),
             reader: Some(reader),
         };
-        // The hello is numbered so that the compositor answers it with the display.
-        self.write(&link.stream, &ClientMessage::Present, Seq(1))?;
+        // The compositor answers with the display.
+        write(
+            &link.stream,
+            &ClientMessage::Present { pid: self.pid },
+            &mut Vec::new(),
+        )?;
         Ok(link)
-    }
-
-    fn write(&self, mut stream: &UnixStream, message: &ClientMessage, seq: Seq) -> io::Result<()> {
-        let frame = message.encode(Header { pid: self.pid, seq });
-        stream.write_all(&<[u8; FRAME_LEN]>::from(frame))
     }
 
     /// Send the queued frames, once the display is known, until the link breaks or the presenter is stopped.
     fn serve(&self, link: &Link) {
+        // Kept, so that a frame costs no allocation.
+        let mut bytes = Vec::new();
         loop {
             let frames = {
                 let mut inner = self.lock();
@@ -303,7 +307,7 @@ impl Presenter {
                 }
             };
             for sent in frames {
-                if let Err(error) = self.write(&link.stream, &sent.message(), Seq::default()) {
+                if let Err(error) = write(&link.stream, &sent.message(), &mut bytes) {
                     tracing::debug!(%error, "presenter write failed");
                     return;
                 }
@@ -322,7 +326,7 @@ impl Presenter {
     /// The reader thread's body: take what the compositor says until the connection ends or the writer thread drops the
     /// link, which closes the other end of `closed`.
     fn read(&self, mut stream: UnixStream, closed: &PipeReader) {
-        let mut decoder = FrameDecoder::default();
+        let mut decoder = MessageDecoder::default();
         let mut chunk = [0; 4096];
         'connection: loop {
             // The wait is here and never in the read, which the drop of the link could not end.
@@ -350,15 +354,13 @@ impl Presenter {
             };
             decoder.push(&chunk[..count]);
             loop {
-                match decoder.next_packet::<ServerMessage>() {
-                    Ok(Some(packet)) => {
-                        if let Ok(message) = packet.message {
-                            self.take(message);
-                        }
-                    }
+                match decoder.next_message() {
+                    Ok(Some(message)) => self.take(message),
                     Ok(None) => break,
-                    // The stream cannot be trusted any further.
-                    Err(_) => break 'connection,
+                    Err(error) => {
+                        self.lock().unreadable = Some(error);
+                        break 'connection;
+                    }
                 }
             }
         }
@@ -370,15 +372,14 @@ impl Presenter {
     fn take(&self, message: ServerMessage) {
         let mut inner = self.lock();
         match message {
-            // The only reply is the one to the hello: the display when the presenter is accepted, a failure when not.
-            ServerMessage::Reply(reply) => {
-                if let Some(Connected { display, .. }) = reply.body() {
-                    tracing::info!(path = %self.path.display(), "presenter connected");
-                    inner.display = Some(display);
-                } else {
-                    inner.refused = true;
-                    inner.link_lost = true;
-                }
+            // One of these two answers the hello.
+            ServerMessage::PresenterAttached { display } => {
+                tracing::info!(path = %self.path.display(), "presenter connected");
+                inner.display = Some(display);
+            }
+            ServerMessage::PresenterRefused => {
+                inner.refused = true;
+                inner.link_lost = true;
             }
             ServerMessage::FrameAccepted {
                 wid,
@@ -401,6 +402,13 @@ impl Presenter {
     }
 }
 
+/// Write a message whole. `bytes` is where it is encoded; what it held before is dropped.
+fn write(mut stream: &UnixStream, message: &ClientMessage, bytes: &mut Vec<u8>) -> io::Result<()> {
+    bytes.clear();
+    encode(message, bytes);
+    stream.write_all(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -413,7 +421,6 @@ mod tests {
     use sugarplum_models::{
         ConnectionId, DesktopSize, DisplayScale, PixelScale, PixelSize, RefreshRate, Stride,
     };
-    use sugarplum_protocol::{Decode, Frame, Reply};
     use tracing::field::{Field, Visit};
 
     use super::*;
@@ -513,18 +520,28 @@ mod tests {
         }
     }
 
-    fn read_frame(stream: &mut UnixStream) -> io::Result<Frame> {
-        let mut bytes = [0; FRAME_LEN];
-        stream.read_exact(&mut bytes)?;
-        Ok(zerocopy::FromBytes::read_from_bytes(&bytes[..]).unwrap())
+    /// The next message, and not a byte more, so that the one after it is still in the stream.
+    fn read_message(stream: &mut UnixStream) -> io::Result<ClientMessage> {
+        let mut decoder = MessageDecoder::default();
+        let mut length = [0; 4];
+        stream.read_exact(&mut length)?;
+        let mut body = vec![0; u32::from_le_bytes(length) as usize];
+        stream.read_exact(&mut body)?;
+        decoder.push(&length);
+        decoder.push(&body);
+        Ok(decoder.next_message().unwrap().unwrap())
     }
 
-    fn say(stream: &mut UnixStream, message: ServerMessage) {
-        let frame = message.encode(Header {
+    fn hello() -> ClientMessage {
+        ClientMessage::Present {
             pid: Pid::current(),
-            seq: Seq::default(),
-        });
-        stream.write_all(&<[u8; FRAME_LEN]>::from(frame)).unwrap();
+        }
+    }
+
+    fn say(stream: &mut UnixStream, message: &ServerMessage) {
+        let mut bytes = Vec::new();
+        encode(message, &mut bytes);
+        stream.write_all(&bytes).unwrap();
     }
 
     fn display(scale: u32) -> DisplayConfig {
@@ -536,11 +553,10 @@ mod tests {
     }
 
     fn say_display(stream: &mut UnixStream, scale: u32) {
-        let connected = Connected {
-            connection: ConnectionId(65539),
+        let attached = ServerMessage::PresenterAttached {
             display: display(scale),
         };
-        say(stream, ServerMessage::Reply(Reply::new(Seq(1), &connected)));
+        say(stream, &attached);
     }
 
     fn sent(wid: u32, generation: u32, frame: u32) -> Sent {
@@ -581,15 +597,12 @@ mod tests {
     }
 
     #[test]
-    fn the_hello_is_numbered_and_no_frame_goes_out_before_the_display_reply() {
+    fn the_hello_names_the_process_and_no_frame_goes_out_before_the_display_reply() {
         let _turn = turn();
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
-        let hello = read_frame(&mut compositor).unwrap();
-        assert_eq!(ClientMessage::decode(&hello), Ok(ClientMessage::Present));
-        assert_eq!(hello.header().seq, Seq(1));
-        assert_eq!(hello.header().pid, Pid::current());
+        assert_eq!(read_message(&mut compositor).unwrap(), hello());
 
         // Before the display reply there is no plan, and a frame handed over anyway stays queued.
         assert_eq!(running.presenter.display(), None);
@@ -605,7 +618,7 @@ mod tests {
         compositor
             .set_read_timeout(Some(Duration::from_millis(400)))
             .unwrap();
-        let early = read_frame(&mut compositor);
+        let early = read_message(&mut compositor);
         assert!(
             early.is_err_and(|error| matches!(
                 error.kind(),
@@ -628,8 +641,8 @@ mod tests {
         compositor
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        let flush = read_frame(&mut compositor).unwrap();
-        assert_eq!(ClientMessage::decode(&flush), Ok(sent(100, 1, 1).message()));
+        let flush = read_message(&mut compositor).unwrap();
+        assert_eq!(flush, sent(100, 1, 1).message());
     }
 
     #[test]
@@ -667,7 +680,7 @@ mod tests {
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
-        read_frame(&mut compositor).unwrap();
+        read_message(&mut compositor).unwrap();
         // Window 5's frame is queued (the display is not known yet), and the table holds the window with a frame sent.
         let t0 = Instant::now();
         let mut table: Table<&str, u8> = Table::default();
@@ -686,7 +699,7 @@ mod tests {
         // The compositor takes an earlier frame of window 5, then says the window is gone, and then its display.
         say(
             &mut compositor,
-            ServerMessage::FrameAccepted {
+            &ServerMessage::FrameAccepted {
                 wid: WindowId(5),
                 generation: 1,
                 frame: 1,
@@ -694,16 +707,16 @@ mod tests {
         );
         say(
             &mut compositor,
-            ServerMessage::WindowGone { wid: WindowId(5) },
+            &ServerMessage::WindowGone { wid: WindowId(5) },
         );
         say_display(&mut compositor, 1);
         // Only window 6's frame goes out; window 5's was dropped from the queue.
-        let flush = read_frame(&mut compositor).unwrap();
-        assert_eq!(ClientMessage::decode(&flush), Ok(sent(6, 1, 1).message()));
+        let flush = read_message(&mut compositor).unwrap();
+        assert_eq!(flush, sent(6, 1, 1).message());
         compositor
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
-        assert!(read_frame(&mut compositor).is_err(), "window 5 was sent");
+        assert!(read_message(&mut compositor).is_err(), "window 5 was sent");
         assert!(!running.presenter.is_accepted(WindowId(5), 1, 1));
         // What the tick does with it: take the gone windows, and the table drops the window and its context.
         let gone = running.presenter.take_gone();
@@ -737,7 +750,7 @@ mod tests {
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut first = fake.accept();
-        read_frame(&mut first).unwrap();
+        read_message(&mut first).unwrap();
         say_display(&mut first, 2);
         assert!(wait_for(|| running.presenter.display().is_some()));
         assert_eq!(running.presenter.live_readers(), 1);
@@ -749,8 +762,7 @@ mod tests {
             // the reader), and it connects again, not sooner than the reconnect interval after its last attempt.
             drop(compositor);
             compositor = fake.accept();
-            let hello = read_frame(&mut compositor).unwrap();
-            assert_eq!(ClientMessage::decode(&hello), Ok(ClientMessage::Present));
+            assert_eq!(read_message(&mut compositor).unwrap(), hello());
             let waited = previous.elapsed();
             assert!(
                 waited >= RECONNECT_INTERVAL - Duration::from_millis(60),
@@ -774,8 +786,8 @@ mod tests {
         }
         // The new link carries frames.
         running.presenter.submit(sent(100, 1, 1));
-        let flush = read_frame(&mut compositor).unwrap();
-        assert_eq!(ClientMessage::decode(&flush), Ok(sent(100, 1, 1).message()));
+        let flush = read_message(&mut compositor).unwrap();
+        assert_eq!(flush, sent(100, 1, 1).message());
         let presenter = Arc::clone(&running.presenter);
         drop(running);
         assert_eq!(
@@ -793,12 +805,8 @@ mod tests {
         let running = Running::new(fake.path());
         // The compositor still holds this process's previous presenter and refuses the hello, keeping the socket open.
         let mut refused = fake.accept();
-        let hello = read_frame(&mut refused).unwrap();
-        assert_eq!(ClientMessage::decode(&hello), Ok(ClientMessage::Present));
-        say(
-            &mut refused,
-            ServerMessage::Reply(Reply::failed(hello.header().seq)),
-        );
+        assert_eq!(read_message(&mut refused).unwrap(), hello());
+        say(&mut refused, &ServerMessage::PresenterRefused);
         // The presenter gives that link up by itself and says hello again on a new one, which is accepted.
         let started = Instant::now();
         let mut compositor = fake.accept();
@@ -806,8 +814,7 @@ mod tests {
             started.elapsed() < RECONNECT_INTERVAL * 4,
             "the presenter did not try again"
         );
-        let hello = read_frame(&mut compositor).unwrap();
-        assert_eq!(ClientMessage::decode(&hello), Ok(ClientMessage::Present));
+        assert_eq!(read_message(&mut compositor).unwrap(), hello());
         let mut end = [0; 1];
         assert_eq!(
             refused.read(&mut end).unwrap(),
@@ -818,8 +825,8 @@ mod tests {
         say_display(&mut compositor, 2);
         assert!(wait_for(|| running.presenter.display().is_some()));
         running.presenter.submit(sent(100, 1, 1));
-        let flush = read_frame(&mut compositor).unwrap();
-        assert_eq!(ClientMessage::decode(&flush), Ok(sent(100, 1, 1).message()));
+        let flush = read_message(&mut compositor).unwrap();
+        assert_eq!(flush, sent(100, 1, 1).message());
         let presenter = Arc::clone(&running.presenter);
         drop(running);
         assert_eq!(
@@ -858,8 +865,7 @@ mod tests {
         compositor
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        let hello = read_frame(&mut compositor).unwrap();
-        assert_eq!(ClientMessage::decode(&hello), Ok(ClientMessage::Present));
+        assert_eq!(read_message(&mut compositor).unwrap(), hello());
         drop(running);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -870,7 +876,7 @@ mod tests {
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
-        read_frame(&mut compositor).unwrap();
+        read_message(&mut compositor).unwrap();
         say_display(&mut compositor, 1);
         assert!(wait_for(|| running.presenter.display().is_some()));
         // The compositor takes nothing more. 64 windows' frames at a time, enough rounds to fill the socket's buffers
@@ -908,7 +914,7 @@ mod tests {
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut stalled = fake.accept();
-        read_frame(&mut stalled).unwrap();
+        read_message(&mut stalled).unwrap();
         say_display(&mut stalled, 1);
         assert!(wait_for(|| running.presenter.display().is_some()));
         assert_eq!(running.presenter.live_readers(), 1);
@@ -935,10 +941,7 @@ mod tests {
         again
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        assert_eq!(
-            ClientMessage::decode(&read_frame(&mut again).unwrap()),
-            Ok(ClientMessage::Present)
-        );
+        assert_eq!(read_message(&mut again).unwrap(), hello());
         assert!(started.elapsed() >= WRITE_TIMEOUT - Duration::from_millis(100));
         assert_eq!(
             running.presenter.live_readers(),
@@ -994,15 +997,17 @@ mod tests {
         links.join().unwrap();
     }
 
-    /// Collects the level and text of the events of one test.
+    /// Collects the level and text of the events of one test, with the error an event has.
     struct Events(Arc<Mutex<Vec<(tracing::Level, String)>>>);
 
     struct Text(String);
 
     impl Visit for Text {
         fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-            if field.name() == "message" {
-                self.0 = format!("{value:?}");
+            match field.name() {
+                "message" => self.0.insert_str(0, &format!("{value:?}")),
+                "error" => self.0.push_str(&format!(" error={value:?}")),
+                _ => {}
             }
         }
     }
@@ -1061,7 +1066,7 @@ mod tests {
         compositor
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        read_frame(&mut compositor).unwrap();
+        read_message(&mut compositor).unwrap();
         drop(compositor);
         assert!(wait_for(
             || count(tracing::Level::WARN, "connection lost") == 1
@@ -1073,5 +1078,37 @@ mod tests {
         assert_eq!(count(tracing::Level::WARN, "no presenter connection"), 1);
         drop(running);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stream_that_cannot_be_read_is_given_up_with_one_warning_and_made_again() {
+        let _turn = turn();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let dispatch = tracing::Dispatch::new(Events(Arc::clone(&events)));
+        let fake = Fake::new();
+        let running = Running::with_log(fake.path(), &dispatch);
+        let mut compositor = fake.accept();
+        read_message(&mut compositor).unwrap();
+        say_display(&mut compositor, 1);
+        // One byte, which is no message.
+        compositor.write_all(&[1, 0, 0, 0, 0xff]).unwrap();
+        let mut again = fake.accept();
+        assert_eq!(read_message(&mut again).unwrap(), hello());
+        assert_eq!(
+            compositor.read(&mut [0]).unwrap(),
+            0,
+            "the unreadable link is still open"
+        );
+        drop(running);
+        let events = events.lock().unwrap();
+        let warnings: Vec<_> = events
+            .iter()
+            .filter(|(level, _)| *level == tracing::Level::WARN)
+            .map(|(_, text)| &text[..])
+            .collect();
+        assert!(
+            matches!(warnings[..], [lost] if lost.starts_with("presenter connection lost error=not a message")),
+            "{warnings:?}"
+        );
     }
 }

@@ -1,5 +1,6 @@
 //! The Sugarplum window server: the client sockets, input devices and screen
-//! around the state machine of [`sugarplum_windowserver_base`] and [`sugarplum_windowserver_mach`].
+//! around the state machine of [`sugarplum_windowserver_base`] and [`sugarplum_windowserver_mach`]. With a subcommand it is
+//! one of the harness's [`tools`] instead.
 
 #![allow(
     unsafe_code,
@@ -13,9 +14,11 @@ mod input;
 mod ipc;
 mod scene;
 mod screenshot;
+mod tools;
 mod winit;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use anyhow::Context;
 use calloop::signals::{Signal, Signals};
@@ -24,6 +27,7 @@ use directories::ProjectDirs;
 use ipc::IpcServer;
 use sugarplum_models::{DesktopSize, DisplayScale, env, paths};
 use sugarplum_windowserver_base::Config;
+use tools::Tool;
 
 /// The longest layout name that is accepted.
 const MAX_LAYOUT_LEN: usize = 23;
@@ -38,8 +42,11 @@ enum Backend {
 
 /// The Sugarplum window server.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(version, args_conflicts_with_subcommands = true)]
 struct Args {
+    /// Without a subcommand, the server is started.
+    #[command(subcommand)]
+    tool: Option<Tool>,
     /// Where apps connect.
     #[arg(long, default_value_os_t = paths::socket().into_path_buf())]
     socket: PathBuf,
@@ -89,7 +96,7 @@ fn keyboard_layout(requested: Option<&str>, xkb_default: Option<String>) -> anyh
     Ok(layout)
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<ExitCode> {
     // The log file the subscriber appends to: `SUGARPLUM_WINDOWSERVER_LOG_FILE`, else
     // `windowserver.log` under the XDG state directory.
     fn log_file_path() -> PathBuf {
@@ -99,6 +106,9 @@ fn main() -> anyhow::Result<()> {
     }
 
     let args = Args::parse();
+    if let Some(tool) = args.tool {
+        return Ok(tool.run());
+    }
     // The DRM backend reads these signals from its event loop. Block them now,
     // before the log writer thread starts, so that it inherits the mask.
     let signals = match args.backend {
@@ -137,7 +147,8 @@ fn main() -> anyhow::Result<()> {
             signals,
         ),
         None => winit::run(config, session_user(), args.scale, ipc, &screenshot_dir),
-    }
+    }?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The user the compositor runs as, from `/etc/passwd` (the real user, as `CopySessionClientDictionary` names it): its group
@@ -183,6 +194,7 @@ mod tests {
         assert_eq!((args.width, args.height), (1280, 800));
         assert_eq!(args.scale, None);
         assert!(args.screenshot_dir.is_none());
+        assert!(args.tool.is_none());
     }
 
     #[test]
@@ -209,6 +221,21 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_tools() {
+        for args in [
+            &["screenshot", "/tmp/x.sock", "a.png"][..],
+            &["screenshot", "/tmp/x.sock", "a.png", "--cursor", "--output"],
+            &["screenshot", "/tmp/x.sock", "a.png", "--timeout", "2.5"],
+        ] {
+            let tool = parse(args).unwrap().tool;
+            assert!(matches!(tool, Some(Tool::Screenshot { .. })), "{args:?}");
+        }
+        let args = ["window-list", "/tmp/x.sock", "w.json", "--timeout", "15"];
+        let tool = parse(&args).unwrap().tool;
+        assert!(matches!(tool, Some(Tool::WindowList { .. })));
+    }
+
+    #[test]
     fn rejects_unknown_and_malformed_arguments() {
         for args in [
             &["--backend", "x11"][..],
@@ -222,6 +249,10 @@ mod tests {
             &["--scale", "3"],
             &["--scale", "two"],
             &["--socket"],
+            &["screenshot", "/tmp/x.sock"],
+            &["window-list", "/tmp/x.sock", "w.json", "--cursor"],
+            &["window-list", "/tmp/x.sock", "w.json", "--timeout", "-1"],
+            &["--scale", "2", "window-list", "/tmp/x.sock", "w.json"],
         ] {
             assert!(parse(args).is_err(), "{args:?}");
         }

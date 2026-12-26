@@ -27,7 +27,7 @@ use sugarplum_models::{
     Seq, WindowBox, WindowId, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::mach::FrontAppOutcome;
-use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::{FRONT_REPORT_TIMEOUT, MachWindowServer, Outgoing};
 
@@ -87,21 +87,14 @@ impl Rig {
 
     fn send(&mut self, client: ConnectionId, pid: u32, port: PortKind, payload: &[u8]) -> Outgoing {
         self.token += 1;
-        let id = Message::parse(payload).unwrap().header.id;
         let message = ClientMessage::MachRequest {
+            pid: Pid(pid),
+            token: Some(Seq(self.token)),
             port,
-            msgh_id: id,
-            len: payload.len() as u32,
+            msgh_id: Message::parse(payload).unwrap().header.id,
+            payload: payload.to_vec(),
         };
-        self.server.handle(
-            client,
-            Header {
-                pid: Pid(pid),
-                seq: Seq(self.token),
-            },
-            message,
-            payload,
-        )
+        self.server.handle(client, message)
     }
 
     /// A client that has connected over Mach and registered an application.
@@ -278,7 +271,10 @@ fn reply(fx: &Outgoing) -> Vec<u8> {
     let [delivery] = replies[..] else {
         panic!("expected one reply in {:?}", fx.deliveries)
     };
-    delivery.payload.clone()
+    let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+        unreachable!("only replies were kept")
+    };
+    payload.clone()
 }
 
 fn word(reply: &[u8], at: usize) -> u32 {
@@ -1180,12 +1176,8 @@ fn reports(fx: &Outgoing) -> Vec<(ConnectionId, u32, Seq)> {
 
 /// The relay's answer to a front app report.
 fn answer(rig: &mut Rig, relay: ConnectionId, token: Seq, outcome: FrontAppOutcome) -> Outgoing {
-    let header = Header {
-        pid: Pid::default(),
-        seq: token,
-    };
-    let message = ClientMessage::MachFrontAppReported { outcome };
-    rig.server.handle(relay, header, message, &[])
+    let message = ClientMessage::MachFrontAppReported { token, outcome };
+    rig.server.handle(relay, message)
 }
 
 const TOLD: FrontAppOutcome = FrontAppOutcome::Told(ReturnCode::SUCCESS);

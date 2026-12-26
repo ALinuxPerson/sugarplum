@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use sugarplum_models::{ConnectionId, PortHandle};
-use sugarplum_protocol::{ClientMessage, Encode, FRAME_LEN, FrameDecoder, MAGIC, ServerMessage};
+use sugarplum_protocol::{MessageDecoder, ServerMessage, encode};
 use sugarplum_windowserver_base::Backings;
 use sugarplum_windowserver_mach::{Delivery, MachWindowServer, Outgoing};
 
@@ -37,20 +37,20 @@ impl Transport for UnixStream {
 struct MemoryPart {
     handle: PortHandle,
     offset: u32,
-    len: u32,
+    len: usize,
 }
 
 impl MemoryPart {
     const fn written_by(message: &ServerMessage) -> Option<Self> {
-        match *message {
+        match message {
             ServerMessage::MachMemoryWrite {
                 handle,
                 offset,
-                len,
+                bytes,
             } => Some(Self {
-                handle,
-                offset,
-                len,
+                handle: *handle,
+                offset: *offset,
+                len: bytes.len(),
             }),
             _ => None,
         }
@@ -58,14 +58,13 @@ impl MemoryPart {
 }
 
 struct Unsent {
-    frame: [u8; FRAME_LEN],
-    payload: Vec<u8>,
+    bytes: Vec<u8>,
     writes: Option<MemoryPart>,
 }
 
 struct Client<T> {
     stream: T,
-    decoder: FrameDecoder,
+    decoder: MessageDecoder,
     outgoing: VecDeque<Unsent>,
     written: usize,
     /// Whether the event loop also waits for the stream to take more bytes.
@@ -73,42 +72,33 @@ struct Client<T> {
 }
 
 impl<T: Transport> Client<T> {
-    fn queue(&mut self, delivery: Delivery) {
-        let writes = MemoryPart::written_by(&delivery.message);
-        let frame = delivery.message.encode(delivery.pid.into()).into();
+    fn queue(&mut self, message: &ServerMessage) {
+        let writes = MemoryPart::written_by(message);
+        let mut bytes = Vec::new();
+        encode(message, &mut bytes);
         if writes.is_some()
             && self.outgoing.len() > usize::from(self.written != 0)
             && let Some(last) = self.outgoing.back_mut()
             && last.writes == writes
         {
-            last.frame = frame;
-            last.payload = delivery.payload;
+            last.bytes = bytes;
             return;
         }
         if self.outgoing.len() >= QUEUE_LIMIT {
             self.stream.close();
             return;
         }
-        self.outgoing.push_back(Unsent {
-            frame,
-            payload: delivery.payload,
-            writes,
-        });
+        self.outgoing.push_back(Unsent { bytes, writes });
     }
 
     /// Write as much of the queue as the stream takes.
     fn flush(&mut self) -> io::Result<()> {
-        while let Some(Unsent { frame, payload, .. }) = self.outgoing.front() {
-            let remaining = if self.written < FRAME_LEN {
-                &frame[self.written..]
-            } else {
-                &payload[self.written - FRAME_LEN..]
-            };
-            match self.stream.write(remaining) {
+        while let Some(Unsent { bytes, .. }) = self.outgoing.front() {
+            match self.stream.write(&bytes[self.written..]) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(n) => {
                     self.written += n;
-                    if self.written == FRAME_LEN + payload.len() {
+                    if self.written == bytes.len() {
                         self.outgoing.pop_front();
                         self.written = 0;
                     }
@@ -141,7 +131,7 @@ impl<T: Transport> Clients<T> {
             id,
             Client {
                 stream,
-                decoder: FrameDecoder::default(),
+                decoder: MessageDecoder::default(),
                 outgoing: VecDeque::new(),
                 written: 0,
                 watching_write: false,
@@ -158,12 +148,13 @@ impl<T: Transport> Clients<T> {
         };
         let reply = matches!(
             delivery.message,
-            ServerMessage::Reply(_)
+            ServerMessage::PresenterAttached { .. }
+                | ServerMessage::PresenterRefused
                 | ServerMessage::MachReply { .. }
-                | ServerMessage::Screenshot { .. }
-                | ServerMessage::WindowList { .. }
+                | ServerMessage::Screenshot(_)
+                | ServerMessage::WindowList(_)
         );
-        client.queue(delivery);
+        client.queue(&delivery.message);
         if reply {
             // A failed write shows up again on the next poll, which disconnects.
             let _ = client.flush();
@@ -199,25 +190,13 @@ impl<T: Transport> Clients<T> {
                     Ok(n) => {
                         client.decoder.push(&buffer[..n]);
                         loop {
-                            let packet = match client.decoder.next_packet::<ClientMessage>() {
-                                Ok(Some(packet)) => packet,
+                            match client.decoder.next_message() {
+                                Ok(Some(message)) => messages.push((id, message)),
                                 Ok(None) => break,
                                 Err(error) => {
-                                    tracing::warn!(%error, "closing client");
+                                    tracing::warn!(client = id.0, %error, "closing client");
                                     disconnected = true;
                                     break;
-                                }
-                            };
-                            if packet.frame.magic.get() != MAGIC {
-                                continue;
-                            }
-                            match packet.message {
-                                Ok(message) => {
-                                    let header = packet.frame.header();
-                                    messages.push((id, header, message, packet.payload));
-                                }
-                                Err(error) => {
-                                    tracing::debug!(client = id.0, %error, "message dropped");
                                 }
                             }
                         }
@@ -243,9 +222,9 @@ impl<T: Transport> Clients<T> {
             let effects = server.disconnect(id);
             self.apply(effects, &mut result);
         }
-        for (id, header, message, payload) in messages {
+        for (id, message) in messages {
             if self.map.contains_key(&id) {
-                let effects = server.handle(id, header, message, &payload);
+                let effects = server.handle(id, message);
                 self.apply(effects, &mut result);
             }
         }
@@ -385,39 +364,35 @@ mod tests {
         PixelSize, PortKind, ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId,
         WindowTags,
     };
-    use sugarplum_protocol::Header;
+    use sugarplum_protocol::ClientMessage;
     use sugarplum_windowserver_base::{Config, Input, WindowKey};
 
     use super::*;
     use crate::compositor::Mappings;
 
-    /// A message as a client writes it, with the bytes that follow it.
-    fn encoded(pid: u32, seq: u32, message: &ClientMessage, payload: &[u8]) -> Vec<u8> {
-        let header = Header {
-            pid: Pid(pid),
-            seq: Seq(seq),
-        };
-        let frame: [u8; FRAME_LEN] = message.encode(header).into();
-        [&frame, payload].concat()
+    /// A message as a client writes it.
+    fn encoded(message: &ClientMessage) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        encode(message, &mut bytes);
+        bytes
     }
 
-    /// The messages in what the server wrote, with the bytes that follow each.
-    fn decoded(bytes: &[u8]) -> Vec<(ServerMessage, Vec<u8>)> {
-        let mut decoder = FrameDecoder::default();
+    /// The messages in what the server wrote.
+    fn decoded(bytes: &[u8]) -> Vec<ServerMessage> {
+        let mut decoder = MessageDecoder::default();
         decoder.push(bytes);
-        std::iter::from_fn(|| decoder.next_packet::<ServerMessage>().unwrap())
-            .map(|packet| (packet.message.unwrap(), packet.payload))
-            .collect()
+        std::iter::from_fn(|| decoder.next_message().unwrap()).collect()
     }
 
-    /// A Mach request as the relay forwards it.
+    /// A Mach request as the relay forwards it. A token of 0 stands for none.
     fn mach_request(pid: u32, token: u32, port: PortKind, request: &[u8]) -> Vec<u8> {
-        let message = ClientMessage::MachRequest {
+        encoded(&ClientMessage::MachRequest {
+            pid: Pid(pid),
+            token: (token != 0).then_some(Seq(token)),
             port,
             msgh_id: Message::parse(request).unwrap().header.id,
-            len: request.len() as u32,
-        };
-        encoded(pid, token, &message, request)
+            payload: request.to_vec(),
+        })
     }
 
     /// A request that is answered on any connection.
@@ -436,12 +411,11 @@ mod tests {
     }
 
     /// A request that is refused at once, on any connection.
-    fn bad_screenshot(seq: u32) -> Vec<u8> {
-        let message = ClientMessage::Screenshot {
+    fn bad_screenshot() -> Vec<u8> {
+        encoded(&ClientMessage::Screenshot {
             name: "../a.png".into(),
             flags: ScreenshotFlags::empty(),
-        };
-        encoded(10, seq, &message, &[])
+        })
     }
 
     #[derive(Default)]
@@ -507,7 +481,7 @@ mod tests {
         }
 
         /// What has been written so far, taking it off the pipe.
-        fn received(&self) -> Vec<(ServerMessage, Vec<u8>)> {
+        fn received(&self) -> Vec<ServerMessage> {
             decoded(&std::mem::take(&mut self.0.borrow_mut().outgoing))
         }
 
@@ -515,8 +489,8 @@ mod tests {
         fn mach_replies(&self) -> Vec<(Seq, Vec<u8>)> {
             self.received()
                 .into_iter()
-                .filter_map(|(message, payload)| match message {
-                    ServerMessage::MachReply { token, .. } => Some((token, payload)),
+                .filter_map(|message| match message {
+                    ServerMessage::MachReply { token, payload } => Some((token, payload)),
                     _ => None,
                 })
                 .collect()
@@ -526,9 +500,11 @@ mod tests {
         fn positions(&self) -> Vec<[f32; 2]> {
             self.received()
                 .into_iter()
-                .filter_map(|(message, payload)| match message {
-                    ServerMessage::MachMemoryWrite { offset: 0, .. } => {
-                        let (x, y) = payload.split_first_chunk().unwrap();
+                .filter_map(|message| match message {
+                    ServerMessage::MachMemoryWrite {
+                        offset: 0, bytes, ..
+                    } => {
+                        let (x, y) = bytes.split_first_chunk().unwrap();
                         Some([*x, y.try_into().unwrap()].map(f32::from_le_bytes))
                     }
                     _ => None,
@@ -631,8 +607,8 @@ mod tests {
             app.write_in(&mach_request(pid, 0, PortKind::Connection, &order.encode()));
             self.poll();
             let (_, presenter) = self.connect();
-            presenter.write_in(&encoded(pid, 1, &ClientMessage::Present, &[]));
-            presenter.write_in(&encoded(pid, 0, &frame(wid), &[]));
+            presenter.write_in(&encoded(&ClientMessage::Present { pid: Pid(pid) }));
+            presenter.write_in(&encoded(&frame(wid)));
             self.poll();
             let key = (Pid(pid), wid);
             self.server.mark_presented(key);
@@ -655,7 +631,7 @@ mod tests {
     }
 
     #[test]
-    fn a_payload_may_arrive_in_pieces() {
+    fn a_message_may_arrive_in_pieces() {
         let mut harness = Harness::new();
         let (_, pipe) = harness.connect();
         let request = get_session_port(10, 43);
@@ -794,22 +770,23 @@ mod tests {
         assert!(harness.server.awaits_front_report());
         harness.clients.flush(|_, _| {});
         let token = match control.received()[..] {
-            [(ServerMessage::MachFrontApp { psn: sent, token }, _)] if sent == psn => token,
+            [ServerMessage::MachFrontApp { psn: sent, token }] if sent == psn => token,
             ref other => panic!("{other:?}"),
         };
         // The two requests are answered meanwhile.
         assert_eq!(app.mach_replies().len(), 2);
-        // The relay names no process in its answer, and that is no reason to drop it.
         let outcome = FrontAppOutcome::Told(ReturnCode::SUCCESS);
-        let report = ClientMessage::MachFrontAppReported { outcome };
-        control.write_in(&encoded(0, token.0, &report, &[]));
+        control.write_in(&encoded(&ClientMessage::MachFrontAppReported {
+            token,
+            outcome,
+        }));
         harness.poll();
         assert!(!harness.server.awaits_front_report());
         harness.clients.flush(|_, _| {});
         let got = app.received();
         assert!(
             got.iter()
-                .any(|(message, _)| matches!(message, ServerMessage::MachWake { .. })),
+                .any(|message| matches!(message, ServerMessage::MachWake { .. })),
             "{got:?}"
         );
     }
@@ -835,8 +812,8 @@ mod tests {
         let (_, app) = harness.app(60);
         let (id, presenter) = harness.connect();
         let both = [
-            encoded(60, 1, &ClientMessage::Present, &[]),
-            encoded(60, 0, &frame(WindowId(100)), &[]),
+            encoded(&ClientMessage::Present { pid: Pid(60) }),
+            encoded(&frame(WindowId(100))),
         ];
         presenter.write_in(&both.concat());
         harness.poll();
@@ -847,29 +824,22 @@ mod tests {
     }
 
     #[test]
-    fn a_message_with_bad_magic_is_ignored() {
-        let mut harness = Harness::new();
-        let (_, pipe) = harness.connect();
-        let mut bad = bad_screenshot(5);
-        bad[0] ^= 0xff;
-        pipe.write_in(&bad);
-        pipe.write_in(&bad_screenshot(6));
-        harness.poll();
-        let got = pipe.received();
-        assert!(
-            matches!(
-                got[..],
-                [(
-                    ServerMessage::Screenshot {
-                        seq: Seq(6),
-                        result: Err(ScreenshotError::Name),
-                        ..
-                    },
-                    _
-                )]
-            ),
-            "{got:?}"
-        );
+    fn a_client_that_sends_what_is_no_message_is_disconnected_and_no_other() {
+        // A length over the limit, and one byte that is no message.
+        for bad in [&u32::MAX.to_le_bytes()[..], &[1, 0, 0, 0, 0xff]] {
+            let mut harness = Harness::new();
+            let (id, pipe) = harness.connect();
+            let (other, fine) = harness.connect();
+            pipe.write_in(bad);
+            pipe.write_in(&bad_screenshot());
+            fine.write_in(&bad_screenshot());
+            harness.poll();
+            assert!(!harness.clients.map.contains_key(&id));
+            assert!(pipe.received().is_empty());
+            assert!(harness.clients.map.contains_key(&other));
+            let refused = ServerMessage::Screenshot(Err(ScreenshotError::Name));
+            assert_eq!(fine.received(), [refused]);
+        }
     }
 
     #[test]
@@ -893,7 +863,7 @@ mod tests {
         let len = client.read(&mut answer).unwrap();
         assert!(matches!(
             decoded(&answer[..len])[..],
-            [(ServerMessage::MachReply { token: Seq(9), .. }, _)]
+            [ServerMessage::MachReply { token: Seq(9), .. }]
         ));
         drop(ipc);
         assert!(!path.exists());

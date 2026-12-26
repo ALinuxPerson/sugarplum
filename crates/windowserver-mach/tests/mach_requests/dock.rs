@@ -468,7 +468,7 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
 
     // The process's one presenter draws the windows of both connections.
     for wid in [below, above] {
-        flush(&mut server, presenting, DOCK, wid, 100, 100);
+        flush(&mut server, presenting, wid, 100, 100);
         server.mark_presented((Pid(DOCK), wid));
     }
     assert_eq!(click(&mut server), [0, 1], "only the owner is told");

@@ -1,6 +1,6 @@
 //! What the server has the compositor do after a call.
 
-use sugarplum_models::{ConnectionId, Pid};
+use sugarplum_models::ConnectionId;
 use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::Hotkey;
 
@@ -11,12 +11,8 @@ use crate::{ScreenshotRequest, WindowListRequest};
 pub struct Delivery {
     /// The receiving connection.
     pub to: ConnectionId,
-    /// The process the message is addressed to.
-    pub pid: Pid,
     /// The message.
     pub message: ServerMessage,
-    /// The bytes that follow its frame, usually none.
-    pub payload: Vec<u8>,
 }
 
 /// What the caller has to do after a call.
@@ -38,13 +34,8 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
-    /// Add a message with no payload.
-    pub(crate) fn send(&mut self, to: ConnectionId, pid: Pid, message: ServerMessage) {
-        self.deliveries.push(Delivery {
-            to,
-            pid,
-            message,
-            payload: Vec::new(),
-        });
+    /// Add a message.
+    pub(crate) fn send(&mut self, to: ConnectionId, message: ServerMessage) {
+        self.deliveries.push(Delivery { to, message });
     }
 }

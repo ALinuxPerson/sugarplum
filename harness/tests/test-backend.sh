@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline checks of sugarplum-vm-backend.sh with stub spectacle, gdbus and screenshot client commands.
+# Offline checks of sugarplum-vm-backend.sh with stub spectacle, gdbus and compositor commands.
 # shellcheck disable=SC2016  # snippets are evaluated by the inner shell
 set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -23,10 +23,10 @@ echo "gdbus $*"
 STUB
 cat > "$tmp/bin/shot" <<'STUB'
 #!/bin/sh
-# Called as: shot -I script socket name --timeout N
+# Called as: shot screenshot socket name --timeout N
 echo "$@" > "$STUB_ARGS"
 [ -z "${STUB_FAIL:-}" ] || exit 1
-[ -n "${STUB_EMPTY:-}" ] || echo png > "$logs/$4"
+[ -n "${STUB_EMPTY:-}" ] || echo png > "$logs/$3"
 STUB
 cat > "$tmp/bin/compositor" <<'STUB'
 #!/bin/sh
@@ -37,7 +37,7 @@ export PATH=$tmp/bin:$PATH STUB_ARGS=$tmp/args STUB_OUT=$tmp/out
 
 run() { # run BACKEND SNIPPET: source the helper in a fresh shell
     local backend=$1 snippet=$2
-    SUGARPLUM_HARNESS_BACKEND=$backend aqua_backend_python=$tmp/bin/shot bash -c "set -Eeuo pipefail; source '$here/sugarplum-vm-backend.sh'; $snippet"
+    SUGARPLUM_HARNESS_BACKEND=$backend SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$tmp/bin/shot bash -c "set -Eeuo pipefail; source '$here/sugarplum-vm-backend.sh'; $snippet"
 }
 
 # Unknown backend is rejected, default is winit.
@@ -56,26 +56,26 @@ run winit aqua_backend_maximize | grep -q 'Window Maximize' || fail "winit maxim
 [[ $(run drm aqua_backend_maximize) == 'Window maximize skipped (drm backend)' ]] || fail "drm maximize"
 echo "ok maximize"
 
-# Snapshots: Spectacle on winit, screenshot client plus mv on drm (RELPATH may contain a slash).
+# Snapshots: Spectacle on winit, the compositor plus mv on drm (RELPATH may contain a slash).
 mkdir "$logs/calculator-1"
 run winit 'aqua_snap /s calculator-1/slow 5'
 [[ $(cat "$logs/calculator-1/slow.png") == spectacle ]] || fail "winit snap"
 run drm 'aqua_snap /s.sock calculator-1/slow 6'
 [[ $(cat "$logs/calculator-1/slow.png") == png ]] || fail "drm snap"
-name=$(awk '{print $4}' "$tmp/args")
-[[ $name == snap-*.png && ${#name} -le 23 ]] || fail "temp name $name"
+name=$(awk '{print $3}' "$tmp/args")
+[[ $name == snap-*.png ]] || fail "temp name $name"
 grep -q -- '--timeout 5' "$tmp/args" || fail "tool timeout: $(cat "$tmp/args")"
 [[ ! -e $logs/$name ]] || fail "temporary file left behind"
 if STUB_FAIL=1 run drm 'aqua_snap /s.sock x 6'; then fail "failed client reported success"; fi
 if STUB_EMPTY=1 run drm 'aqua_snap /s.sock x 6'; then fail "missing file reported success"; fi
 echo "ok snapshots"
 
-# The compositor's own desktop: the screenshot client on either backend, never Spectacle.
+# The compositor's own desktop: asked of the compositor on either backend, never Spectacle.
 for backend in winit drm; do
     rm -f "$tmp/args" "$logs/calculator-1/slow.png"
     run "$backend" 'aqua_desktop_snap /s.sock calculator-1/slow 6'
     [[ $(cat "$logs/calculator-1/slow.png") == png ]] || fail "$backend desktop snap: $(cat "$logs/calculator-1/slow.png")"
-    [[ $(cat "$tmp/args") == "-I $stage/sugarplum-vm-screenshot.py /s.sock snap-"*".png --timeout 5" ]] || fail "$backend desktop snap arguments: $(cat "$tmp/args")"
+    [[ $(cat "$tmp/args") == "screenshot /s.sock snap-"*".png --timeout 5" ]] || fail "$backend desktop snap arguments: $(cat "$tmp/args")"
     [[ -z $(ls "$logs"/snap-*.png 2>/dev/null) ]] || fail "$backend desktop snap left a temporary file"
     if STUB_FAIL=1 run "$backend" 'aqua_desktop_snap /s.sock x 6'; then fail "$backend: a failed desktop snap reported success"; fi
     if STUB_EMPTY=1 run "$backend" 'aqua_desktop_snap /s.sock x 6'; then fail "$backend: a missing desktop snap reported success"; fi

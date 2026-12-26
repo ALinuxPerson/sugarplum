@@ -1,41 +1,53 @@
-//! Cutting a byte stream into frames and their payloads, without doing the I/O.
+//! Messages as bytes on a stream, and cutting the stream into messages again, without doing the I/O.
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::mach::MAX_PAYLOAD_LEN;
-use crate::{Decode, DecodeError, FRAME_LEN, Frame};
 
-/// A message that may be followed by payload bytes on the stream.
-pub trait Message: Decode {
-    /// How many bytes follow the frame.
-    fn payload_len(&self) -> usize {
-        0
-    }
+/// Bytes in the length before a message.
+const PREFIX_LEN: usize = size_of::<u32>();
+
+/// The most bytes a message may have, without its length: the longest payload and what goes with it.
+pub const MAX_MESSAGE_LEN: usize = MAX_PAYLOAD_LEN + 64;
+
+/// Append a message to `out` as it goes on the stream.
+///
+/// # Panics
+///
+/// Panics if the message is of a type that has no such form, which the messages of this crate always have.
+pub fn encode<M: Serialize>(message: &M, out: &mut Vec<u8>) {
+    let start = out.len();
+    let mut bytes = std::mem::take(out);
+    bytes.extend([0; PREFIX_LEN]);
+    *out = postcard::to_extend(message, bytes).expect("a message can always be encoded");
+    let body = start + PREFIX_LEN;
+    let length = u32::try_from(out.len() - body).expect("a message is shorter than 4 GiB");
+    out[start..body].copy_from_slice(&length.to_le_bytes());
 }
 
-/// One frame and its payload.
-#[derive(Debug)]
-pub struct Packet<M> {
-    /// The frame as received.
-    pub frame: Frame,
-    /// What it says. A frame that is not a message has no payload.
-    pub message: Result<M, DecodeError>,
-    /// The bytes that followed it.
-    pub payload: Vec<u8>,
+/// Why a stream cannot be read any further. The connection should be closed.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum DecodeError {
+    /// The length before a message is over [`MAX_MESSAGE_LEN`].
+    #[error("a message of {0} bytes is too long")]
+    TooLong(usize),
+    /// The bytes are no message: they end too early, or have a variant or value there is none of.
+    #[error("not a message: {0}")]
+    Invalid(#[from] postcard::Error),
+    /// The message ends before its bytes do.
+    #[error("{0} bytes too many in a message")]
+    Trailing(usize),
 }
 
-/// The peer announced a payload longer than any message has, so the stream
-/// cannot be trusted any further.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("payload of {0} bytes is too large")]
-pub struct PayloadTooLarge(pub usize);
-
-/// Buffers received bytes until they make whole packets.
+/// Buffers received bytes until they make whole messages.
 #[derive(Debug, Default)]
-pub struct FrameDecoder {
+pub struct MessageDecoder {
     buffer: Vec<u8>,
     consumed: usize,
 }
 
-impl FrameDecoder {
+impl MessageDecoder {
     /// Add bytes as they arrive.
     pub fn push(&mut self, bytes: &[u8]) {
         self.buffer.drain(..self.consumed);
@@ -43,32 +55,28 @@ impl FrameDecoder {
         self.buffer.extend_from_slice(bytes);
     }
 
-    /// The next complete packet, or `None` until more bytes arrive.
+    /// The next message, or `None` until more bytes arrive.
     ///
     /// # Errors
     ///
-    /// Returns [`PayloadTooLarge`] for an impossible payload length. The
-    /// connection should be closed.
-    pub fn next_packet<M: Message>(&mut self) -> Result<Option<Packet<M>>, PayloadTooLarge> {
-        let Some((bytes, rest)) = self.buffer[self.consumed..].split_first_chunk::<FRAME_LEN>()
+    /// Returns an error for bytes that are no message, and for a length that is too long as soon as it has arrived.
+    pub fn next_message<M: DeserializeOwned>(&mut self) -> Result<Option<M>, DecodeError> {
+        let Some((prefix, rest)) = self.buffer[self.consumed..].split_first_chunk::<PREFIX_LEN>()
         else {
             return Ok(None);
         };
-        let frame = Frame::from(*bytes);
-        let message = M::decode(&frame);
-        let length = message.as_ref().map_or(0, Message::payload_len);
-        if length > MAX_PAYLOAD_LEN {
-            return Err(PayloadTooLarge(length));
+        let length = u32::from_le_bytes(*prefix) as usize;
+        if length > MAX_MESSAGE_LEN {
+            return Err(DecodeError::TooLong(length));
         }
-        let Some(payload) = rest.get(..length) else {
+        let Some(bytes) = rest.get(..length) else {
             return Ok(None);
         };
-        let payload = payload.to_vec();
-        self.consumed += FRAME_LEN + length;
-        Ok(Some(Packet {
-            frame,
-            message,
-            payload,
-        }))
+        let (message, trailing) = postcard::take_from_bytes(bytes)?;
+        if !trailing.is_empty() {
+            return Err(DecodeError::Trailing(trailing.len()));
+        }
+        self.consumed += PREFIX_LEN + length;
+        Ok(Some(message))
     }
 }

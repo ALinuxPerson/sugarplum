@@ -9,7 +9,7 @@ use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, HostTime, Pid, PixelScale, PortHandle,
     PortKind, Seq, Stride, WindowId, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, WindowKey};
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
@@ -48,7 +48,7 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     assert!(server.is_presenter(presenting));
     // The presenter is not an app: no pid is bound to its socket, so the app's client is still the one for the pid.
     assert!(!server.is_presenter(client));
-    flush(&mut server, presenting, 1000, wid, 232, 321);
+    flush(&mut server, presenting, wid, 232, 321);
     assert_eq!(
         server
             .server()
@@ -57,9 +57,8 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
             .backing_size(),
         sugarplum_models::PixelSize::new(232, 321)
     );
-    // A frame for another process's window, even with that process's pid in the header, is refused: the presenter
-    // presents for 1000 only.
-    flush(&mut server, presenting, 1001, other, 232, 321);
+    // A frame for another process's window is refused: the presenter presents for 1000 only.
+    flush(&mut server, presenting, other, 232, 321);
     assert_eq!(
         server
             .server()
@@ -69,7 +68,7 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
         sugarplum_models::PixelSize::default()
     );
     // Nor can it name a window of its own pid that it does not have, or send anything but frames.
-    flush(&mut server, presenting, 1000, WindowId(9999), 10, 10);
+    flush(&mut server, presenting, WindowId(9999), 10, 10);
     let fx = release(&mut server, presenting, 1000, wid);
     assert!(fx.deliveries.is_empty());
     assert!(
@@ -80,15 +79,7 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     let stranger = presenter(&mut server, 4242);
     assert!(!server.is_presenter(stranger));
     let app_socket = |server: &mut MachWindowServer<NoPixels>| {
-        let _ = server.handle(
-            client,
-            Header {
-                pid: Pid(1000),
-                seq: Seq::default(),
-            },
-            ClientMessage::Present,
-            &[],
-        );
+        let _ = server.handle(client, ClientMessage::Present { pid: Pid(1000) });
         server.is_presenter(client)
     };
     assert!(!app_socket(&mut server));
@@ -189,21 +180,14 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let mut server = MachWindowServer::new(config, SessionUser::default(), files.clone());
     let pid = 87;
     let call = |server: &mut MachWindowServer<Files>, client, token, port, payload: &[u8]| {
-        let id = Message::parse(payload).unwrap().header.id;
         let message = ClientMessage::MachRequest {
+            pid: Pid(pid),
+            token: Some(Seq(token)),
             port,
-            msgh_id: id,
-            len: payload.len() as u32,
+            msgh_id: Message::parse(payload).unwrap().header.id,
+            payload: payload.to_vec(),
         };
-        server.handle(
-            client,
-            Header {
-                pid: Pid(pid),
-                seq: Seq(token),
-            },
-            message,
-            payload,
-        )
+        server.handle(client, message)
     };
     let client = server.connect().unwrap();
     let hello = NewConnectionPort {
@@ -295,27 +279,16 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
 
     // The presenter's hello is answered with the session's display, and that is the only thing it is sent.
     let presenting = server.connect().unwrap();
-    let fx = server.handle(
-        presenting,
-        Header {
-            pid: Pid(pid),
-            seq: Seq(1),
-        },
-        ClientMessage::Present,
-        &[],
-    );
+    let fx = server.handle(presenting, ClientMessage::Present { pid: Pid(pid) });
     let sent = presenter_deliveries(&fx, presenting);
-    let [ServerMessage::Reply(answer)] = sent[..] else {
-        panic!("expected one reply, got {sent:?}")
+    let [ServerMessage::PresenterAttached { display }] = sent[..] else {
+        panic!("expected the display, got {sent:?}")
     };
-    let connected = answer
-        .body::<sugarplum_protocol::Connected>()
-        .expect("the display");
-    assert_eq!(connected.display.scale_factor(), 2);
+    assert_eq!(display.scale_factor(), 2);
     // The size the library chooses from that reply is the size the server will take.
     let wanted = sugarplum_models::display::backing_size(
         DesktopSize::new(232, 321),
-        connected.display.window_scale(PixelScale::new(1.0)),
+        display.window_scale(PixelScale::new(1.0)),
     );
     assert_eq!(wanted, sugarplum_models::PixelSize::new(464, 642));
 
@@ -337,15 +310,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
             generation: 1,
             frame: 1,
         };
-        server.handle(
-            presenting,
-            Header {
-                pid: Pid(pid),
-                seq: Seq::default(),
-            },
-            message,
-            &[],
-        )
+        server.handle(presenting, message)
     };
     let fx = flush(&mut server, 232, 321);
     assert!(
@@ -389,21 +354,12 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
 }
 
 fn present(server: &mut MachWindowServer<NoPixels>, socket: ConnectionId, pid: u32) {
-    let _ = server.handle(
-        socket,
-        Header {
-            pid: Pid(pid),
-            seq: Seq::default(),
-        },
-        ClientMessage::Present,
-        &[],
-    );
+    let _ = server.handle(socket, ClientMessage::Present { pid: Pid(pid) });
 }
 
 fn flush_with_stride(
     server: &mut MachWindowServer<NoPixels>,
     from: ConnectionId,
-    pid: u32,
     wid: WindowId,
     (width, height): (u32, u32),
     stride: Stride,
@@ -415,20 +371,12 @@ fn flush_with_stride(
         generation: 1,
         frame: 1,
     };
-    let _ = server.handle(
-        from,
-        Header {
-            pid: Pid(pid),
-            seq: Seq::default(),
-        },
-        message,
-        &[],
-    );
+    let _ = server.handle(from, message);
 }
 
 #[test]
 fn a_presenter_is_bound_once_and_there_is_one_per_process() {
-    // Before: a second `Present` from a presenter re-bound it to the pid in the new header, and a second socket could
+    // Before: a second `Present` from a presenter re-bound it to the pid in the new one, and a second socket could
     // present for the same pid; both assertions on `is_presenter` and the other process's window failed.
     let mut server = server();
     let (_, first) = shaped_client(&mut server, 1300, 100, 100);
@@ -437,7 +385,7 @@ fn a_presenter_is_bound_once_and_there_is_one_per_process() {
     assert!(server.is_presenter(presenting));
     // Re-presenting for another process changes nothing.
     present(&mut server, presenting, 1301);
-    flush(&mut server, presenting, 1301, second, 100, 100);
+    flush(&mut server, presenting, second, 100, 100);
     assert_eq!(
         server
             .server()
@@ -446,7 +394,7 @@ fn a_presenter_is_bound_once_and_there_is_one_per_process() {
             .backing_size(),
         sugarplum_models::PixelSize::default()
     );
-    flush(&mut server, presenting, 1300, first, 100, 100);
+    flush(&mut server, presenting, first, 100, 100);
     assert_eq!(
         server
             .server()
@@ -467,7 +415,7 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_not_mapped() {
     let mut server = server();
     let (client, wid) = shaped_client(&mut server, 1400, 100, 100);
     let presenting = presenter(&mut server, 1400);
-    flush(&mut server, presenting, 1400, wid, 100, 100);
+    flush(&mut server, presenting, wid, 100, 100);
     let window = server.server().window((Pid(1400), wid)).unwrap();
     assert_eq!(
         window.backing_size(),
@@ -514,14 +462,7 @@ fn a_frames_stride_may_not_exceed_its_row_rounded_up_to_the_alignment() {
         Stride(448),
         "100 pixels are 400 bytes, rounded up to 64"
     );
-    flush_with_stride(
-        &mut server,
-        presenting,
-        1500,
-        wid,
-        (100, 100),
-        Stride(max.0 + 4),
-    );
+    flush_with_stride(&mut server, presenting, wid, (100, 100), Stride(max.0 + 4));
     assert_eq!(
         server
             .server()
@@ -530,19 +471,12 @@ fn a_frames_stride_may_not_exceed_its_row_rounded_up_to_the_alignment() {
             .backing_size(),
         sugarplum_models::PixelSize::default()
     );
-    flush_with_stride(
-        &mut server,
-        presenting,
-        1500,
-        wid,
-        (100, 100),
-        Stride(u32::MAX),
-    );
+    flush_with_stride(&mut server, presenting, wid, (100, 100), Stride(u32::MAX));
     assert_eq!(
         server.server().window((Pid(1500), wid)).unwrap().stride(),
         Stride(0)
     );
-    flush_with_stride(&mut server, presenting, 1500, wid, (100, 100), max);
+    flush_with_stride(&mut server, presenting, wid, (100, 100), max);
     assert_eq!(
         server.server().window((Pid(1500), wid)).unwrap().stride(),
         max
@@ -648,30 +582,20 @@ fn a_flush_for_a_window_the_server_does_not_have_is_answered_with_window_gone() 
         generation: 1,
         frame: 1,
     };
-    let send_flush = |server: &mut MachWindowServer<NoPixels>, pid: u32, wid| {
-        server.handle(
-            presenting,
-            Header {
-                pid: Pid(pid),
-                seq: Seq::default(),
-            },
-            flush_message(wid),
-            &[],
-        )
+    let send_flush = |server: &mut MachWindowServer<NoPixels>, wid| {
+        server.handle(presenting, flush_message(wid))
     };
     let unknown = WindowId(wid.0 + 90);
     assert_eq!(
-        gone_to(&send_flush(&mut server, 1720, unknown), presenting),
+        gone_to(&send_flush(&mut server, unknown), presenting),
         [Ok(unknown)]
     );
     // A window the app released is unknown from then on.
     let _ = release(&mut server, client, 1720, wid);
     assert_eq!(
-        gone_to(&send_flush(&mut server, 1720, wid), presenting),
+        gone_to(&send_flush(&mut server, wid), presenting),
         [Ok(wid)]
     );
-    // A header that names another process is refused without an answer: the presenter presents for one process only.
-    assert!(gone_to(&send_flush(&mut server, 4000, unknown), presenting).is_empty());
 }
 
 #[test]
@@ -681,10 +605,6 @@ fn a_refused_frame_is_not_answered() {
     let presenting = presenter(&mut server, 1730);
     let fx = server.handle(
         presenting,
-        Header {
-            pid: Pid(1730),
-            seq: Seq::default(),
-        },
         ClientMessage::Flush {
             wid,
             size: sugarplum_models::PixelSize::new(7, 7),
@@ -692,7 +612,6 @@ fn a_refused_frame_is_not_answered() {
             generation: 1,
             frame: 1,
         },
-        &[],
     );
     assert!(presenter_deliveries(&fx, presenting).is_empty());
 }

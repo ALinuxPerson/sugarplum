@@ -13,7 +13,7 @@ Usage:
                                                      [--require-menus] [--require-browser] [--expect-letters LETTERS]
 
 WSLOG is the compositor's log of this run (`windowserver.log`, started with `sugarplum_windowserver=debug` so that it has the
-`texture upload` lines); LOGDIR holds the window lists the runner saved (`aw-<label>.json`, OP_WINDOW_LIST). Stdlib only.
+`texture upload` lines); LOGDIR holds the window lists the runner saved (`aw-<label>.json`). Stdlib only.
 
 APP is `calculator` (the default), `textedit`, `finder`, `dock`, `systemuiserver` or `controlcenter`, with `@LABEL` to judge its
 window by the list saved under that label alone, for an app whose window is closed before the run ends. Without it the list

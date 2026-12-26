@@ -4,18 +4,18 @@
 //! on the control socket only, which keeps them in the order the compositor sent them. If several wait when the thread gets
 //! to them, only the newest still says who is in front: LaunchServices is told of that one. Every report is answered.
 
-use std::io::{self, Write};
+use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Instant;
 
 use sugarplum_models::{ProcessSerialNumber, ReturnCode, Seq};
+use sugarplum_protocol::ClientMessage;
 use sugarplum_protocol::mach::FrontAppOutcome;
-use sugarplum_protocol::{ClientMessage, Encode, FRAME_LEN, Header};
 use sugarplum_sys::launch_services;
 
-use super::{Inner, Origin, Socket, lock};
+use super::{Inner, Origin, Socket};
 
 /// How the relay tells LaunchServices that an app is in front: [`launch_services::set_front_application`], except in tests.
 pub type TellFrontApp =
@@ -32,14 +32,11 @@ pub(super) struct FrontAppReport {
 impl FrontAppReport {
     /// Answer the report. A socket that is gone is noticed by its reader.
     fn answer(&self, outcome: FrontAppOutcome) {
-        let header = Header {
-            seq: self.token,
-            ..Header::default()
+        let message = ClientMessage::MachFrontAppReported {
+            token: self.token,
+            outcome,
         };
-        let frame: [u8; FRAME_LEN] = ClientMessage::MachFrontAppReported { outcome }
-            .encode(header)
-            .into();
-        if let Err(error) = lock(&self.socket.writer).write_all(&frame) {
+        if let Err(error) = self.socket.send(&message) {
             tracing::warn!(%error, token = %self.token, "could not answer a front app report");
         }
     }

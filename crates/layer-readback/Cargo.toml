@@ -23,5 +23,3 @@ tracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 sugarplum-sys = { workspace = true, features = ["link-frameworks"] }
-
-zerocopy.workspace = true

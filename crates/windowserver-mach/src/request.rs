@@ -12,12 +12,11 @@ use sugarplum_mig::routine::{ReplyMessage, RequestMessage, routine_by_id};
 use sugarplum_mig::session::{InitialEnableOfDisplayUpdates, StatusReply};
 use sugarplum_mig::window::{WordsReply, WordsRoutine};
 use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
-use sugarplum_protocol::{Header, ServerMessage};
+use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::Backings;
 
 use crate::{
-    Delivery, MachWindowServer, Outgoing, backing, connection, handshake, session, spaces,
-    status_bar, window,
+    MachWindowServer, Outgoing, backing, connection, handshake, session, spaces, status_bar, window,
 };
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
@@ -100,11 +99,12 @@ pub(crate) fn done<R: RequestMessage>() -> Answer {
 
 impl<B: Backings> MachWindowServer<B> {
     /// Handle a Mach request the relay forwarded on `client`'s socket. `payload` holds the message and its
-    /// out-of-line blob. The reply, if the request has a token, is in the returned effects.
+    /// out-of-line blob. The reply, if the request has a `token`, is in the returned effects.
     pub(crate) fn mach_request(
         &mut self,
         client: ConnectionId,
-        header: Header,
+        pid: Pid,
+        token: Option<Seq>,
         port: PortKind,
         msgh_id: MessageId,
         payload: &[u8],
@@ -114,7 +114,7 @@ impl<B: Backings> MachWindowServer<B> {
         if msgh_id.checked_reply().is_none() {
             tracing::debug!(
                 id = msgh_id.0,
-                pid = header.pid.0,
+                pid = pid.0,
                 "Mach request with an impossible message id dropped"
             );
             return fx;
@@ -125,24 +125,21 @@ impl<B: Backings> MachWindowServer<B> {
         {
             self.front_reports.note_relay(client);
         }
-        let answer = self.mach_answer(client, header.pid, port, msgh_id, payload, &mut fx);
+        let answer = self.mach_answer(client, pid, port, msgh_id, payload, &mut fx);
         let reply = match answer {
             Ok(Some(reply)) => reply,
             Ok(None) => return fx,
             Err(error) => error_reply(msgh_id, error),
         };
-        if header.seq == Seq::default() {
-            return fx;
+        if let Some(token) = token {
+            fx.send(
+                client,
+                ServerMessage::MachReply {
+                    token,
+                    payload: reply,
+                },
+            );
         }
-        fx.deliveries.push(Delivery {
-            to: client,
-            pid: header.pid,
-            message: ServerMessage::MachReply {
-                token: header.seq,
-                len: reply.len() as u32,
-            },
-            payload: reply,
-        });
         fx
     }
 
@@ -257,6 +254,7 @@ pub(crate) mod tests {
     use sugarplum_windowserver_base::{Config, WindowKey};
 
     use super::*;
+    use crate::Delivery;
 
     pub(crate) struct NoPixels;
 
@@ -278,10 +276,17 @@ pub(crate) mod tests {
         MachWindowServer::new(config, SessionUser::default(), NoPixels)
     }
 
-    pub(crate) fn header(pid: u32, token: u32) -> Header {
-        Header {
+    /// Who sends a request, and the token that names its reply. A token of 0 stands for none.
+    #[derive(Clone, Copy)]
+    pub(crate) struct Sender {
+        pid: Pid,
+        token: Option<Seq>,
+    }
+
+    pub(crate) fn sender(pid: u32, token: u32) -> Sender {
+        Sender {
             pid: Pid(pid),
-            seq: Seq(token),
+            token: (token != 0).then_some(Seq(token)),
         }
     }
 
@@ -297,26 +302,27 @@ pub(crate) mod tests {
     pub(crate) fn call(
         server: &mut MachWindowServer<NoPixels>,
         client: ConnectionId,
-        who: Header,
+        who: Sender,
         port: PortKind,
         payload: &[u8],
     ) -> Vec<u8> {
-        let id = Message::parse(payload).unwrap().header.id;
-        let message = ClientMessage::MachRequest {
-            port,
-            msgh_id: id,
-            len: payload.len() as u32,
-        };
-        let mut fx = server.handle(client, who, message, payload);
-        let [delivery] = &mut fx.deliveries[..] else {
+        let mut fx = effects(server, client, who, port, payload);
+        let [Delivery { message, .. }] = &mut fx.deliveries[..] else {
             panic!("expected one reply, got {:?}", fx.deliveries);
         };
-        assert!(matches!(
-            delivery.message,
-            ServerMessage::MachReply { token, len }
-                if token == who.seq && len as usize == delivery.payload.len()
-        ));
-        std::mem::take(&mut delivery.payload)
+        let ServerMessage::MachReply { token, payload } = message else {
+            panic!("expected a reply, got {message:?}");
+        };
+        assert_eq!(Some(*token), who.token);
+        std::mem::take(payload)
+    }
+
+    /// The Mach reply that a delivery carries.
+    pub(crate) fn reply_payload(delivery: &Delivery) -> &[u8] {
+        let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+            panic!("expected a reply, got {delivery:?}");
+        };
+        payload
     }
 
     pub(crate) fn retcode(reply: &[u8]) -> i32 {
@@ -331,17 +337,18 @@ pub(crate) mod tests {
     pub(crate) fn effects(
         server: &mut MachWindowServer<NoPixels>,
         client: ConnectionId,
-        who: Header,
+        who: Sender,
         port: PortKind,
         payload: &[u8],
     ) -> Outgoing {
-        let id = Message::parse(payload).unwrap().header.id;
         let message = ClientMessage::MachRequest {
+            pid: who.pid,
+            token: who.token,
             port,
-            msgh_id: id,
-            len: payload.len() as u32,
+            msgh_id: Message::parse(payload).unwrap().header.id,
+            payload: payload.to_vec(),
         };
-        server.handle(client, who, message, payload)
+        server.handle(client, message)
     }
 
     /// A client of pid `pid` on a new socket, connected as `NewConnectionPort` connects it.
@@ -350,7 +357,7 @@ pub(crate) mod tests {
         let _ = call(
             server,
             socket,
-            header(pid, 1),
+            sender(pid, 1),
             PortKind::Session,
             &new_connection("com.apple.calculator"),
         );
@@ -364,7 +371,7 @@ pub(crate) mod tests {
         let reply = call(
             &mut server,
             control,
-            header(300, 5),
+            sender(300, 5),
             PortKind::Session,
             &MessageBuilder::request(MessageId(40000)).build(),
         );
@@ -373,7 +380,7 @@ pub(crate) mod tests {
         let reply = call(
             &mut server,
             control,
-            header(300, 6),
+            sender(300, 6),
             PortKind::Connection,
             &RequestMessage::encode(&GetSessionPort),
         );
@@ -389,12 +396,13 @@ pub(crate) mod tests {
         let mut server = server();
         let control = server.connect().unwrap();
         let payload = RequestMessage::encode(&GetSessionPort);
-        let message = ClientMessage::MachRequest {
-            port: PortKind::Service,
-            msgh_id: GetSessionPort::ID,
-            len: payload.len() as u32,
-        };
-        let fx = server.handle(control, header(300, 0), message, &payload);
+        let fx = effects(
+            &mut server,
+            control,
+            sender(300, 0),
+            PortKind::Service,
+            &payload,
+        );
         assert!(fx.deliveries.is_empty());
     }
 
@@ -407,7 +415,7 @@ pub(crate) mod tests {
         let reply = call(
             &mut server,
             socket,
-            header(9, 1),
+            sender(9, 1),
             PortKind::Connection,
             &request,
         );
@@ -419,14 +427,14 @@ pub(crate) mod tests {
         let _ = call(
             &mut server,
             socket,
-            header(9, 2),
+            sender(9, 2),
             PortKind::Session,
             &new_connection("a"),
         );
         let reply = call(
             &mut server,
             socket,
-            header(10, 3),
+            sender(10, 3),
             PortKind::Connection,
             &request,
         );
@@ -434,7 +442,7 @@ pub(crate) mod tests {
         let reply = call(
             &mut server,
             socket,
-            header(9, 4),
+            sender(9, 4),
             PortKind::Connection,
             &request,
         );
@@ -457,7 +465,7 @@ pub(crate) mod tests {
             let reply = call(
                 &mut server,
                 socket,
-                header(7, token),
+                sender(7, token),
                 PortKind::Session,
                 &request,
             );

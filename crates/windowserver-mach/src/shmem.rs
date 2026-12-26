@@ -131,7 +131,9 @@ mod tests {
     use sugarplum_windowserver_base::Input;
 
     use super::*;
-    use crate::request::tests::{call, effects, header, new_connection, retcode, server};
+    use crate::request::tests::{
+        call, effects, new_connection, reply_payload, retcode, sender, server,
+    };
 
     #[test]
     fn a_processs_pages_are_dropped_with_its_last_connection() {
@@ -142,7 +144,7 @@ mod tests {
         let reply = call(
             &mut server,
             conn,
-            header(300, 1),
+            sender(300, 1),
             PortKind::Session,
             &new_connection("com.apple.calculator"),
         );
@@ -151,7 +153,7 @@ mod tests {
         let _ = effects(
             &mut server,
             control,
-            header(300, 2),
+            sender(300, 2),
             PortKind::Session,
             &request,
         );
@@ -171,7 +173,7 @@ mod tests {
         let fx = effects(
             &mut server,
             control,
-            header(300, 3),
+            sender(300, 3),
             PortKind::Session,
             &request,
         );
@@ -186,7 +188,7 @@ mod tests {
         let fx = effects(
             &mut server,
             control,
-            header(300, 1),
+            sender(300, 1),
             PortKind::Session,
             &request,
         );
@@ -206,7 +208,7 @@ mod tests {
         assert!(
             matches!(create_b.message, ServerMessage::MachMemoryCreate { handle, size: 0x3c8, access } if handle == b && access == Page::EventSource.access())
         );
-        let message = Message::parse(&reply.payload).unwrap();
+        let message = Message::parse(reply_payload(reply)).unwrap();
         assert_eq!((message.port(0), message.port(1)), (Some(a), Some(b)));
         assert_eq!(message.header.size, 52);
         // A second process on the same socket (the relay's control socket carries many) gets the same scoreboard and an event
@@ -214,7 +216,7 @@ mod tests {
         let fx = effects(
             &mut server,
             control,
-            header(301, 2),
+            sender(301, 2),
             PortKind::Session,
             &request,
         );
@@ -222,25 +224,28 @@ mod tests {
             panic!("expected a create and a reply, got {:?}", fx.deliveries);
         };
         let c = PortHandle::memory(2).unwrap();
-        let message = Message::parse(&reply.payload).unwrap();
+        let message = Message::parse(reply_payload(reply)).unwrap();
         assert_eq!((message.port(0), message.port(1)), (Some(a), Some(c)));
         // The first process asking again reuses its pages: only the reply goes out.
         let fx = effects(
             &mut server,
             control,
-            header(300, 6),
+            sender(300, 6),
             PortKind::Session,
             &request,
         );
         let [reply] = &fx.deliveries[..] else {
             panic!("expected only the reply, got {:?}", fx.deliveries);
         };
-        assert_eq!(Message::parse(&reply.payload).unwrap().port(0), Some(a));
+        assert_eq!(
+            Message::parse(reply_payload(reply)).unwrap().port(0),
+            Some(a)
+        );
         // The display pages and the realtime page take the next handles, three and one.
         let display = effects(
             &mut server,
             control,
-            header(300, 3),
+            sender(300, 3),
             PortKind::Session,
             &RequestMessage::encode(&sugarplum_mig::shmem::GetDisplayShmem),
         );
@@ -267,7 +272,7 @@ mod tests {
         let info = effects(
             &mut server,
             control,
-            header(300, 4),
+            sender(300, 4),
             PortKind::Session,
             &RequestMessage::encode(&sugarplum_mig::shmem::GetRealtimeDisplayInfoShmem),
         );
@@ -284,10 +289,12 @@ mod tests {
 
     /// Where each write of the effects goes, in order, with its bytes.
     fn writes(fx: &Outgoing) -> Vec<(ConnectionId, PortHandle, u32, &[u8])> {
-        let writes = fx.deliveries.iter().filter_map(|d| match d.message {
-            ServerMessage::MachMemoryWrite { handle, offset, .. } => {
-                Some((d.to, handle, offset, &d.payload[..]))
-            }
+        let writes = fx.deliveries.iter().filter_map(|d| match &d.message {
+            ServerMessage::MachMemoryWrite {
+                handle,
+                offset,
+                bytes,
+            } => Some((d.to, *handle, *offset, &bytes[..])),
             _ => None,
         });
         writes.collect()
@@ -315,7 +322,7 @@ mod tests {
             let fx = effects(
                 &mut server,
                 relay,
-                header(300, 1),
+                sender(300, 1),
                 PortKind::Session,
                 &request,
             );
@@ -350,15 +357,15 @@ mod tests {
         let connected = call(
             &mut server,
             app,
-            header(300, 1),
+            sender(300, 1),
             PortKind::Session,
             &new_connection("com.apple.calculator"),
         );
         assert_eq!(retcode(&connected), 0);
         let request = RequestMessage::encode(&GetEventShmem);
         let scoreboard_of = |server: &mut _, pid| {
-            let fx = effects(server, control, header(pid, 2), PortKind::Session, &request);
-            let reply = &fx.deliveries.last().unwrap().payload;
+            let fx = effects(server, control, sender(pid, 2), PortKind::Session, &request);
+            let reply = reply_payload(fx.deliveries.last().unwrap());
             Message::parse(reply).unwrap().port(0)
         };
         let first = scoreboard_of(&mut server, 300);

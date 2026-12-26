@@ -58,7 +58,18 @@ pub type DesktopLength = euclid::Length<i32, Desktop>;
 /// Bytes from the start of one row of a pixel buffer to the start of the next (`bytesPerRow`). At least the row's pixels,
 /// and at most the row rounded up to [`crate::display::ROW_ALIGNMENT`]. Zero means "tightly packed" in a `Flush`.
 #[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, derive_more::Display,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    derive_more::Display,
+    serde::Serialize,
+    serde::Deserialize,
 )]
 #[display("{_0}")]
 pub struct Stride(pub u32);

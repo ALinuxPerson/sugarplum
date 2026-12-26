@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Reads a window list file that `sugarplum-vm-window-list.py` got from the compositor (stdlib only) and answers
+# Reads a window list file that `sugarplum-windowserver window-list` had the compositor write (stdlib only) and answers
 # questions about one app's windows, for the runners that assert on state instead of pixels
 # (`just vm-test textedit-windows`, `paired`, `dock-launch`). The windows counted are those that are on screen as an app window: ordered
 # in, in the "below_dock" tier (levels under the Dock's) and not a menu bar image. Window numbers are never

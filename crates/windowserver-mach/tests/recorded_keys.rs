@@ -27,7 +27,7 @@ mod imp {
         ConnectionId, DesktopSize, DisplayScale, EvdevCode, EventType, HostTime, Pid, PixelSize,
         PortHandle, PortKind, ProcessSerialNumber, Seq,
     };
-    use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+    use sugarplum_protocol::{ClientMessage, ServerMessage};
     use sugarplum_sys::hitoolbox::InputSource;
     use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
     use sugarplum_windowserver_mach::MachWindowServer;
@@ -145,19 +145,19 @@ mod imp {
         fn ask(&mut self, port: PortKind, request: &impl RequestMessage) -> Vec<Vec<u8>> {
             let payload = request.encode();
             let message = ClientMessage::MachRequest {
+                pid: Self::PID,
+                token: Some(Seq(1)),
                 port,
                 msgh_id: Message::parse(&payload).unwrap().header.id,
-                len: payload.len() as u32,
+                payload,
             };
-            let header = Header {
-                pid: Self::PID,
-                seq: Seq(1),
-            };
-            let fx = self.server.handle(self.client, header, message, &payload);
+            let fx = self.server.handle(self.client, message);
             fx.deliveries
                 .into_iter()
-                .filter(|delivery| matches!(delivery.message, ServerMessage::MachReply { .. }))
-                .map(|delivery| delivery.payload)
+                .filter_map(|delivery| match delivery.message {
+                    ServerMessage::MachReply { payload, .. } => Some(payload),
+                    _ => None,
+                })
                 .collect()
         }
 

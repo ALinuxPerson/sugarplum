@@ -6,7 +6,7 @@
 
 Each input is either the probe's `windows --all --detail` reply (Big Sur: bounds {X,Y,Width,Height},
 `name`, `owner_name`, `layer`, `level`, `ordered_in`, `onscreen`, `index`, `z`) or the file our WindowServer
-writes for OP_WINDOW_LIST (bounds {x,y,w,h}, `title`, `level`, `ordered_in`, `onscreen`, `tier`). The probe's
+writes for its `window-list` (bounds {x,y,w,h}, `title`, `level`, `ordered_in`, `onscreen`, `tier`). The probe's
 list has the on-screen windows first, front to back, each with `z` (0 = front), then the off-screen ones with
 `z` null (their order means nothing); ours lists every window front to back. Window numbers differ between
 systems, so windows are matched by title and size (then size and level) and named by their stacking ordinal

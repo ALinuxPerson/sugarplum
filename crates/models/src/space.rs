@@ -1,14 +1,10 @@
 //! Spaces values.
 
 use num_enum::{IntoPrimitive, TryFromPrimitive};
-use serde::{Deserialize, Serialize};
 
 /// A `CGSSpaceType`.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive, TryFromPrimitive, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive, TryFromPrimitive)]
 #[repr(i32)]
-#[serde(into = "i32", try_from = "i32")]
 pub enum SpaceType {
     /// An ordinary desktop Space.
     User = 0,
@@ -23,8 +19,7 @@ pub enum SpaceType {
 
 bitflags::bitflags! {
     /// Which Spaces a query reports, a `CGSSpaceMask`. A client's other bits, such as 16 and 19, are kept as sent.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(from = "u32", into = "u32")]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SpaceMask: u32 {
         /// The current Space. The name is that of the reconstructed `CGSSpaceMask`. Apple's server only wants this bit or the
         /// next to select anything.

@@ -1,6 +1,6 @@
 //! Memory objects WindowServer has the Mach relay own, for the shared pages Apple's client maps.
 //!
-//! The relay makes the pages and hands out send rights to them; the state machine tells it, by [`Delivery`]s on
+//! The relay makes the pages and hands out send rights to them; the state machine tells it, by messages on
 //! the connection the pages belong to, what to make, write and drop, and what to read. An object made while
 //! answering a request on the relay's control connection is session-wide; one made on a client's connection is that
 //! client's and goes when it disconnects. Reads are answered later, by the relay, and are collected here.
@@ -15,7 +15,7 @@ use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Backings, WindowKey};
 
 use super::backing::BackingGeneration;
-use crate::{Delivery, MachWindowServer, Outgoing};
+use crate::{MachWindowServer, Outgoing};
 
 /// What a read of a window's pixel object is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,15 +109,6 @@ impl Memory {
     }
 }
 
-fn command(to: ConnectionId, message: ServerMessage, payload: Vec<u8>) -> Delivery {
-    Delivery {
-        to,
-        pid: Pid::default(),
-        message,
-        payload,
-    }
-}
-
 impl<B: Backings> MachWindowServer<B> {
     /// The handle of `page` on `client`'s connection, asking the relay to make it, zeroed, the first time. `None` once the
     /// connection has used all its handles.
@@ -148,15 +139,14 @@ impl<B: Backings> MachWindowServer<B> {
         let issued = self.memory.issued.entry(client).or_default();
         let handle = PortHandle::memory(*issued)?;
         *issued += 1;
-        fx.deliveries.push(command(
+        fx.send(
             client,
             ServerMessage::MachMemoryCreate {
                 handle,
                 size,
                 access,
             },
-            Vec::new(),
-        ));
+        );
         Some(handle)
     }
 
@@ -177,9 +167,9 @@ impl<B: Backings> MachWindowServer<B> {
         let write = ServerMessage::MachMemoryWrite {
             handle,
             offset,
-            len: bytes.len() as u32,
+            bytes: bytes.to_vec(),
         };
-        fx.deliveries.push(command(client, write, bytes.to_vec()));
+        fx.send(client, write);
     }
 
     /// Ask for `len` bytes at `offset` of an object. The answer comes back from the relay as a message
@@ -202,7 +192,7 @@ impl<B: Backings> MachWindowServer<B> {
             len,
             token,
         };
-        fx.deliveries.push(command(client, read, Vec::new()));
+        fx.send(client, read);
     }
 
     /// Drop an object on `client`'s connection.
@@ -212,11 +202,7 @@ impl<B: Backings> MachWindowServer<B> {
         handle: PortHandle,
         fx: &mut Outgoing,
     ) {
-        fx.deliveries.push(command(
-            client,
-            ServerMessage::MachMemoryDestroy { handle },
-            Vec::new(),
-        ));
+        fx.send(client, ServerMessage::MachMemoryDestroy { handle });
     }
 
     /// Drop the pages made for a process whose last connection is gone: the relay is told to destroy each, on the socket
@@ -233,11 +219,7 @@ impl<B: Backings> MachWindowServer<B> {
         for (key, handle) in dropped {
             self.memory.pages.remove(&key);
             if self.clients.contains(key.0) {
-                fx.deliveries.push(command(
-                    key.0,
-                    ServerMessage::MachMemoryDestroy { handle },
-                    Vec::new(),
-                ));
+                fx.send(key.0, ServerMessage::MachMemoryDestroy { handle });
             }
         }
     }

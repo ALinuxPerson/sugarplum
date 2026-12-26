@@ -60,5 +60,5 @@ pub use connection::{Application, MachConnection, StructuralRegion};
 pub use front_report::FRONT_REPORT_TIMEOUT;
 pub use outgoing::{Delivery, Outgoing};
 pub use server::MachWindowServer;
-pub use tools::{ScreenshotRequest, WindowListRequest};
+pub use tools::{ScreenshotRequest, WindowListRequest, is_valid_name};
 pub use window::MachWindow;

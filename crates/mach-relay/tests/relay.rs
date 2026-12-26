@@ -44,9 +44,7 @@ mod imp {
         MemoryAccess, MessageId, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq,
     };
     use sugarplum_protocol::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
-    use sugarplum_protocol::{
-        ClientMessage, Encode, FRAME_LEN, FrameDecoder, Header, ServerMessage,
-    };
+    use sugarplum_protocol::{ClientMessage, MessageDecoder, ServerMessage, encode};
     use sugarplum_sys::launch_services;
     use sugarplum_sys::mach::{
         self as kernel, Descriptor, Destination, Mapping, OutgoingMessage, ReceiveRight,
@@ -186,6 +184,13 @@ mod imp {
                 let _ = stream.shutdown(std::net::Shutdown::Both);
             }
         }
+
+        /// Send a message that is too long to be one on every connection, which the relay must then close itself.
+        fn garble_all(&self) {
+            for mut stream in lock(&self.streams).drain(..) {
+                let _ = stream.write_all(&u32::MAX.to_le_bytes());
+            }
+        }
     }
 
     fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -204,7 +209,7 @@ mod imp {
     fn serve(connection: usize, stream: UnixStream, events: Sender<Event>, shared: Arc<Shared>) {
         let writer = Arc::new(Mutex::new(stream.try_clone().unwrap()));
         let mut stream = stream;
-        let mut decoder = FrameDecoder::default();
+        let mut decoder = MessageDecoder::default();
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             let n = match stream.read(&mut buffer) {
@@ -216,33 +221,40 @@ mod imp {
                 Ok(n) => n,
             };
             decoder.push(&buffer[..n]);
-            while let Ok(Some(packet)) = decoder.next_packet::<ClientMessage>() {
-                let header = packet.frame.header();
-                if let Ok(ClientMessage::MachFrontAppReported { outcome }) = packet.message {
-                    let _ = events.send(Event::FrontApp(header.seq, outcome));
-                }
-                let Ok(ClientMessage::MachRequest { port, msgh_id, .. }) = packet.message else {
-                    continue;
+            while let Some(message) = decoder.next_message().unwrap() {
+                let (pid, token, port, msgh_id, payload) = match message {
+                    ClientMessage::MachRequest {
+                        pid,
+                        token,
+                        port,
+                        msgh_id,
+                        payload,
+                    } => (pid, token, port, msgh_id, payload),
+                    ClientMessage::MachFrontAppReported { token, outcome } => {
+                        let _ = events.send(Event::FrontApp(token, outcome));
+                        continue;
+                    }
+                    _ => continue,
                 };
                 let _ = events.send(Event::Request {
                     connection,
                     kind: port,
                     id: msgh_id,
-                    pid: header.pid.0,
-                    token: header.seq.0,
+                    pid: pid.0,
+                    token: token.map_or(0, |token| token.0),
                 });
                 let mut memory_ok = true;
                 match msgh_id {
                     GIVE_MEMORY => {
                         let handle = PortHandle::memory(0).unwrap();
                         let mut out = lock(&writer);
-                        send(&mut out, &create(handle, MemoryAccess::ReadWrite), &[]);
+                        send(&mut out, &create(handle, MemoryAccess::ReadWrite));
                         let write = ServerMessage::MachMemoryWrite {
                             handle,
                             offset: 0,
-                            len: MEMORY_A.len() as u32,
+                            bytes: MEMORY_A.to_vec(),
                         };
-                        send(&mut out, &write, MEMORY_A);
+                        send(&mut out, &write);
                     }
                     CHECK_MEMORY => memory_ok = memory_checks(&mut stream, &writer, &mut decoder),
                     WAKE_EVENT_PORT | WAKE_ON_CONTROL => {
@@ -250,22 +262,22 @@ mod imp {
                         let times = if msgh_id == WAKE_EVENT_PORT { 8 } else { 1 };
                         let mut out = lock(&writer);
                         for _ in 0..times {
-                            send(&mut out, &ServerMessage::MachWake { port }, &[]);
+                            send(&mut out, &ServerMessage::MachWake { port });
                         }
                     }
                     WAKE_REFUSED => {
                         let mut out = lock(&writer);
                         for port in shared.refused_handles() {
-                            send(&mut out, &ServerMessage::MachWake { port }, &[]);
+                            send(&mut out, &ServerMessage::MachWake { port });
                         }
                     }
                     SIGNAL => {
-                        let request = Message::parse(&packet.payload).expect("a whole message");
+                        let request = Message::parse(&payload).expect("a whole message");
                         let [WireDescriptor::Port { handle: port, .. }] = request.descriptors[..]
                         else {
                             panic!("a signal request carries one port");
                         };
-                        send(&mut lock(&writer), &ServerMessage::MachSignal { port }, &[]);
+                        send(&mut lock(&writer), &ServerMessage::MachSignal { port });
                     }
                     SIGNAL_KEPT | SIGNAL_EVENT_PORT => {
                         let handle = if msgh_id == SIGNAL_KEPT {
@@ -274,41 +286,28 @@ mod imp {
                             &shared.event_handle
                         };
                         let port = PortHandle(handle.load(Ordering::SeqCst));
-                        send(&mut lock(&writer), &ServerMessage::MachSignal { port }, &[]);
+                        send(&mut lock(&writer), &ServerMessage::MachSignal { port });
                     }
                     SIGNAL_REFUSED => {
                         let mut out = lock(&writer);
                         for port in shared.refused_handles() {
-                            send(&mut out, &ServerMessage::MachSignal { port }, &[]);
+                            send(&mut out, &ServerMessage::MachSignal { port });
                         }
                     }
                     _ => {}
                 }
-                let answer = respond(
-                    connection,
-                    msgh_id,
-                    &packet.payload,
-                    memory_ok,
-                    &shared,
-                    &writer,
-                );
-                if header.seq.0 == 0 {
+                let answer = respond(connection, msgh_id, &payload, memory_ok, &shared, &writer);
+                let Some(token) = token else {
                     continue;
-                }
+                };
                 let deliver = {
                     let writer = writer.clone();
                     move |reply: Vec<u8>| {
-                        let frame: [u8; FRAME_LEN] = ServerMessage::MachReply {
-                            token: header.seq,
-                            len: reply.len() as u32,
-                        }
-                        .encode(Header {
-                            pid: header.pid,
-                            seq: header.seq,
-                        })
-                        .into();
-                        let mut out = lock(&writer);
-                        let _ = out.write_all(&frame).and_then(|()| out.write_all(&reply));
+                        let reply = ServerMessage::MachReply {
+                            token,
+                            payload: reply,
+                        };
+                        let _ = try_send(&mut lock(&writer), &reply);
                     }
                 };
                 match answer {
@@ -333,18 +332,22 @@ mod imp {
         }
     }
 
-    /// Write a frame and its payload to the relay.
-    fn send(stream: &mut UnixStream, message: &ServerMessage, payload: &[u8]) {
-        let frame: [u8; FRAME_LEN] = message.encode(Header::default()).into();
-        stream.write_all(&frame).unwrap();
-        stream.write_all(payload).unwrap();
+    /// Write a message to the relay.
+    fn try_send(stream: &mut UnixStream, message: &ServerMessage) -> std::io::Result<()> {
+        let mut bytes = Vec::new();
+        encode(message, &mut bytes);
+        stream.write_all(&bytes)
+    }
+
+    fn send(stream: &mut UnixStream, message: &ServerMessage) {
+        try_send(stream, message).unwrap();
     }
 
     /// Read `len` bytes at `offset` of the object through the relay: `None` if the relay refused.
     fn read_back(
         stream: &mut UnixStream,
         writer: &Mutex<UnixStream>,
-        decoder: &mut FrameDecoder,
+        decoder: &mut MessageDecoder,
         handle: PortHandle,
         offset: u32,
         len: u32,
@@ -358,14 +361,17 @@ mod imp {
                 len,
                 token,
             },
-            &[],
         );
         let mut buffer = vec![0u8; 4096];
         loop {
-            if let Ok(Some(packet)) = decoder.next_packet::<ClientMessage>() {
-                if let Ok(ClientMessage::MachMemoryData { ok, .. }) = packet.message {
-                    assert_eq!(packet.frame.header().seq, token);
-                    return ok.then_some(packet.payload);
+            if let Some(message) = decoder.next_message().unwrap() {
+                if let ClientMessage::MachMemoryData {
+                    token: answered,
+                    bytes,
+                } = message
+                {
+                    assert_eq!(answered, token);
+                    return bytes;
                 }
                 continue;
             }
@@ -379,7 +385,7 @@ mod imp {
     fn memory_checks(
         stream: &mut UnixStream,
         writer: &Mutex<UnixStream>,
-        decoder: &mut FrameDecoder,
+        decoder: &mut MessageDecoder,
     ) -> bool {
         let handle = PortHandle::memory(0).unwrap();
         let wrote = read_back(
@@ -405,9 +411,9 @@ mod imp {
         let write = ServerMessage::MachMemoryWrite {
             handle,
             offset: 1 << 20,
-            len: 4,
+            bytes: b"nope".to_vec(),
         };
-        send(&mut lock(writer), &write, b"nope");
+        send(&mut lock(writer), &write);
         let still_a = read_back(stream, writer, decoder, handle, 0, MEMORY_A.len() as u32);
         wrote.as_deref() == Some(MEMORY_B)
             && kept_a.as_deref() == Some(MEMORY_A)
@@ -474,7 +480,7 @@ mod imp {
                 } else {
                     MemoryAccess::ReadWrite
                 };
-                send(&mut lock(writer), &create(handle, access), &[]);
+                send(&mut lock(writer), &create(handle, access));
                 MessageBuilder::reply_to(id)
                     .port(handle, Disposition::MoveSend)
                     .body(&ndr(&0u32.to_le_bytes()))
@@ -910,7 +916,7 @@ mod imp {
                 psn: psn(low),
                 token: Seq(token),
             };
-            send(&mut lock(&compositor.shared.streams)[0], &message, &[]);
+            send(&mut lock(&compositor.shared.streams)[0], &message);
         };
         let called = |low| match calls.recv_timeout(PROMPT) {
             Ok(told) if told == psn(low) => Ok(()),
@@ -1083,13 +1089,20 @@ mod imp {
             })?;
         }
 
-        // 2. The compositor closes its sockets with requests pending: every call returns an error at once, and the next
-        // call after the compositor is back succeeds.
-        leak_meter(
-            "the compositor closes its sockets with requests pending",
-            slow,
-            compositor,
-            || {
+        // 2. The compositor closes its sockets with requests pending, or sends what is no message: every call returns an
+        // error at once, and the next call after the compositor is back succeeds.
+        let ways: [(_, fn(&Shared)); 2] = [
+            (
+                "the compositor closes its sockets with requests pending",
+                Shared::cut_all,
+            ),
+            (
+                "the compositor sends what is no message with requests pending",
+                Shared::garble_all,
+            ),
+        ];
+        for (label, lose) in ways {
+            leak_meter(label, slow, compositor, || {
                 let calls: Vec<_> = (0..3)
                     .map(|_| {
                         let port = ReceiveRight::allocate().map_err(|e| e.to_string())?;
@@ -1100,7 +1113,7 @@ mod imp {
                     })
                     .collect::<Result<_, _>>()?;
                 thread::sleep(Duration::from_millis(15));
-                shared.cut_all();
+                lose(shared);
                 let started = Instant::now();
                 for port in &calls {
                     let reply = kernel::receive(port, Some(PROMPT))
@@ -1129,8 +1142,8 @@ mod imp {
                     }
                 }
                 last
-            },
-        )?;
+            })?;
+        }
 
         // 3. An oversized out-of-line region: the client gets an error and the control socket stays up.
         leak_meter("an oversized out-of-line region", 40, compositor, || {

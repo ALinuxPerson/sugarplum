@@ -1,8 +1,8 @@
 //! Presenters: a process's readback library, which publishes frames of the process's windows on a socket of its own
 //! (`ClientMessage::Present`).
 
-use sugarplum_models::{ConnectionId, Pid, Seq};
-use sugarplum_protocol::{ClientMessage, Connected, Header, Reply, ServerMessage};
+use sugarplum_models::{ConnectionId, Pid};
+use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::Backings;
 
 use crate::{MachWindowServer, Outgoing};
@@ -11,8 +11,7 @@ impl<B: Backings> MachWindowServer<B> {
     /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless the
     /// process has a connection, `client` is neither registered as an app nor already a presenter (a presenter
     /// is bound once, to one pid), and no other connection presents for that process.
-    pub(crate) fn attach_presenter(&mut self, client: ConnectionId, header: Header) -> Outgoing {
-        let pid = header.pid;
+    pub(crate) fn attach_presenter(&mut self, client: ConnectionId, pid: Pid) -> Outgoing {
         let mut fx = Outgoing::default();
         if pid != Pid::default()
             && self.server.is_connected(pid)
@@ -25,19 +24,8 @@ impl<B: Backings> MachWindowServer<B> {
         {
             tracing::info!(cid = client.0, pid = pid.0, "presenter attached");
             self.presenters.insert(client, pid);
-            // The answer to its hello has the session's display, whose
-            // scale decides the backing size a frame must have. It is sent nothing else but frame acknowledgements.
-            if header.seq != Seq::default() {
-                let connected = Connected {
-                    connection: client,
-                    display: self.server.display(),
-                };
-                fx.send(
-                    client,
-                    pid,
-                    ServerMessage::Reply(Reply::new(header.seq, &connected)),
-                );
-            }
+            let display = self.server.display();
+            fx.send(client, ServerMessage::PresenterAttached { display });
         } else {
             peer_warn!(
                 self,
@@ -47,9 +35,7 @@ impl<B: Backings> MachWindowServer<B> {
                 pid = pid.0,
                 "presenter refused"
             );
-            if header.seq != Seq::default() {
-                fx.send(client, pid, ServerMessage::Reply(Reply::failed(header.seq)));
-            }
+            fx.send(client, ServerMessage::PresenterRefused);
         }
         fx
     }
@@ -59,7 +45,6 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         presenting: Pid,
-        header: Header,
         message: ClientMessage,
     ) -> Outgoing {
         let mut fx = Outgoing::default();
@@ -70,7 +55,6 @@ impl<B: Backings> MachWindowServer<B> {
             generation,
             frame,
         } = message
-            && header.pid == presenting
         {
             let key = (presenting, wid);
             if self.server.window(key).is_none() {
@@ -81,7 +65,7 @@ impl<B: Backings> MachWindowServer<B> {
                     wid = wid.0,
                     "presenter flushed an unknown window"
                 );
-                fx.send(client, presenting, ServerMessage::WindowGone { wid });
+                fx.send(client, ServerMessage::WindowGone { wid });
                 return fx;
             }
             tracing::debug!(
@@ -107,7 +91,7 @@ impl<B: Backings> MachWindowServer<B> {
                     generation,
                     frame,
                 };
-                fx.send(client, presenting, accepted);
+                fx.send(client, accepted);
             } else {
                 tracing::debug!(pid = presenting.0, "presenter frame refused");
             }
@@ -118,8 +102,7 @@ impl<B: Backings> MachWindowServer<B> {
             client,
             "presenter message refused",
             cid = client.0,
-            pid = header.pid.0,
-            presenting = presenting.0,
+            pid = presenting.0,
             "presenter message refused"
         );
         fx

@@ -79,13 +79,13 @@ mod tests {
     use sugarplum_models::{PortHandle, PortKind};
 
     use super::*;
-    use crate::request::tests::{call, code, header, new_connection, retcode, server};
+    use crate::request::tests::{call, code, new_connection, retcode, sender, server};
 
     #[test]
     fn the_session_routines_answer_with_the_reserved_session_handle() {
         let mut server = server();
         let control = server.connect().unwrap();
-        let who = header(300, 1);
+        let who = sender(300, 1);
         let reply = call(
             &mut server,
             control,
@@ -115,7 +115,7 @@ mod tests {
         let reply = call(
             &mut server,
             socket,
-            header(0x39c, 1),
+            sender(0x39c, 1),
             PortKind::Session,
             &new_connection("com.apple.calculator"),
         );
@@ -140,7 +140,7 @@ mod tests {
         let reply = call(
             &mut server,
             control,
-            header(0x1234, 2),
+            sender(0x1234, 2),
             PortKind::Session,
             &ask,
         );
@@ -160,7 +160,7 @@ mod tests {
         let reply = call(
             &mut server,
             control,
-            header(1, 3),
+            sender(1, 3),
             PortKind::Session,
             &unknown,
         );
@@ -168,7 +168,7 @@ mod tests {
         let reply = call(
             &mut server,
             socket,
-            header(0x39c, 4),
+            sender(0x39c, 4),
             PortKind::Session,
             &new_connection("x"),
         );
@@ -181,7 +181,7 @@ mod tests {
         let socket = server.connect().unwrap();
         let mut new = new_connection("com.apple.calculator");
         new[38] = Disposition::CopySend.into();
-        let reply = call(&mut server, socket, header(9, 1), PortKind::Session, &new);
+        let reply = call(&mut server, socket, sender(9, 1), PortKind::Session, &new);
         assert_eq!(retcode(&reply), code(MigError::TypeError));
         assert_eq!(server.server().pid_of(socket), None);
     }
@@ -195,7 +195,7 @@ mod tests {
             let _ = call(
                 &mut server,
                 socket,
-                header(pid, 1),
+                sender(pid, 1),
                 PortKind::Session,
                 &hello,
             );
@@ -216,7 +216,7 @@ mod tests {
             let _ = call(
                 &mut server,
                 control,
-                header(pid, token),
+                sender(pid, token),
                 PortKind::Service,
                 &RequestMessage::encode(&GetSessionPort),
             );

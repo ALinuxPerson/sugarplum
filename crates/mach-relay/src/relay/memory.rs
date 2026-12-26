@@ -8,10 +8,10 @@
 
 use rustc_hash::FxHashMap;
 use sugarplum_models::{MemoryAccess, PortHandle, Seq};
-use sugarplum_protocol::{ClientMessage, Encode, FRAME_LEN, Header};
+use sugarplum_protocol::ClientMessage;
 use sugarplum_sys::mach::{Access, MachError, MemoryObject, SendRight};
 
-use super::{Arc, Inner, Origin, Socket, State, Write, lock};
+use super::{Arc, Inner, Origin, Socket, State, lock};
 
 /// A memory object and how its client may map it.
 pub(super) struct Slot {
@@ -122,22 +122,7 @@ impl Inner {
                 None
             }
         };
-        let ok = bytes.is_some();
-        let payload = bytes.unwrap_or_default();
-        let frame: [u8; FRAME_LEN] = ClientMessage::MachMemoryData {
-            ok,
-            len: u32::try_from(payload.len()).unwrap_or(0),
-        }
-        .encode(Header {
-            pid: Default::default(),
-            seq: token,
-        })
-        .into();
-        let mut writer = lock(&socket.writer);
-        if let Err(error) = writer
-            .write_all(&frame)
-            .and_then(|()| writer.write_all(&payload))
-        {
+        if let Err(error) = socket.send(&ClientMessage::MachMemoryData { token, bytes }) {
             tracing::warn!(%error, "could not answer a memory read");
         }
     }

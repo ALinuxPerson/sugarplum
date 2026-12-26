@@ -33,7 +33,7 @@ use sugarplum_models::{
     PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId,
     WindowLevel, WindowLocal, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::limits::{
     MAX_BACKING_READS_PER_CONNECTION, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES,
@@ -94,19 +94,13 @@ fn send(
     payload: &[u8],
 ) -> Outgoing {
     let message = ClientMessage::MachRequest {
+        pid: client.pid,
+        token: (token != 0).then_some(Seq(token)),
         port,
         msgh_id: Message::parse(payload).unwrap().header.id,
-        len: payload.len() as u32,
+        payload: payload.to_vec(),
     };
-    server.handle(
-        client.id,
-        Header {
-            pid: client.pid,
-            seq: Seq(token),
-        },
-        message,
-        payload,
-    )
+    server.handle(client.id, message)
 }
 
 /// A request on the connection port that wants a reply.
@@ -157,7 +151,10 @@ fn reply(fx: &Outgoing) -> Vec<u8> {
     let [delivery] = replies[..] else {
         panic!("expected one reply in {:?}", fx.deliveries)
     };
-    delivery.payload.clone()
+    let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+        unreachable!("only replies were kept")
+    };
+    payload.clone()
 }
 
 /// The word at `at` of a reply.
@@ -231,19 +228,6 @@ fn window_with_flags(
     let wid = WindowId(word(&created, 48));
     let _ = shape(server, client, wid, width, height);
     wid
-}
-
-/// A message that is no Mach request, such as a presenter's frame.
-fn socket_message(server: &mut Server, client: Client, message: ClientMessage) -> Outgoing {
-    server.handle(
-        client.id,
-        Header {
-            pid: client.pid,
-            seq: Seq::default(),
-        },
-        message,
-        &[],
-    )
 }
 
 fn order(server: &mut Server, client: Client, wid: WindowId, place: OrderPlace) {
@@ -333,19 +317,11 @@ fn destroyed(fx: &Outgoing) -> Vec<PortHandle> {
 
 /// The relay's answer to a read: `len` bytes of `fill`.
 fn answer(server: &mut Server, client: Client, read: Read, fill: u8) -> Outgoing {
-    let bytes = vec![fill; read.len as usize];
-    server.handle(
-        client.id,
-        Header {
-            pid: Pid::default(),
-            seq: read.token,
-        },
-        ClientMessage::MachMemoryData {
-            ok: true,
-            len: read.len,
-        },
-        &bytes,
-    )
+    let message = ClientMessage::MachMemoryData {
+        token: read.token,
+        bytes: Some(vec![fill; read.len as usize]),
+    };
+    server.handle(client.id, message)
 }
 
 /// `GetWindowBackingPort`: the pixel object's handle, size and bytes per row.
@@ -426,16 +402,10 @@ fn a_backing_goes_from_the_request_for_it_to_a_published_frame() {
     assert!(matches!(
         memory(&fx)[..],
         [
-            &ServerMessage::MachMemoryCreate { handle, size: 0x1000, access: MemoryAccess::ReadOnly },
-            &ServerMessage::MachMemoryWrite { offset: 0, len: 4, .. },
-        ] if handle == info
+            ServerMessage::MachMemoryCreate { handle, size: 0x1000, access: MemoryAccess::ReadOnly },
+            ServerMessage::MachMemoryWrite { offset: 0, bytes, .. },
+        ] if *handle == info && *bytes == 1u32.to_le_bytes()
     ));
-    let generation = fx
-        .deliveries
-        .iter()
-        .find(|delivery| matches!(delivery.message, ServerMessage::MachMemoryWrite { .. }))
-        .map(|delivery| delivery.payload.clone());
-    assert_eq!(generation, Some(1u32.to_le_bytes().to_vec()));
     // Asked again, the same page and nothing made.
     let again = call(&mut server, client, &GetWindowBackingInfo { wid });
     assert_eq!((port_of(&reply(&again)), memory(&again).len()), (info, 0));
@@ -551,15 +521,11 @@ fn a_partial_flush_leaves_the_other_rows_alone() {
     }
     // A failed or short answer publishes nothing.
     let read = reads(&flush(&mut server, client, wid, None))[0];
-    let fx = server.handle(
-        client.id,
-        Header {
-            pid: Pid::default(),
-            seq: read.token,
-        },
-        ClientMessage::MachMemoryData { ok: false, len: 0 },
-        &[],
-    );
+    let refused = ClientMessage::MachMemoryData {
+        token: read.token,
+        bytes: None,
+    };
+    let fx = server.handle(client.id, refused);
     assert!(!fx.redraw);
     let read = reads(&flush(&mut server, client, wid, None))[0];
     let fx = answer(&mut server, client, Read { len: 4, ..read }, 0x33);
@@ -584,9 +550,9 @@ fn a_resize_bumps_the_generation_drops_the_pixel_object_and_the_read_in_flight()
     let writes = |fx: &Outgoing| -> Vec<(PortHandle, Vec<u8>)> {
         fx.deliveries
             .iter()
-            .filter_map(|delivery| match delivery.message {
-                ServerMessage::MachMemoryWrite { handle, .. } => {
-                    Some((handle, delivery.payload.clone()))
+            .filter_map(|delivery| match &delivery.message {
+                ServerMessage::MachMemoryWrite { handle, bytes, .. } => {
+                    Some((*handle, bytes.clone()))
                 }
                 _ => None,
             })
@@ -813,7 +779,7 @@ fn a_frame_of_the_readback_library_wins_over_what_the_client_flushes() {
     let key = (client.pid, wid);
     let read = reads(&flush(&mut server, client, wid, None))[0];
     let presenter = socket(&mut server, client.pid.0);
-    let _ = socket_message(&mut server, presenter, ClientMessage::Present);
+    let _ = server.handle(presenter.id, ClientMessage::Present { pid: client.pid });
     let frame = ClientMessage::Flush {
         wid,
         size: PixelSize::new(10, 4),
@@ -821,7 +787,7 @@ fn a_frame_of_the_readback_library_wins_over_what_the_client_flushes() {
         generation: 1,
         frame: 1,
     };
-    let _ = socket_message(&mut server, presenter, frame);
+    let _ = server.handle(presenter.id, frame);
     // The test's `map` drops what was stored, as opening the library's file does.
     assert_eq!(server.server().backings().pixels(key), None);
     assert!(!answer(&mut server, client, read, 0xff).redraw);

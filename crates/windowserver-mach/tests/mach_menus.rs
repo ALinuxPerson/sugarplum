@@ -39,7 +39,7 @@ use sugarplum_models::{
     PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey,
     TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::limits::MAX_OPERATIONS;
 use sugarplum_windowserver_mach::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;
@@ -78,23 +78,13 @@ struct Client {
 
 fn send(server: &mut Server, client: Client, port: PortKind, seq: u32, payload: &[u8]) -> Outgoing {
     let message = ClientMessage::MachRequest {
+        pid: client.pid,
+        token: (seq != 0).then_some(Seq(seq)),
         port,
         msgh_id: Message::parse(payload).unwrap().header.id,
-        len: payload.len() as u32,
+        payload: payload.to_vec(),
     };
-    let header = Header {
-        pid: client.pid,
-        seq: Seq(seq),
-    };
-    server.handle(client.id, header, message, payload)
-}
-
-fn socket_message(server: &mut Server, client: Client, message: ClientMessage) -> Outgoing {
-    let header = Header {
-        pid: client.pid,
-        seq: Seq::default(),
-    };
-    server.handle(client.id, header, message, &[])
+    server.handle(client.id, message)
 }
 
 fn socket(server: &mut Server, pid: u32) -> Client {
@@ -118,7 +108,7 @@ fn connect(server: &mut Server, pid: u32) -> Client {
 /// A socket that presents the windows of `client`'s process.
 fn presenter(server: &mut Server, client: Client) -> Client {
     let presenter = socket(server, client.pid.0);
-    let _ = socket_message(server, presenter, ClientMessage::Present);
+    let _ = server.handle(presenter.id, ClientMessage::Present { pid: client.pid });
     presenter
 }
 
@@ -140,7 +130,10 @@ fn reply(fx: &Outgoing) -> Vec<u8> {
     let (Some(delivery), None) = (replies.next(), replies.next()) else {
         panic!("expected one reply in {:?}", fx.deliveries)
     };
-    delivery.payload.clone()
+    let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+        unreachable!("only replies were kept")
+    };
+    payload.clone()
 }
 
 /// The reply to a request on the connection port.
@@ -261,7 +254,7 @@ fn draw(server: &mut Server, presenter: Client, wid: WindowId, width: u32, heigh
         generation: 1,
         frame: 1,
     };
-    let _ = socket_message(server, presenter, frame);
+    let _ = server.handle(presenter.id, frame);
     server.mark_presented((presenter.pid, wid));
 }
 

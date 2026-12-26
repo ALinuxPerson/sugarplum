@@ -532,7 +532,7 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
         fx.deliveries
             .iter()
             .map(|delivery| match delivery.message {
-                ServerMessage::MachSignal { port } => (delivery.to, delivery.pid.0, port),
+                ServerMessage::MachSignal { port } => (delivery.to, port),
                 ref other => panic!("{other:?}"),
             })
             .collect()
@@ -554,12 +554,12 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
         // Each request has its own signal, also while the client still holds updates back.
         for left in [1, 0] {
             let fx = send(&mut server, client, pid, 0, port, &reenable(semaphore));
-            assert_eq!(signals(&fx), [(client, pid, semaphore)]);
+            assert_eq!(signals(&fx), [(client, semaphore)]);
             assert_eq!(held_back(&server, client), left);
         }
         // And one that ends nothing: the client waits all the same.
         let fx = send(&mut server, client, pid, 0, port, &reenable(semaphore));
-        assert_eq!(signals(&fx), [(client, pid, semaphore)]);
+        assert_eq!(signals(&fx), [(client, semaphore)]);
         // Without a semaphore the updates are on again and nobody is signalled.
         let _ = send(&mut server, client, pid, 0, port, &disable);
         let fx = send(

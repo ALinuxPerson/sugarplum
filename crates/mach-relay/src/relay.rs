@@ -31,7 +31,7 @@
 //! waiting (a client that does not read its reply port never delays another), and a socket that closes answers every
 //! request still pending on it with `MIG_SERVER_DIED`.
 //!
-//! The compositor trusts the pid in a forwarded frame from any peer of its socket, as it always has for the socket
+//! The compositor trusts the pid in a forwarded request from any peer of its socket, as it always has for the socket
 //! protocol; the relay stamps the sender's audit-token pid, and that is the only check there is.
 
 use std::io::{self, Write};
@@ -50,7 +50,7 @@ use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::paths::DarlingPath;
 use sugarplum_models::{MessageId, Pid, PortHandle, PortKind, Seq};
 use sugarplum_protocol::mach::MAX_PAYLOAD_LEN;
-use sugarplum_protocol::{ClientMessage, Encode, FRAME_LEN, Header};
+use sugarplum_protocol::{ClientMessage, encode};
 use sugarplum_sys::mach::{
     self as kernel, Descriptor, DescriptorKind, MachError, NOTIFY_NO_SENDERS, PortName, PortSet,
     ReceiveRight, ReceivedMessage, ReplyRight, RightKind, SendOnceRight, SendRight,
@@ -149,6 +149,15 @@ enum Origin {
 
 struct Socket {
     writer: Mutex<UnixStream>,
+}
+
+impl Socket {
+    /// Write a message whole. One that did not go out whole leaves the socket useless.
+    fn send(&self, message: &ClientMessage) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        encode(message, &mut bytes);
+        lock(&self.writer).write_all(&bytes)
+    }
 }
 
 /// A right the relay holds for the server to name in a reply.
@@ -540,37 +549,28 @@ impl Inner {
                         transient,
                     },
                 );
-                token
+                Some(token)
             }
             None => {
                 // Nothing will be answered: the handles live as long as the request did, which is over.
                 for handle in transient {
                     state.handles.remove(handle);
                 }
-                Seq::default()
+                None
             }
         };
         drop(state);
-        let Ok(len) = u32::try_from(payload.len()) else {
-            return;
-        };
         tracing::debug!(
-            direction = "request", port = ?kind, %id, size = raw.len(), token = %token, %pid, ?origin, "forwarding"
+            direction = "request", port = ?kind, %id, size = raw.len(), ?token, %pid, ?origin, "forwarding"
         );
-        let frame: [u8; FRAME_LEN] = ClientMessage::MachRequest {
+        let request = ClientMessage::MachRequest {
+            pid,
+            token,
             port: kind,
             msgh_id: id,
-            len,
-        }
-        .encode(Header { pid, seq: token })
-        .into();
-        let written = {
-            let mut writer = lock(&socket.writer);
-            writer
-                .write_all(&frame)
-                .and_then(|()| writer.write_all(&payload))
+            payload,
         };
-        match written {
+        match socket.send(&request) {
             Ok(()) => {
                 if creates && matches!(origin, Origin::Connection(_)) {
                     self.start_reader(origin, &socket);

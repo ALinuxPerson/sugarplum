@@ -674,11 +674,9 @@ impl<B: Backings> MachWindowServer<B> {
             tracing::debug!("mach event wake pid={} cid={}", pid.0, to.0);
             out.push(Delivery {
                 to,
-                pid,
                 message: ServerMessage::MachWake {
                     port: mach.event_port,
                 },
-                payload: Vec::new(),
             });
         }
     }

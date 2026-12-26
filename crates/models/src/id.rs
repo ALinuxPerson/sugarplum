@@ -279,12 +279,9 @@ macro_rules! uuid_newtype {
             derive_more::Display,
             derive_more::From,
             derive_more::Into,
-            serde::Serialize,
-            serde::Deserialize,
         )]
         #[display("{:X}", _0.hyphenated())]
         #[debug("{self}")]
-        #[serde(transparent)]
         #[repr(transparent)]
         pub struct $name(Uuid);
 

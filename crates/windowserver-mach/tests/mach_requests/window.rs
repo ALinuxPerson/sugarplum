@@ -232,7 +232,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
     // The readback library's presenter attaches and commits a buffer of the shaped size; the renderer imports it.
     let main_id = WindowId(main["number"].as_u64().unwrap() as u32);
     let presenting = presenter(&mut server, pid);
-    flush(&mut server, presenting, pid, main_id, 232, 321);
+    flush(&mut server, presenting, main_id, 232, 321);
     assert!(
         server
             .server()
@@ -883,7 +883,7 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
     };
     // A frame arrives before the app orders the window in: stored, not ordered in.
     let presenting = presenter(&mut server, 2300);
-    flush(&mut server, presenting, 2300, wid, 100, 100);
+    flush(&mut server, presenting, wid, 100, 100);
     assert_eq!(ordered(&mut server), 0);
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },

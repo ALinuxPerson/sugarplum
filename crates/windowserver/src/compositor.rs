@@ -180,7 +180,7 @@ impl Compositor {
         let path = self.debug_dir.join(&request.name);
         let temp = self
             .debug_dir
-            .join(format!(".{}.{}.tmp", request.name, std::process::id()));
+            .join(format!(".window-list-{}.tmp", std::process::id()));
         let written = fs::create_dir_all(&self.debug_dir)
             .and_then(|()| fs::write(&temp, &request.json))
             .and_then(|()| fs::rename(&temp, &path));
@@ -232,10 +232,9 @@ impl Compositor {
     pub fn complete_screenshot(
         &mut self,
         request: &ScreenshotRequest,
-        result: Result<(), ScreenshotError>,
-        size: (u32, u32),
+        result: Result<PixelSize, ScreenshotError>,
     ) {
-        self.ipc.clients.deliver(request.answer(result, size));
+        self.ipc.clients.deliver(request.answer(result));
     }
 
     fn deliver(&mut self, effects: &mut Outgoing) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by the VM runners to pick the compositor backend with SUGARPLUM_HARNESS_BACKEND (winit, the default, or drm).
-# Requires $stage, $logs and SUDO_ASKPASS from the runner. On drm it sources sugarplum-vm-vt.sh (VT safety) and the
+# Requires $work, $stage, $logs and SUDO_ASKPASS from the runner. On drm it sources sugarplum-vm-vt.sh (VT safety) and the
 # compositor runs on a spare VT (SUGARPLUM_HARNESS_VT, default 8) with seatd; screenshots then come from the compositor
 # instead of Spectacle, and KDE window maximizing is skipped.
 #   aqua_backend                      the validated backend name
@@ -14,14 +14,14 @@
 #                                     scaling, default limit 10 s; drm: aqua_desktop_snap)
 #   aqua_desktop_snap SOCKET RELPATH [LIMIT]
 #                                     the same file on either backend, but always the compositor's own desktop (1280x800
-#                                     points without the cursor), for pixel checks: through sugarplum-vm-screenshot.py, moved
+#                                     points without the cursor), for pixel checks: through the compositor's `screenshot`, moved
 #                                     from a flat temporary name. The compositor writes it next to its log file, so on winit
 #                                     SUGARPLUM_WINDOWSERVER_LOG_FILE must be in $logs
 #   block_kde_shortcuts true|false    winit: stop KDE from taking its global shortcuts (Meta+T, Meta+Q and so on) before our
 #                                     window gets the keys, or let it again. Set kde_shortcuts_need_restore=1 before `true`
 #   restore_kde_shortcuts             the same as `false`, and clears kde_shortcuts_need_restore. The runner calls it on every
 #                                     exit path while that is 1: a block outlives the run
-# shellcheck disable=SC2154  # $stage and $logs come from the sourcing runner
+# shellcheck disable=SC2154  # $work, $stage and $logs come from the sourcing runner
 
 case ${SUGARPLUM_HARNESS_BACKEND:-winit} in
     winit | drm) ;;
@@ -31,8 +31,6 @@ case ${SUGARPLUM_HARNESS_BACKEND:-winit} in
         ;;
 esac
 
-# The interpreter for the screenshot client. Tests override it.
-aqua_backend_python=${aqua_backend_python:-/usr/bin/python3}
 aqua_snap_count=0
 
 aqua_backend() {
@@ -106,8 +104,8 @@ aqua_desktop_snap() {
     local sock=$1 rel=$2 limit=${3:-10} name
     aqua_snap_count=$((aqua_snap_count + 1))
     name=snap-$$-$aqua_snap_count.png
-    timeout -k 2 "$limit" "$aqua_backend_python" -I "$stage/sugarplum-vm-screenshot.py" "$sock" "$name" \
-        --timeout "$((limit - 1))" || { rm -f "$logs/$name"; return 1; }
+    timeout -k 2 "$limit" "${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}" \
+        screenshot "$sock" "$name" --timeout "$((limit - 1))" || { rm -f "$logs/$name"; return 1; }
     [[ -s $logs/$name ]] || return 1
     mv -f "$logs/$name" "$logs/$rel.png"
 }

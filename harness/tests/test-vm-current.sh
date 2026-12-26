@@ -265,7 +265,12 @@ ran && [[ $(builds) == trace && $(staged) == 'libsugarplum-trace.dylib manifest.
 
 # --- the real runners -----------------------------------------------------------------------------------------------
 for f in "$here"/sugarplum-vm-*.sh; do
-    if grep -q 'bin/sugarplum-windowserver' "$f" && [[ ${f##*/} != sugarplum-vm-binaries.sh && ${f##*/} != sugarplum-vm-gc.sh ]]; then
+    # These name the compositor without starting it. The last three ask a running one for a screenshot or its window list.
+    case ${f##*/} in
+        sugarplum-vm-binaries.sh | sugarplum-vm-gc.sh) continue ;;
+        sugarplum-vm-backend.sh | sugarplum-vm-apple-skylight.sh | sugarplum-vm-dock-launch.sh) continue ;;
+    esac
+    if grep -q 'bin/sugarplum-windowserver' "$f"; then
         grep -q '^ *\(logs=[^ ]* \)\{0,1\}aqua_check_binaries ' "$f" || fail "${f##*/} starts the compositor without aqua_check_binaries"
     fi
 done

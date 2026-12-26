@@ -1,8 +1,8 @@
 //! What the harness's tools ask for: a screenshot, or the list of the windows. The answer goes to the connection that asked.
-//! Asking makes a connection one of no process, whichever pid its message names, so a tool is never taken for an app.
+//! Asking binds the connection to no process, so a tool is never taken for an app.
 
-use sugarplum_models::{ConnectionId, Pid, ScreenshotError, ScreenshotFlags, Seq};
-use sugarplum_protocol::{Header, ServerMessage};
+use sugarplum_models::{ConnectionId, PixelSize, ScreenshotError, ScreenshotFlags};
+use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::Backings;
 
 use crate::{Delivery, MachWindowServer, Outgoing};
@@ -12,10 +12,6 @@ use crate::{Delivery, MachWindowServer, Outgoing};
 pub struct ScreenshotRequest {
     /// The connection that asked.
     client: ConnectionId,
-    /// The process its message named.
-    pid: Pid,
-    /// Its request number.
-    seq: Seq,
     /// The file name to write, already checked.
     pub name: String,
     /// What to capture.
@@ -23,23 +19,11 @@ pub struct ScreenshotRequest {
 }
 
 impl ScreenshotRequest {
-    /// The answer: the image's width and height, or why there is none.
-    pub const fn answer(
-        &self,
-        result: Result<(), ScreenshotError>,
-        (width, height): (u32, u32),
-    ) -> Delivery {
-        let message = ServerMessage::Screenshot {
-            seq: self.seq,
-            result,
-            width,
-            height,
-        };
+    /// The answer: the size of the image that was written, or why there is none.
+    pub const fn answer(&self, result: Result<PixelSize, ScreenshotError>) -> Delivery {
         Delivery {
             to: self.client,
-            pid: self.pid,
-            message,
-            payload: Vec::new(),
+            message: ServerMessage::Screenshot(result),
         }
     }
 
@@ -59,10 +43,6 @@ impl ScreenshotRequest {
 pub struct WindowListRequest {
     /// The connection that asked.
     client: ConnectionId,
-    /// The process its message named.
-    pid: Pid,
-    /// Its request number.
-    seq: Seq,
     /// The file name to write, already checked.
     pub name: String,
     /// The list, as JSON text.
@@ -73,24 +53,21 @@ pub struct WindowListRequest {
 
 impl WindowListRequest {
     /// The answer, once the file is written or could not be.
-    pub const fn answer(&self, result: Result<(), ScreenshotError>) -> Delivery {
-        let message = ServerMessage::WindowList {
-            seq: self.seq,
-            result,
-            count: self.count,
-        };
+    pub fn answer(&self, result: Result<(), ScreenshotError>) -> Delivery {
         Delivery {
             to: self.client,
-            pid: self.pid,
-            message,
-            payload: Vec::new(),
+            message: ServerMessage::WindowList(result.map(|()| self.count)),
         }
     }
 }
 
-/// Whether a file may have this name: 1 to 23 bytes of `[A-Za-z0-9._-]`, no leading `.`, ending in `extension`.
-fn valid_name(name: &str, extension: &str) -> bool {
-    (1..=23).contains(&name.len())
+/// The longest file name, in bytes: a Linux file system's limit.
+const MAX_NAME_BYTES: usize = 255;
+
+/// Whether a tool may have a file written under this name: up to 255 bytes of `[A-Za-z0-9._-]`, no leading `.`, ending in
+/// `extension`.
+pub fn is_valid_name(name: &str, extension: &str) -> bool {
+    name.len() <= MAX_NAME_BYTES
         && !name.starts_with('.')
         && name.ends_with(extension)
         && name
@@ -101,57 +78,47 @@ fn valid_name(name: &str, extension: &str) -> bool {
 /// Ask the caller for a screenshot.
 pub(crate) fn request_screenshot(
     client: ConnectionId,
-    header: Header,
     name: String,
     flags: ScreenshotFlags,
 ) -> Outgoing {
     let mut fx = Outgoing::default();
     let request = ScreenshotRequest {
         client,
-        pid: header.pid,
-        seq: header.seq,
         name,
         flags,
     };
-    if valid_name(&request.name, ".png") {
+    if is_valid_name(&request.name, ".png") {
         fx.screenshots.push(request);
     } else {
         tracing::warn!(
-            "screenshot failed name={:?} error=invalid name",
-            request.name
+            bytes = request.name.len(),
+            "screenshot refused: invalid name"
         );
         fx.deliveries
-            .push(request.answer(Err(ScreenshotError::Name), (0, 0)));
+            .push(request.answer(Err(ScreenshotError::Name)));
     }
     fx
 }
 
 impl<B: Backings> MachWindowServer<B> {
     /// Ask the caller to write the window list.
-    pub(crate) fn request_window_list(
-        &self,
-        client: ConnectionId,
-        header: Header,
-        name: String,
-    ) -> Outgoing {
+    pub(crate) fn request_window_list(&self, client: ConnectionId, name: String) -> Outgoing {
         let mut fx = Outgoing::default();
         let mut request = WindowListRequest {
             client,
-            pid: header.pid,
-            seq: header.seq,
             name,
             json: String::new(),
             count: 0,
         };
-        if valid_name(&request.name, ".json") {
+        if is_valid_name(&request.name, ".json") {
             let (list, count) = self.server.window_list();
             request.json = list.to_string();
             request.count = count;
             fx.window_lists.push(request);
         } else {
             tracing::warn!(
-                "window list failed name={:?} error=invalid name",
-                request.name
+                bytes = request.name.len(),
+                "window list refused: invalid name"
             );
             fx.deliveries
                 .push(request.answer(Err(ScreenshotError::Name)));
@@ -162,14 +129,14 @@ impl<B: Backings> MachWindowServer<B> {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_name;
+    use super::{MAX_NAME_BYTES, is_valid_name};
 
     #[test]
     fn plain_names_with_the_extension_are_accepted() {
         for name in ["a.png", "desktop-1_after.png", "123456789012345678.png"] {
-            assert!(valid_name(name, ".png"), "{name}");
+            assert!(is_valid_name(name, ".png"), "{name}");
         }
-        assert!(valid_name("list-1_after.json", ".json"));
+        assert!(is_valid_name("list-1_after.json", ".json"));
     }
 
     #[test]
@@ -186,14 +153,15 @@ mod tests {
             "ünï.png",
             "a.json",
         ] {
-            assert!(!valid_name(name, ".png"), "{name}");
+            assert!(!is_valid_name(name, ".png"), "{name}");
         }
-        assert!(!valid_name("a.png", ".json"));
+        assert!(!is_valid_name("a.png", ".json"));
     }
 
     #[test]
-    fn a_name_has_at_most_23_bytes() {
-        assert!(valid_name(&format!("{}.png", "a".repeat(19)), ".png"));
-        assert!(!valid_name(&format!("{}.png", "a".repeat(20)), ".png"));
+    fn a_name_has_at_most_as_many_bytes_as_a_file_name() {
+        let named = |bytes: usize| format!("{}.png", "a".repeat(bytes - 4));
+        assert!(is_valid_name(&named(MAX_NAME_BYTES), ".png"));
+        assert!(!is_valid_name(&named(MAX_NAME_BYTES + 1), ".png"));
     }
 }

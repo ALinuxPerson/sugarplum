@@ -494,13 +494,13 @@ use_layout layout-de
 [[ $(layout) == 'APPLE_SKYLIGHT_LAYOUT app=textedit pid=300 letters=none expected=qwertzuiop' ]] || fail "no layout: $(layout)"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=layout:none' ]] || fail "no layout in layout-de: $(result)"
 [[ $(layout_status 0) == 1 ]] || fail 'no layout does not fail layout-de'
-# The text layout-de typed: the runner's own steps, with a screenshot client that writes $shown for a picture, and ImageMagick
+# The text layout-de typed: the runner's own steps, with a compositor that writes $shown for a picture, and ImageMagick
 # stubs that take every picture for a 1x or 2x desktop and crop it to its text and the crop's own arguments.
 mkdir "$tmp/text-bin" "$tmp/text-logs"
 cat > "$tmp/text-bin/shot" <<'SHOT'
 #!/bin/sh
 [ -n "$shown" ] || exit 1
-printf '%s' "$shown" > "$text_logs/$4"
+printf '%s' "$shown" > "$text_logs/$3"
 SHOT
 printf '#!/bin/sh\necho "$text_size"\n' > "$tmp/text-bin/identify"
 printf '#!/bin/sh\ncat "$1"\necho " $3"\n' > "$tmp/text-bin/convert"
@@ -512,7 +512,7 @@ typed_text() { # BACKEND SIZE SHOWN: what the mode prints, with its exit status 
     (
         set -Eeuo pipefail
         export PATH=$tmp/text-bin:$PATH text_logs=$tmp/text-logs text_size=$2 shown=$3
-        SUGARPLUM_HARNESS_BACKEND=$1 aqua_backend_python=$tmp/text-bin/shot stage=$here logs=$text_logs sock=unused
+        SUGARPLUM_HARNESS_BACKEND=$1 SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$tmp/text-bin/shot stage=$here logs=$text_logs sock=unused
         mode=layout-de failed_checks=0
         source "$here/sugarplum-vm-backend.sh"
         source "$here/sugarplum-vm-pixels.sh"
@@ -759,16 +759,19 @@ kill "$ws_pid" 2>/dev/null || true
 wait "$ws_pid" 2>/dev/null || true
 unset -f sleep
 
-# paired's front-window check, with the real reader and a list client that hands out the list in $front_list.
+# paired's front-window check, with the real reader and a compositor that hands out the list in $front_list.
 stage=$tmp/front-stage
 logs=$tmp/front-logs
 mkdir -p "$stage" "$logs"
 cp "$here/sugarplum-vm-window-state.py" "$here/sugarplum-vm-apple-skylight.py" "$stage/"
-cat > "$stage/sugarplum-vm-window-list.py" <<'PY'
-import os, shutil, sys
-shutil.copy(os.environ["front_list"], os.path.join(os.environ["front_logs"], sys.argv[2]))
-PY
-export front_list=$tmp/front.json front_logs=$logs
+windowserver=$stage/windowserver
+cat > "$windowserver" <<'STUB'
+#!/bin/sh
+# Called as: windowserver window-list socket name --timeout N
+[ "$1" = window-list ] && cp "$front_list" "$front_logs/$3"
+STUB
+chmod +x "$windowserver"
+export front_list=$tmp/front.json front_logs=$logs SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$windowserver
 sleep() { :; }
 aqua_snap() { echo "SNAP $2"; }
 front_window() { # PID LEVEL
@@ -807,7 +810,7 @@ for expected in yes no; do
     [[ $(cat "$tmp/front.out") == *"FAIL menu unsaved expected=$expected" && $failed_checks == 1 ]] || fail "no menu list, $expected: $(cat "$tmp/front.out")"
 done
 unset -f sleep aqua_snap snapshot_windows_and_screen
-unset front_list front_logs
+unset front_list front_logs SUGARPLUM_HARNESS_WINDOWSERVER_BIN
 # A failed check makes the run fail at its end.
 grep -A3 '^if ((failed_checks)); then' "$native" | grep -q 'exit 1' || fail 'the runner does not fail on a failed check'
 # The list client refuses a name over 23 bytes, so `aw-<label>.json` leaves 15 for the label.

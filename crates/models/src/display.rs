@@ -1,5 +1,7 @@
 //! The virtual display and its pixel format.
 
+use serde::{Deserialize, Serialize};
+
 use crate::geometry::{DesktopSize, PixelScale, PixelSize, Stride};
 use crate::id::newtype;
 
@@ -37,8 +39,27 @@ newtype! {
 
 /// The whole number of backing pixels per desktop point a display has (1 or 2), never 0. The only place it becomes a
 /// [`PixelScale`] is [`DisplayScale::pixel_scale`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    derive_more::Into,
+    Serialize,
+    Deserialize,
+)]
+#[serde(from = "u32", into = "u32")]
 pub struct DisplayScale(u32);
+
+impl From<u32> for DisplayScale {
+    fn from(factor: u32) -> Self {
+        Self::new(factor)
+    }
+}
 
 impl Default for DisplayScale {
     fn default() -> Self {
@@ -47,7 +68,7 @@ impl Default for DisplayScale {
 }
 
 impl DisplayScale {
-    /// The scale of `factor` pixels per point; 0 (a wire frame that says nothing) is treated as 1.
+    /// The scale of `factor` pixels per point; 0 is treated as 1.
     #[must_use]
     pub const fn new(factor: u32) -> Self {
         Self(if factor == 0 { 1 } else { factor })
@@ -68,7 +89,7 @@ impl DisplayScale {
 
 /// The fixed logical desktop mode for a WindowServer session. Output scaling
 /// and letterboxing are compositor details and do not change this mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DisplayConfig {
     /// The size in desktop points.
     pub size: DesktopSize,

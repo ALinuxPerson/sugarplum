@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use rustc_hash::FxHashSet;
 use sugarplum_models::{MessageId, Pid, PortHandle};
-use sugarplum_protocol::{FrameDecoder, MAGIC, Packet, ServerMessage};
+use sugarplum_protocol::{MessageDecoder, ServerMessage};
 use sugarplum_sys::mach::{self as kernel, ReceiveRight};
 
 use super::pending::Completion;
@@ -103,7 +103,7 @@ impl Inner {
         Ok((Origin::Connection(number), socket))
     }
 
-    /// Start the thread that reads the compositor's frames from `socket`. A thread that cannot be started leaves the
+    /// Start the thread that reads the compositor's messages from `socket`. A thread that cannot be started leaves the
     /// socket with nobody to read it, which the relay cannot go on with: the socket is closed and the relay stops.
     pub(super) fn start_reader(self: &Arc<Self>, origin: Origin, socket: &Arc<Socket>) {
         let stream = lock(&socket.writer).try_clone();
@@ -126,7 +126,7 @@ impl Inner {
     }
 
     fn read_loop(self: &Arc<Self>, origin: Origin, socket: &Arc<Socket>, mut stream: UnixStream) {
-        let mut decoder = FrameDecoder::default();
+        let mut decoder = MessageDecoder::default();
         let mut buffer = vec![0u8; 64 * 1024];
         'read: loop {
             match stream.read(&mut buffer) {
@@ -139,22 +139,11 @@ impl Inner {
                 Ok(n) => {
                     decoder.push(&buffer[..n]);
                     loop {
-                        match decoder.next_packet::<ServerMessage>() {
-                            Ok(Some(packet)) => {
-                                // A frame that is not one of ours, or does not decode, means the stream cannot be
-                                // trusted past it: the socket is closed.
-                                if packet.frame.magic.get() != MAGIC || packet.message.is_err() {
-                                    tracing::warn!(
-                                        ?origin,
-                                        "closing a socket after a frame that does not decode"
-                                    );
-                                    break 'read;
-                                }
-                                self.on_packet(origin, socket, packet);
-                            }
+                        match decoder.next_message() {
+                            Ok(Some(message)) => self.on_message(origin, socket, message),
                             Ok(None) => break,
                             Err(error) => {
-                                tracing::warn!(%error, ?origin, "closing a socket with a bad payload length");
+                                tracing::warn!(%error, ?origin, "closing a socket that cannot be read any further");
                                 break 'read;
                             }
                         }
@@ -165,39 +154,35 @@ impl Inner {
         self.socket_lost(origin, socket, "the compositor closed it or it broke");
     }
 
-    fn on_packet(
-        self: &Arc<Self>,
-        origin: Origin,
-        socket: &Arc<Socket>,
-        packet: Packet<ServerMessage>,
-    ) {
-        match packet.message {
-            Ok(ServerMessage::MachReply { token, .. }) => match self.take_pending(origin, token) {
-                Some(pending) => self.complete(pending, Completion::Reply(&packet.payload)),
+    fn on_message(self: &Arc<Self>, origin: Origin, socket: &Arc<Socket>, message: ServerMessage) {
+        match message {
+            ServerMessage::MachReply { token, payload } => match self.take_pending(origin, token) {
+                Some(pending) => self.complete(pending, Completion::Reply(&payload)),
                 None => self.warn_once(origin, "reply to no request", &token),
             },
-            Ok(ServerMessage::MachMemoryCreate {
+            ServerMessage::MachMemoryCreate {
                 handle,
                 size,
                 access,
-            }) => self.memory_create(origin, handle, size, access),
-            Ok(ServerMessage::MachMemoryWrite { handle, offset, .. }) => {
-                self.memory_write(origin, handle, offset, &packet.payload);
-            }
-            Ok(ServerMessage::MachMemoryRead {
+            } => self.memory_create(origin, handle, size, access),
+            ServerMessage::MachMemoryWrite {
+                handle,
+                offset,
+                bytes,
+            } => self.memory_write(origin, handle, offset, &bytes),
+            ServerMessage::MachMemoryRead {
                 handle,
                 offset,
                 len,
                 token,
-            }) => self.memory_read(origin, socket, handle, offset, len, token),
-            Ok(ServerMessage::MachMemoryDestroy { handle }) => self.memory_destroy(origin, handle),
-            Ok(ServerMessage::MachWake { port }) => self.wake(origin, port),
-            Ok(ServerMessage::MachSignal { port }) => self.signal(origin, port),
-            Ok(ServerMessage::MachFrontApp { psn, token }) => {
+            } => self.memory_read(origin, socket, handle, offset, len, token),
+            ServerMessage::MachMemoryDestroy { handle } => self.memory_destroy(origin, handle),
+            ServerMessage::MachWake { port } => self.wake(origin, port),
+            ServerMessage::MachSignal { port } => self.signal(origin, port),
+            ServerMessage::MachFrontApp { psn, token } => {
                 self.report_front_app(origin, socket, psn, token);
             }
-            Ok(other) => tracing::debug!(?origin, "ignoring {other:?}"),
-            Err(error) => tracing::debug!(?origin, %error, "ignoring a frame"),
+            other => tracing::debug!(?origin, "ignoring {other:?}"),
         }
     }
 

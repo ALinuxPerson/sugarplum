@@ -5,16 +5,8 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 
 /// A `CGWindowLevel`, with standard levels resolved for Big Sur (20G1443).
-#[derive(
-    Clone,
-    Copy,
-    num_enum::FromPrimitive,
-    num_enum::IntoPrimitive,
-    serde::Serialize,
-    serde::Deserialize,
-)]
+#[derive(Clone, Copy, num_enum::FromPrimitive, num_enum::IntoPrimitive)]
 #[repr(i32)]
-#[serde(from = "i32", into = "i32")]
 pub enum WindowLevel {
     /// The base of the window level range.
     Base = i32::MIN,

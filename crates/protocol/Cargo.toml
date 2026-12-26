@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 sugarplum-models.workspace = true
 
-num_enum.workspace = true
+postcard.workspace = true
+serde.workspace = true
+serde_bytes.workspace = true
 thiserror.workspace = true
-zerocopy.workspace = true

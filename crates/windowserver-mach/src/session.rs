@@ -405,7 +405,7 @@ mod tests {
 
     use super::*;
     use crate::request::tests::{
-        NoPixels, call, code, effects, header, mach_client, retcode, server,
+        NoPixels, call, code, effects, mach_client, reply_payload, retcode, sender, server,
     };
 
     #[test]
@@ -417,7 +417,7 @@ mod tests {
             let reply = call(
                 server,
                 client,
-                header(30, 2),
+                sender(30, 2),
                 PortKind::Session,
                 &RequestMessage::encode(&ask),
             );
@@ -434,7 +434,7 @@ mod tests {
             let reply = call(
                 server,
                 client,
-                header(30, 3),
+                sender(30, 3),
                 PortKind::Connection,
                 &RequestMessage::encode(&ask),
             );
@@ -491,7 +491,7 @@ mod tests {
         let reply = call(
             &mut server,
             client,
-            header(30, 2),
+            sender(30, 2),
             PortKind::Connection,
             &RequestMessage::encode(&app),
         );
@@ -512,7 +512,7 @@ mod tests {
         let reply = call(
             &mut server,
             other,
-            header(31, 2),
+            sender(31, 2),
             PortKind::Connection,
             &RequestMessage::encode(&again),
         );
@@ -521,7 +521,7 @@ mod tests {
         let reply = call(
             &mut server,
             other,
-            header(31, 3),
+            sender(31, 3),
             PortKind::Connection,
             &RequestMessage::encode(&wrong),
         );
@@ -536,7 +536,7 @@ mod tests {
         let fx = effects(
             &mut server,
             client,
-            header(30, 4),
+            sender(30, 4),
             PortKind::Connection,
             &RequestMessage::encode(&front),
         );
@@ -548,7 +548,7 @@ mod tests {
             }
         ));
         assert!(!server.mach_connection(client).unwrap().events.is_empty());
-        assert_eq!(retcode(&fx.deliveries.last().unwrap().payload), 0);
+        assert_eq!(retcode(reply_payload(fx.deliveries.last().unwrap())), 0);
         assert_eq!(server.server().active_pid(), Some(Pid(30)));
         // An unknown number is refused, and kCurrentProcess names the sender.
         let unknown = SetFrontProcess {
@@ -558,7 +558,7 @@ mod tests {
         let reply = call(
             &mut server,
             client,
-            header(30, 5),
+            sender(30, 5),
             PortKind::Connection,
             &RequestMessage::encode(&unknown),
         );
@@ -574,7 +574,7 @@ mod tests {
         let _ = effects(
             &mut server,
             other,
-            header(31, 6),
+            sender(31, 6),
             PortKind::Connection,
             &RequestMessage::encode(&current),
         );
@@ -589,7 +589,7 @@ mod tests {
         let _ = call(
             &mut server,
             client,
-            header(30, 2),
+            sender(30, 2),
             PortKind::Connection,
             &RequestMessage::encode(&app),
         );
@@ -602,7 +602,7 @@ mod tests {
             let reply = call(
                 &mut server,
                 client,
-                header(30, 3),
+                sender(30, 3),
                 PortKind::Connection,
                 &RequestMessage::encode(&request),
             );
@@ -625,7 +625,7 @@ mod tests {
         let reply = call(
             &mut server,
             client,
-            header(30, 4),
+            sender(30, 4),
             PortKind::Connection,
             &RequestMessage::encode(&unknown),
         );
@@ -639,7 +639,7 @@ mod tests {
         let reply = call(
             &mut server,
             other,
-            header(31, 5),
+            sender(31, 5),
             PortKind::Connection,
             &RequestMessage::encode(&foreign),
         );
@@ -651,7 +651,7 @@ mod tests {
         let reply = call(
             &mut server,
             client,
-            header(30, 6),
+            sender(30, 6),
             PortKind::Connection,
             &RequestMessage::encode(&interests),
         );
@@ -663,7 +663,7 @@ mod tests {
         let fx = effects(
             &mut server,
             client,
-            header(30, 8),
+            sender(30, 8),
             PortKind::Connection,
             &RequestMessage::encode(&process),
         );
@@ -671,7 +671,8 @@ mod tests {
         let [reply] = &fx.deliveries[..] else {
             panic!("expected the reply, got {:?}", fx.deliveries);
         };
-        assert_eq!((reply.payload.len(), retcode(&reply.payload)), (36, 0));
+        let reply = reply_payload(reply);
+        assert_eq!((reply.len(), retcode(reply)), (36, 0));
         let mach = server.clients.mach(client).unwrap();
         assert_eq!(mach.connection_interests, interests.kinds);
         assert_eq!(mach.process_interests, (Word(2), process.kinds));
@@ -681,7 +682,7 @@ mod tests {
         let _ = call(
             &mut server,
             client,
-            header(30, 7),
+            sender(30, 7),
             PortKind::Connection,
             &RequestMessage::encode(&mask),
         );
@@ -699,14 +700,14 @@ mod tests {
         let fx = effects(
             &mut server,
             client,
-            header(30, 9),
+            sender(30, 9),
             PortKind::Connection,
             &RequestMessage::encode(&process),
         );
         let [reply] = &fx.deliveries[..] else {
             panic!("expected the reply");
         };
-        assert_eq!(reply.payload.len(), 36);
+        assert_eq!(reply_payload(reply).len(), 36);
     }
 
     #[test]
@@ -718,7 +719,7 @@ mod tests {
         let reply = call(
             &mut server,
             client,
-            header(30, 2),
+            sender(30, 2),
             PortKind::Connection,
             &RequestMessage::encode(&GetDockRectWithReason),
         );
@@ -731,7 +732,7 @@ mod tests {
         let reply = call(
             &mut server,
             client,
-            header(30, 3),
+            sender(30, 3),
             PortKind::Connection,
             &RequestMessage::encode(&GetSpaceManagementMode),
         );

@@ -22,7 +22,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 - **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-protocol`, `sugarplum-windowserver-base`, and `sugarplum-windowserver-mach`. New runtime paths, log file names, and thread names use `sugarplum`.
 - **Existing crates keep `sugarplum-`** until the project-wide rename: `sugarplum-sys`, `sugarplum-logging`, and `sugarplum-windowserver`.
 - **Environment variables keep their names:** existing `SUGARPLUM_*` and `DARLING_*` variables are unchanged (see [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md)).
-- **Preserved wire and C ABI names:** the frame magic `0x41515541` (`"AUQA"`) and the exported `aqua_appkit_*` C symbols stay as they are.
+- **Preserved C ABI names:** the exported `aqua_appkit_*` C symbols stay as they are.
 - **No `core` names:** never name a crate, module, or directory `core` (it shadows Rust's built-in `core` crate); use `base` instead.
 
 ## Architecture Notes
@@ -79,7 +79,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 5. **Crate boundaries:**
    - `sugarplum-models`: pure shared data, IDs, geometry, and runtime path resolution.
    - `sugarplum-keyboard`: which Mac key a Linux key is, which modifier it holds and what it types: the evdev key map, `uchr` keyboard layouts and the characters of key events (no I/O; builds and tests on macOS and Linux). It depends on `sugarplum-models` only.
-   - `sugarplum-protocol`: wire `Frame`, opcodes, `Encode`/`Decode`, message enums, and sans-IO `FrameDecoder`.
+   - `sugarplum-protocol`: the messages on WindowServer's socket as plain enums, and their encoding: `encode` and the sans-IO `MessageDecoder`. Declare a payload of bytes with `serde_bytes`, and add no field that a message doesn't use.
    - `sugarplum-mig`: Big Sur WindowServer's Mach (MIG) wire format: message layouts, the generated routine table, request validation and typed routines (no I/O; builds and tests on macOS and Linux).
    - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors. It also tells LaunchServices which app is in front, for WindowServer.
    - `sugarplum-windowserver-base`: sans-IO `WindowServer` state machine: typed operations that change the session, which report what they led to as `Effects::events` (no Smithay, no sockets; builds and tests on macOS). It takes the modifier of each key from `sugarplum-keyboard`. It knows nothing of Mach and does not depend on `sugarplum-mig`.

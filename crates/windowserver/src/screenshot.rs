@@ -83,7 +83,7 @@ pub fn write_png(dir: &Path, name: &str, shot: &Shot) -> Result<PathBuf, Failure
     fs::create_dir_all(dir)
         .map_err(|e| Failure::new(ScreenshotError::Write, format!("create dir: {e}")))?;
     let path = dir.join(name);
-    let temp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let temp = dir.join(format!(".screenshot-{}.tmp", std::process::id()));
     fs::write(&temp, &bytes)
         .map_err(|e| Failure::new(ScreenshotError::Write, format!("write: {e}")))?;
     fs::rename(&temp, &path).map_err(|e| {
@@ -111,7 +111,7 @@ pub fn complete(
                 size.0,
                 size.1
             );
-            compositor.complete_screenshot(request, Ok(()), size);
+            compositor.complete_screenshot(request, Ok(size.into()));
         }
         Err(failure) => {
             tracing::warn!(
@@ -119,7 +119,7 @@ pub fn complete(
                 request.name,
                 failure.message
             );
-            compositor.complete_screenshot(request, Err(failure.code), (0, 0));
+            compositor.complete_screenshot(request, Err(failure.code));
         }
     }
 }

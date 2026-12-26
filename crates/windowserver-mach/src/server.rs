@@ -9,7 +9,7 @@ use sugarplum_mig::transaction::Opcode;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, HostTime, Pid, PortHandle, StructuralRegionId, SymbolicHotKey,
 };
-use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{
     Backings, Config, Effects, Event, Input, WindowKey, WindowServer,
 };
@@ -100,46 +100,41 @@ impl<B: Backings> MachWindowServer<B> {
         Some(client)
     }
 
-    /// Handle one message from a client. `payload` holds the bytes that followed
-    /// its frame.
-    pub fn handle(
-        &mut self,
-        client: ConnectionId,
-        header: Header,
-        message: ClientMessage,
-        payload: &[u8],
-    ) -> Outgoing {
+    /// Handle one message from a client.
+    pub fn handle(&mut self, client: ConnectionId, message: ClientMessage) -> Outgoing {
         if let Some(&presenting) = self.presenters.get(&client)
-            && !matches!(message, ClientMessage::Present)
+            && !matches!(message, ClientMessage::Present { .. })
         {
-            return self.presenter_message(client, presenting, header, message);
+            return self.presenter_message(client, presenting, message);
         }
         match message {
-            ClientMessage::Present => self.attach_presenter(client, header),
-            // A Mach request carries its sender's pid in its header. The relay's control socket carries requests of many
-            // processes and has no pid of its own; a connection socket has the pid its `NewConnectionPort` named. So a
-            // Mach request is checked against the socket's pid (if it has one) in `mach_request`, and binds none.
-            ClientMessage::MachRequest { port, msgh_id, .. } => {
-                self.mach_request(client, header, port, msgh_id, payload)
+            ClientMessage::Present { pid } => self.attach_presenter(client, pid),
+            // The relay's control socket carries requests of many processes and has no pid of its own; a connection socket
+            // has the pid its `NewConnectionPort` named. So a Mach request names its sender, is checked against the
+            // socket's pid (if it has one) in `mach_request`, and binds none.
+            ClientMessage::MachRequest {
+                pid,
+                token,
+                port,
+                msgh_id,
+                payload,
+            } => self.mach_request(client, pid, token, port, msgh_id, &payload),
+            ClientMessage::MachMemoryData { token, bytes } => {
+                self.memory_data(client, token, bytes.as_deref())
             }
-            // The relay's own answers, which name no process.
-            ClientMessage::MachMemoryData { ok, .. } => {
-                self.memory_data(client, header.seq, ok, payload)
-            }
-            ClientMessage::MachFrontAppReported { outcome } => {
-                self.front_app_reported(client, header.seq, outcome)
+            ClientMessage::MachFrontAppReported { token, outcome } => {
+                self.front_app_reported(client, token, outcome)
             }
             ClientMessage::Screenshot { name, flags } => {
-                tools::request_screenshot(client, header, name, flags)
+                tools::request_screenshot(client, name, flags)
             }
-            ClientMessage::WindowList { name } => self.request_window_list(client, header, name),
+            ClientMessage::WindowList { name } => self.request_window_list(client, name),
             ClientMessage::Flush { wid, .. } => {
                 peer_warn!(
                     self,
                     client,
                     "frame of no presenter",
                     cid = client.0,
-                    pid = header.pid.0,
                     wid = wid.0,
                     "frame of a connection that is no presenter dropped"
                 );
@@ -169,9 +164,9 @@ impl<B: Backings> MachWindowServer<B> {
             }
         }
         // The windows' memory objects go with their connection's socket, so the relay is not told to destroy them.
-        let released = |_: &mut Self, _, (pid, wid), _, fx: &mut Outgoing| {
+        let released = |_: &mut Self, _, (_, wid), _, fx: &mut Outgoing| {
             if let Some(presenter) = presenter {
-                fx.send(presenter, pid, ServerMessage::WindowGone { wid });
+                fx.send(presenter, ServerMessage::WindowGone { wid });
             }
         };
         self.change_with(&mut fx, released, |server, effects| {
@@ -314,7 +309,7 @@ impl<B: Backings> MachWindowServer<B> {
             self.release_client_backing(key, owner, &state.backing, fx);
         }
         if let Some(presenter) = self.presenter_of(pid) {
-            fx.send(presenter, pid, ServerMessage::WindowGone { wid });
+            fx.send(presenter, ServerMessage::WindowGone { wid });
         }
         // The window's structural regions go with it.
         self.structural.retain(|_, region| region.wid != wid);

@@ -121,7 +121,6 @@ source "$stage/sugarplum-vm-relay.sh"
 source "$stage/sugarplum-vm-apple-skylight.sh"
 aqua_input_dir=$logs
 start=$SECONDS
-python=/usr/bin/python3
 
 log() { printf '%s sddm: %s\n' "$(date +%H:%M:%S.%3N)" "$*"; }
 remaining() { echo $((deadline - (SECONDS - start))); }
@@ -530,7 +529,7 @@ step_e() {
 snap() { # snap NAME [flags]: PNG from the session compositor, copied into $logs
     local name=$1
     shift
-    timeout -k 2 12 "$python" -I "$stage/sugarplum-vm-screenshot.py" "$sock" "$name.png" --timeout 10 "$@" || return 1
+    timeout -k 2 12 "$work/bin/sugarplum-windowserver" screenshot "$sock" "$name.png" --timeout 10 "$@" || return 1
     [[ -s $ws_logdir/$name.png ]] || return 1
     cp "$ws_logdir/$name.png" "$logs/$name.png"
 }

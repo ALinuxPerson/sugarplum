@@ -355,13 +355,12 @@ impl<B: Backings> MachWindowServer<B> {
         self.memory_read(client, pixels, offset, len, read, fx);
     }
 
-    /// The relay's answer to a read.
+    /// The relay's answer to a read: the bytes, or `None` if it could not read them.
     pub(crate) fn memory_data(
         &mut self,
         client: ConnectionId,
         token: Seq,
-        ok: bool,
-        bytes: &[u8],
+        bytes: Option<&[u8]>,
     ) -> Outgoing {
         let mut fx = Outgoing::default();
         let Some(read) = self.memory.answered(client, token) else {
@@ -382,7 +381,7 @@ impl<B: Backings> MachWindowServer<B> {
             };
             self.send_backing_read(client, key, rows, &mut fx);
         }
-        self.publish_rows(client, read, ok, bytes, &mut fx);
+        self.publish_rows(client, read, bytes, &mut fx);
         fx
     }
 
@@ -392,8 +391,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         read: BackingRead,
-        ok: bool,
-        bytes: &[u8],
+        bytes: Option<&[u8]>,
         fx: &mut Outgoing,
     ) {
         let BackingRead {
@@ -402,7 +400,7 @@ impl<B: Backings> MachWindowServer<B> {
             rows,
         } = read;
         let (pid, wid) = key;
-        if !ok {
+        let Some(bytes) = bytes else {
             peer_warn!(
                 self,
                 client,
@@ -412,7 +410,7 @@ impl<B: Backings> MachWindowServer<B> {
                 "the relay could not read a window's backing"
             );
             return;
-        }
+        };
         let backing = self.client_backing(key);
         if self.server.window(key).is_none()
             || backing.generation != generation

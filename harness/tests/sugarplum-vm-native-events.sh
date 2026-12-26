@@ -227,12 +227,12 @@ source "$stage/sugarplum-vm-readiness.sh"
 source "$stage/sugarplum-vm-input.sh"
 # shellcheck source=harness/tests/sugarplum-vm-pixels.sh
 source "$stage/sugarplum-vm-pixels.sh"
-# The window list as the compositor holds it (OP_WINDOW_LIST, written next to the screenshots as
+# The window list as the compositor holds it (written next to the screenshots as
 # $logs/aw-<label>.json) and a screenshot ($logs/apple-skylight-<label>.png), so the run shows the windows WindowServer has
 # for the app.
 snapshot_windows_and_screen() {
     local label=$1
-    timeout -k 2 12 python3 -I "$stage/sugarplum-vm-window-list.py" "$sock" "aw-$label.json" --timeout 8 || echo "window list unavailable ($label)"
+    timeout -k 2 12 "$windowserver" window-list "$sock" "aw-$label.json" --timeout 8 || echo "window list unavailable ($label)"
     aqua_snap "$sock" "apple-skylight-$label" || echo "screenshot unavailable ($label)"
 }
 # SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1: once the window is drawn, stop the compositor, wait 3 s and say whether the app (the
@@ -364,12 +364,11 @@ keys() {
     aqua_input 10 keys "$@"
 }
 # Check that the front window at level 0 is the expected app's. Polls fresh window lists ($logs/aw-<label>.json) for about 5 s.
-# The list client allows a label at most 15 characters.
 check_front() { # LABEL calculator|textedit
     local label=$1 expected=$2 want=$text_pid front pid=none wid=none i
     if [[ $expected == calculator ]]; then want=$calc_pid; fi
     for ((i = 0; i < 10; i++)); do
-        if python3 -I "$stage/sugarplum-vm-window-list.py" "$sock" "aw-$label.json" --timeout 2 > /dev/null \
+        if "$windowserver" window-list "$sock" "aw-$label.json" --timeout 2 > /dev/null \
             && front=$(python3 -I "$stage/sugarplum-vm-window-state.py" front "$logs/aw-$label.json"); then
             read -r pid wid <<< "$front"
             if [[ $pid == "$want" ]]; then
@@ -483,11 +482,11 @@ if [[ $mode == textedit-windows ]]; then
     echo "TextEdit pid=$text_pid document wid=$doc_wid"
     wl_count=0
     wl_file=
-    # Write the compositor's window list to $logs/windows-N.json (OP_WINDOW_LIST) and remember its path.
+    # Write the compositor's window list to $logs/windows-N.json and remember its path.
     fetch_windows() {
         wl_count=$((wl_count + 1))
         wl_file=$logs/windows-$wl_count.json
-        python3 -I "$stage/sugarplum-vm-window-list.py" "$sock" "windows-$wl_count.json" --timeout 8 > /dev/null && [[ -s $wl_file ]]
+        "$windowserver" window-list "$sock" "windows-$wl_count.json" --timeout 8 > /dev/null && [[ -s $wl_file ]]
     }
     wstate() {
         python3 -I "$stage/sugarplum-vm-window-state.py" "$@" --pid "$text_pid" "$wl_file"

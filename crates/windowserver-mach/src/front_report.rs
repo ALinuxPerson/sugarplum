@@ -126,9 +126,7 @@ impl<B: Backings> MachWindowServer<B> {
         tracing::debug!(pid = pid.0, %psn, %token, "reporting the front app");
         out.push(Delivery {
             to: relay,
-            pid,
             message: ServerMessage::MachFrontApp { psn, token },
-            payload: Vec::new(),
         });
     }
 

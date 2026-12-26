@@ -29,10 +29,11 @@ apple_skylight_image_line() { # APP APP_LOG
     echo "APPLE_SKYLIGHT_IMAGE app=$1 skylight=$skylight images=${images:-none}"
     [[ $skylight == apple ]]
 }
-# Save the compositor's window list (OP_WINDOW_LIST) as $logs/aw-LABEL.json. The request takes a label of at most 15
-# characters, so the file gets its name afterwards.
+# Save the compositor's window list as $logs/aw-LABEL.json, with the staged compositor in $work. Some labels have a comma,
+# which the compositor takes in no name, so the file gets its name afterwards.
 apple_skylight_window_list() { # SOCKET LABEL
-    if ! timeout -k 2 12 python3 -I "$stage/sugarplum-vm-window-list.py" "$1" aw-new.json --timeout 8 ||
+    if ! timeout -k 2 12 "${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}" \
+        window-list "$1" aw-new.json --timeout 8 ||
         ! mv -f "$logs/aw-new.json" "$logs/aw-$2.json"; then
         echo "window list unavailable ($2)"
         return 1

@@ -75,7 +75,7 @@ wait_log() {
 shot() {
     local name=$1
     shift
-    timeout 15 /usr/bin/python3 -I "$stage/sugarplum-vm-screenshot.py" "$sock" "$name" "$@" \
+    timeout 15 "$windowserver" screenshot "$sock" "$name" "$@" \
         || fail "screenshot $name"
     [[ -s $logs/$name ]] || fail "screenshot file $name missing"
 }

@@ -153,7 +153,8 @@ wl_file=
 fetch_windows() {
     wl_count=$((wl_count + 1))
     wl_file=$logs/windows-$wl_count.json
-    python3 -I "$stage/sugarplum-vm-window-list.py" "$sock" "windows-$wl_count.json" --timeout 8 > /dev/null && [[ -s $wl_file ]]
+    "${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}" \
+        window-list "$sock" "windows-$wl_count.json" --timeout 8 > /dev/null && [[ -s $wl_file ]]
 }
 wstate() {
     python3 -I "$stage/sugarplum-vm-window-state.py" "$@" --pid "$calc_pid" "$wl_file"

@@ -10,7 +10,7 @@ use sugarplum_models::{
     BackingType, ConnectionId, DesktopSize, MessageId, OrderMode, OrderPlace, Pid, PortHandle,
     PortKind, Seq, Stride, WindowId, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, WindowKey};
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
@@ -52,21 +52,14 @@ pub(crate) fn send(
     port: PortKind,
     payload: &[u8],
 ) -> Outgoing {
-    let id = Message::parse(payload).unwrap().header.id;
     let message = ClientMessage::MachRequest {
+        pid: Pid(pid),
+        token: (token != 0).then_some(Seq(token)),
         port,
-        msgh_id: id,
-        len: payload.len() as u32,
+        msgh_id: Message::parse(payload).unwrap().header.id,
+        payload: payload.to_vec(),
     };
-    server.handle(
-        client,
-        Header {
-            pid: Pid(pid),
-            seq: Seq(token),
-        },
-        message,
-        payload,
-    )
+    server.handle(client, message)
 }
 
 /// The Mach reply in the effects.
@@ -79,7 +72,10 @@ pub(crate) fn reply(fx: &Outgoing) -> Vec<u8> {
     let [delivery] = replies[..] else {
         panic!("expected one reply in {:?}", fx.deliveries)
     };
-    delivery.payload.clone()
+    let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+        unreachable!("only replies were kept")
+    };
+    payload.clone()
 }
 
 /// The status of a reply. A failure is always the 36-byte status reply, with the code after the NDR record. A successful
@@ -164,22 +160,13 @@ pub(crate) fn word(reply: &[u8], at: usize) -> u32 {
 /// A socket that presents for `pid`, and what the server did with its hello.
 pub(crate) fn presenter(server: &mut MachWindowServer<NoPixels>, pid: u32) -> ConnectionId {
     let socket = server.connect().unwrap();
-    let _ = server.handle(
-        socket,
-        Header {
-            pid: Pid(pid),
-            seq: Seq::default(),
-        },
-        ClientMessage::Present,
-        &[],
-    );
+    let _ = server.handle(socket, ClientMessage::Present { pid: Pid(pid) });
     socket
 }
 
 pub(crate) fn flush<B: Backings>(
     server: &mut MachWindowServer<B>,
     from: ConnectionId,
-    pid: u32,
     wid: WindowId,
     width: u32,
     height: u32,
@@ -191,15 +178,7 @@ pub(crate) fn flush<B: Backings>(
         generation: 1,
         frame: 1,
     };
-    let _ = server.handle(
-        from,
-        Header {
-            pid: Pid(pid),
-            seq: Seq::default(),
-        },
-        message,
-        &[],
-    );
+    let _ = server.handle(from, message);
 }
 
 /// Release a window, without asking for the reply.

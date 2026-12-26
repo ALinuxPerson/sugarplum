@@ -36,7 +36,7 @@ impl Handler for StealKeyFocusReturningID {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         if cx.server.application_of(cx.client).is_none() {
-            return Err(ReturnCode::PROC_NOT_FOUND);
+            return Err(ReturnCode::PROC_NOT_FOUND.into());
         }
         if cx.server.key_focus_count(cx.client) >= MAX_KEY_FOCUS_PER_CONNECTION {
             peer_warn!(
@@ -46,7 +46,7 @@ impl Handler for StealKeyFocusReturningID {
                 cid = cx.client.0,
                 "StealKeyFocusReturningID refused: over the limit"
             );
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         let taken = cx.server.take_key_focus(cx.client, self.options, cx.fx);
         cx.server.tell_clients(cx.fx);
@@ -64,15 +64,15 @@ impl Handler for ReleaseKeyFocusWithID {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         if cx.server.application_of(cx.client).is_none() {
-            return Err(ReturnCode::PROC_NOT_FOUND);
+            return Err(ReturnCode::PROC_NOT_FOUND.into());
         }
         if self.id == KeyFocusId(0) {
-            return Err(ReturnCode::PARAM_ERR);
+            return Err(ReturnCode::PARAM_ERR.into());
         }
         let released = cx.server.release_key_focus(cx.client, self.id, cx.fx);
         cx.server.tell_clients(cx.fx);
         if !released {
-            return Err(ReturnCode::CG_INVALID_OPERATION);
+            return Err(ReturnCode::CG_INVALID_OPERATION.into());
         }
         Ok(())
     }

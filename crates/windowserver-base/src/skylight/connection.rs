@@ -38,12 +38,13 @@ use crate::limits::{
 };
 use crate::skylight::connection::helpers::space_ids;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
+use crate::skylight::refusal::Refusal;
 use crate::{BackgroundRegion, Backings, ServiceRequest, Window};
 
 pub(super) fn connection_call<B: Backings>(
     call: ConnectionCall,
     cx: &mut Cx<'_, B>,
-) -> Result<ConnectionReply, ReturnCode> {
+) -> Result<ConnectionReply, Refusal> {
     dispatch!(call, cx, ConnectionCall => ConnectionReply {
         // These need no connection of the sender's, so their handlers do not ask for one with [`Cx::app`]. Most are served on
         // the session port, which a process also uses on a socket that has no connection yet.
@@ -273,7 +274,7 @@ impl Handler for SetPressureConfigurationOverride {
             "SetPressureConfigurationOverride: not acted on"
         );
         if self.reserved != 0 {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
         }
         Ok(())
     }
@@ -391,7 +392,7 @@ impl Handler for GetConnectionProperty {
         let client = cx.client;
         let app = cx.app()?;
         if self.cid != client {
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         let value = app.properties.get(&self.name).cloned();
         Ok(ArrayReply::new(value.unwrap_or_default()))
@@ -461,7 +462,7 @@ impl Handler for SetKeyTranslationTable {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         if self.table.len() > MAX_KEY_TABLE_BYTES {
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         if let Err(error) = cx.server.key_translation.set_table(&self.table) {
             peer_warn!(
@@ -519,7 +520,7 @@ impl Handler for SetConnectionProperty {
             || (!app.properties.contains_key(&self.key)
                 && app.properties.len() >= MAX_CONNECTION_PROPERTIES)
         {
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         app.properties.insert(self.key, self.plist);
         Ok(())
@@ -534,15 +535,15 @@ impl Handler for SetAuxConn {
         cx.app()?;
         let Self { psn, cid } = self;
         if cx.server.connections.application(psn).is_none() {
-            return Err(ReturnCode::PROC_NOT_FOUND);
+            return Err(ReturnCode::PROC_NOT_FOUND.into());
         }
         if cx.server.application_of(cx.client) != Some(psn) {
-            return Err(ReturnCode::CG_INVALID_CONNECTION);
+            return Err(ReturnCode::CG_INVALID_CONNECTION.into());
         }
         let aux = cx.server.connections.app_mut(cid);
         let aux = aux.ok_or(ReturnCode::CG_INVALID_CONNECTION)?;
         if aux.psn().is_some_and(|other| other != psn) {
-            return Err(ReturnCode::CG_INVALID_OPERATION);
+            return Err(ReturnCode::CG_INVALID_OPERATION.into());
         }
         aux.auxiliary_of = Some(psn);
         Ok(())
@@ -570,11 +571,11 @@ impl Handler for SetEventCapture {
 
         cx.app()?;
         if self.wid != WindowId::NONE && cx.server.find_window(self.wid).is_none() {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
         }
         let capture = (!self.mask.is_empty()).then_some(self);
         if capture.is_some() && cx.server.connections.events_are_captured_from(cx.client) {
-            return Err(CAPTURED);
+            return Err(CAPTURED.into());
         }
         cx.app()?.event_capture = capture;
         tracing::debug!(cid = cx.client.0, request = ?self, "event capture kept, not acted on");

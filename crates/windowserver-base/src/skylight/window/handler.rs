@@ -5,6 +5,7 @@ use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::Reason;
 use crate::{Backings, Window, WindowKey};
 
 /// Which windows a routine may name.
@@ -69,13 +70,7 @@ impl<R: WindowHandler> Handler for R {
             {
                 return answer;
             }
-            tracing::debug!(
-                pid = cx.pid.0,
-                wid = window.0,
-                id = R::ID.0,
-                "Mach window request for no window"
-            );
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(Reason::NoWindow(window).with(ReturnCode::CG_FAILURE));
         };
         let key = match R::ACCESS {
             // It is read by its number, whoever owns it.
@@ -84,26 +79,12 @@ impl<R: WindowHandler> Handler for R {
                 (cx.pid, window)
             }
             Access::Change => {
-                tracing::debug!(
-                    pid = cx.pid.0,
-                    wid = window.0,
-                    "Mach window request for a window the sender does not own"
-                );
-                return Err(MigError::BadArguments.into());
+                return Err(Reason::OtherWindow(window).with(MigError::BadArguments));
             }
         };
         if let Some(limit) = self.over_limit(key, cx) {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "window limit",
-                cid = cx.client.0,
-                pid = cx.pid.0,
-                wid = window.0,
-                limit,
-                "window request refused: over a limit"
-            );
-            return Err(ReturnCode::CG_FAILURE);
+            let reason = Reason::WindowLimit { wid: window, limit };
+            return Err(reason.with(ReturnCode::CG_FAILURE));
         }
         self.handle(key, cx)
     }

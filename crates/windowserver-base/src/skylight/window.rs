@@ -41,6 +41,7 @@ use crate::limits::{
     MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES, MAX_WINDOWS_PER_CONNECTION,
 };
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
+use crate::skylight::refusal::{MEMORY_LIMIT, Reason, Refusal};
 use crate::skylight::window::handler::{WindowHandler, on_window};
 use crate::skylight::window::helpers::{
     CREATE_FLAGS_WITH_ALPHA, fade_duration, over_shape_limit, owner_words, right_holder,
@@ -52,7 +53,7 @@ use crate::{Backings, Window, WindowKey, WindowTransform};
 pub(super) fn window_call<B: Backings>(
     call: WindowCall,
     cx: &mut Cx<'_, B>,
-) -> Result<WindowReply, ReturnCode> {
+) -> Result<WindowReply, Refusal> {
     dispatch!(call, cx, WindowCall => WindowReply {
         SetTags,
         Terminate,
@@ -125,7 +126,7 @@ impl Handler for SetWindowListTags {
             .filter(|&wid| cx.server.may_change_window(cx.client, cx.pid, wid))
             .collect();
         if owned.is_empty() && !self.windows.is_empty() {
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(Reason::OtherWindows(self.windows.len()).with(ReturnCode::CG_FAILURE));
         }
         for wid in owned {
             cx.server
@@ -219,14 +220,12 @@ impl Handler for CreateWindow {
             .cast_unit::<Desktop>()
             .bounds()
             .map_or_else(DesktopRect::default, DesktopRect::from_box);
-        let created = if cx.server.connection_windows(cx.client) < MAX_WINDOWS_PER_CONNECTION {
-            let created = cx.server.create_window(cx.client, cx.pid, rect, cx.fx);
-            cx.server.tell_clients(cx.fx);
-            created
-        } else {
-            None
-        };
-        let wid = created.ok_or(ReturnCode::CG_FAILURE)?;
+        if cx.server.connection_windows(cx.client) >= MAX_WINDOWS_PER_CONNECTION {
+            return Err(Reason::Limit("windows per connection").with(ReturnCode::CG_FAILURE));
+        }
+        let created = cx.server.create_window(cx.client, cx.pid, rect, cx.fx);
+        cx.server.tell_clients(cx.fx);
+        let wid = created.ok_or(Reason::Limit("window numbers").with(ReturnCode::CG_FAILURE))?;
         // Whether a new window has an alpha channel depends on `CreateWindow`'s flags word. The four recordings hold 80
         // windows: 40 made with 0x94 (has alpha, every one), 8 with 0x20d (no alpha, every one; each app then calls
         // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
@@ -247,7 +246,7 @@ impl Handler for CreateWindow {
                 MemoryAccess::ReadWrite,
                 cx.fx,
             )
-            .ok_or(MigError::BadArguments)?;
+            .ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?;
         if let Some(win) = cx.server.windows.get_mut((cx.pid, wid)) {
             win.state_page = Some(state);
         }
@@ -280,9 +279,8 @@ impl WindowHandler for ShapeWindow {
         // A corner that does not fit in desktop points is refused as bad arguments, changing nothing.
         let rect = match self.shape.bounds() {
             None => DesktopRect::default(),
-            Some(bounds) => {
-                DesktopRect::from_window_box(bounds, origin).ok_or(MigError::BadArguments)?
-            }
+            Some(bounds) => DesktopRect::from_window_box(bounds, origin)
+                .ok_or(Reason::ShapeOffDesktop(self.wid).with(MigError::BadArguments))?,
         };
         cx.server.resize_window(key, rect.size, cx.fx);
         cx.server.tell_clients(cx.fx);
@@ -576,7 +574,8 @@ impl WindowHandler for GetWindowOwner {
     }
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let win = cx.server.window(key).ok_or(ReturnCode::CG_FAILURE)?;
+        let win = cx.server.window(key);
+        let win = win.ok_or(Reason::NoWindow(self.wid).with(ReturnCode::CG_FAILURE))?;
         Ok(WordsReply::new(owner_words(win.owner())))
     }
 }
@@ -587,11 +586,13 @@ impl WindowHandler for GetWindowRightHolder {
     fn for_menu_bar<B: Backings>(&self, cx: &Cx<'_, B>) -> Option<Answer<Self>> {
         // As in `FindWindow`: the front app's, or none.
         let owner = cx.server.menu_bar_owner().unwrap_or_default();
-        Some(right_holder(self.right, Some(owner)))
+        Some(right_holder(self.right, owner))
     }
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        right_holder(self.right, cx.server.window(key).map(Window::owner))
+        let win = cx.server.window(key);
+        let win = win.ok_or(Reason::NoWindow(self.wid).with(ReturnCode::CG_FAILURE))?;
+        right_holder(self.right, win.owner())
     }
 }
 

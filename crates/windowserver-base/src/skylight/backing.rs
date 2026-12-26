@@ -23,11 +23,12 @@ use crate::limits::{
 };
 use crate::skylight::backing::helpers::{PAGE_SIZE, flushed_rows, object_size};
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
+use crate::skylight::refusal::{MEMORY_LIMIT, Reason, Refusal};
 
 pub(super) fn backing_call<B: Backings>(
     call: BackingCall,
     cx: &mut Cx<'_, B>,
-) -> Result<BackingReply, ReturnCode> {
+) -> Result<BackingReply, Refusal> {
     dispatch!(call, cx, BackingCall => BackingReply {
         Synchronize,
         Info,
@@ -66,7 +67,7 @@ impl Handler for GetWindowBackingInfo {
         let win = cx
             .server
             .owned_window(cx.client, key)
-            .ok_or(ReturnCode::CG_FAILURE)?;
+            .ok_or(Reason::OtherWindow(self.wid).with(ReturnCode::CG_FAILURE))?;
         let size = win.pixel_size();
         let backing = win.client_backing;
         let info = match backing.info {
@@ -75,7 +76,7 @@ impl Handler for GetWindowBackingInfo {
                 let info = cx
                     .server
                     .new_memory(cx.client, PAGE_SIZE, MemoryAccess::ReadOnly, cx.fx)
-                    .ok_or(ReturnCode::CG_FAILURE)?;
+                    .ok_or(MEMORY_LIMIT.with(ReturnCode::CG_FAILURE))?;
                 cx.server
                     .write_generation(cx.client, info, backing.generation, cx.fx);
                 info
@@ -98,17 +99,12 @@ impl Handler for GetWindowBackingPort {
         let win = cx
             .server
             .owned_window(cx.client, key)
-            .ok_or(ReturnCode::CG_FAILURE)?;
+            .ok_or(Reason::OtherWindow(self.wid).with(ReturnCode::CG_FAILURE))?;
         let size = win.pixel_size();
         let has_alpha = win.has_alpha();
         let existing = win.client_backing.pixels;
         if size.is_empty() {
-            tracing::debug!(
-                pid = cx.pid.0,
-                wid = self.wid.0,
-                "no backing for a window of no size"
-            );
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(Reason::EmptyWindow(self.wid).with(ReturnCode::CG_FAILURE));
         }
         let (row_bytes, bytes) = object_size(size);
         let held: u64 = cx
@@ -123,18 +119,8 @@ impl Handler for GetWindowBackingPort {
         if bytes > MAX_BACKING_BYTES_PER_WINDOW as u64
             || held.saturating_add(bytes) > MAX_BACKING_BYTES_PER_CONNECTION as u64
         {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "backing limit",
-                cid = cx.client.0,
-                pid = cx.pid.0,
-                wid = self.wid.0,
-                bytes,
-                held,
-                "window backing refused: over a limit"
-            );
-            return Err(ReturnCode::CG_FAILURE);
+            let wid = self.wid;
+            return Err(Reason::BackingLimit { wid, bytes, held }.with(ReturnCode::CG_FAILURE));
         }
         let pixels = match existing {
             Some(pixels) => pixels,
@@ -142,7 +128,7 @@ impl Handler for GetWindowBackingPort {
                 // At most the per-window limit, so it fits.
                 cx.server
                     .new_memory(cx.client, bytes as u32, MemoryAccess::ReadWrite, cx.fx)
-                    .ok_or(ReturnCode::CG_FAILURE)?
+                    .ok_or(MEMORY_LIMIT.with(ReturnCode::CG_FAILURE))?
             }
         };
         if let Some(win) = cx.server.windows.get_mut(key) {

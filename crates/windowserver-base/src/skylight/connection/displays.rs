@@ -17,8 +17,10 @@ impl Handler for ServiceForDisplayNumber {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         match cx.server.display_record(self.display) {
-            None => Err(ReturnCode::CG_RANGE_CHECK),
-            Some(display) if display.unit != self.unit => Err(ReturnCode::CG_ILLEGAL_ARGUMENT),
+            None => Err(ReturnCode::CG_RANGE_CHECK.into()),
+            Some(display) if display.unit != self.unit => {
+                Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into())
+            }
             Some(_) => Ok(ServiceForDisplayNumberReply {}),
         }
     }

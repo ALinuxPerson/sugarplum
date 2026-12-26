@@ -12,11 +12,12 @@ use sugarplum_skylight_protocol::status_bar::{
 
 use crate::Backings;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
+use crate::skylight::refusal::{Reason, Refusal};
 
 pub(super) fn status_bar_call<B: Backings>(
     call: StatusBarCall,
     cx: &mut Cx<'_, B>,
-) -> Result<StatusBarReply, ReturnCode> {
+) -> Result<StatusBarReply, Refusal> {
     dispatch!(call, cx, StatusBarCall => StatusBarReply {
         PreferredPosition,
         MenuBarExists,
@@ -34,7 +35,7 @@ impl Handler for SystemStatusBarGetWindowPreferredPosition {
             .server
             .find_window(self.wid)
             .and_then(|win| cx.server.status_item(win.key()))
-            .ok_or(ReturnCode::CG_ILLEGAL_ARGUMENT)?;
+            .ok_or(Reason::NoStatusItem(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
         Ok(PreferredPositionReply {
             position: item.preferred_position,
         })
@@ -55,10 +56,11 @@ impl Handler for GetMenuBarUsesRTLLayoutOnDisplayLegacy {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        self.display
-            .uuid()
-            .and_then(|display| cx.server.current_space(display))
-            .ok_or(ReturnCode::CG_ILLEGAL_ARGUMENT)?;
+        let display = self.display.uuid();
+        let space = display.and_then(|display| cx.server.current_space(display));
+        if space.is_none() {
+            return Err(Reason::NoDisplayNamed(self.display).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        }
         Ok(cx.server.menu_bar().rtl)
     }
 }

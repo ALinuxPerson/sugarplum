@@ -32,7 +32,7 @@ impl Handler for ReserveStructuralRegionIDRange {
         let end = first.0.checked_add(count).map(StructuralRegionId);
         let end = end.ok_or(ReturnCode::CG_FAILURE)?;
         if reserved.saturating_add(count) > MAX_RESERVED_STRUCTURAL_IDS {
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         app.structural_ranges.push(first..end);
         cx.server.next_structural_id = end;
@@ -132,6 +132,6 @@ impl Handler for TrackingRegionSetForceConfig {
             status = checked.err().unwrap_or(ReturnCode::SUCCESS).0,
             "TrackingRegionSetForceConfig: not acted on"
         );
-        checked
+        checked.map_err(Into::into)
     }
 }

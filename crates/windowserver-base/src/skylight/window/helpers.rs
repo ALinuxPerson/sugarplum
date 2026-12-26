@@ -12,6 +12,7 @@ use sugarplum_skylight_protocol::window::{
 
 use crate::limits::MAX_BLOB_BYTES;
 use crate::skylight::handler::Answer;
+use crate::skylight::refusal::Reason;
 use crate::window::WindowAttributes;
 use crate::{Backings, HitStart, Outgoing, Window, WindowKey, WindowServer};
 
@@ -57,11 +58,12 @@ pub(super) const fn owner_words(owner: ConnectionId) -> [u32; 3] {
 /// owner has them all.
 pub(super) fn right_holder(
     right: WindowRight,
-    owner: Option<ConnectionId>,
+    owner: ConnectionId,
 ) -> Answer<GetWindowRightHolder> {
-    let holder = owner.filter(|_| right.is_known());
-    let holder = holder.ok_or(ReturnCode::CG_FAILURE)?;
-    Ok(WordsReply::new([holder.0]))
+    if !right.is_known() {
+        return Err(Reason::NoWindowRight(right).with(ReturnCode::CG_FAILURE));
+    }
+    Ok(WordsReply::new([owner.0]))
 }
 
 /// The reply to `GetWindowTransform` for `win`, or for a window at the desktop's origin that has no transforms. A placement

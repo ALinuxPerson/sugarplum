@@ -9,6 +9,7 @@ use sugarplum_skylight_protocol::window::{
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::{Reason, status};
 use crate::skylight::window::handler::{WindowHandler, on_window};
 use crate::{Backings, HitStart, WindowKey};
 
@@ -23,21 +24,21 @@ impl Handler for OrderWindow {
             relative,
         } = self;
         let ordered = if !cx.server.may_change_window(cx.client, cx.pid, wid) {
-            Err(ReturnCode::CG_FAILURE)
+            Err(Reason::OtherWindow(wid).with(ReturnCode::CG_FAILURE))
         } else if let OrderMode::Place(place) = mode {
             cx.server
                 .order_window((cx.pid, wid), place, relative, cx.fx);
             cx.server.tell_clients(cx.fx);
             Ok(())
         } else {
-            Err(ReturnCode::CG_ILLEGAL_ARGUMENT)
+            Err(Reason::NoOrderMode(mode).with(ReturnCode::CG_ILLEGAL_ARGUMENT))
         };
         tracing::debug!(
             pid = cx.pid.0,
             wid = wid.0,
             mode = i32::from(mode),
             relative = relative.0,
-            status = ordered.err().unwrap_or(ReturnCode::SUCCESS).0,
+            status = status(&ordered).0,
             "OrderWindow"
         );
         ordered
@@ -64,7 +65,7 @@ impl Handler for WindowRoutingRecordsForScreenLocation {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let found = cx.server.found_window(self.point, HitStart::Front);
-        let found = found.ok_or(ReturnCode::CG_FAILURE)?;
+        let found = found.ok_or(Reason::NoWindowAt(self.point).with(ReturnCode::CG_FAILURE))?;
         Ok(ArrayReply::new(routing_records(&found)))
     }
 }

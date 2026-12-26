@@ -37,7 +37,7 @@ impl Handler for RegisterCursorImages {
                 cid = cx.client.0,
                 "cursor refused: over a limit"
             );
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         tracing::debug!(
             cid = cx.client.0,

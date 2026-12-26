@@ -36,7 +36,7 @@ impl Handler for RegisterColorSpace {
                 len = color_space.byte_len(),
                 "color space refused: not a property list this server reads"
             );
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         let Some(id) = cx.server.color_spaces.register(color_space) else {
             peer_warn!(
@@ -47,7 +47,7 @@ impl Handler for RegisterColorSpace {
                 len = color_space.byte_len(),
                 "color space refused: over a limit"
             );
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         };
         Ok(WordsReply::new([id.0]))
     }

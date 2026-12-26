@@ -139,18 +139,17 @@ impl<B: Backings> WindowServer<B> {
                         "unhandled routine={name} id={msgh_id} port={port:?} pid={pid}"
                     );
                 }
-                Err(MigError::BadId.into())
+                Err(Reason::Unhandled.with(MigError::BadId))
             }
         })
-        .map_err(Refusal::from)
     }
 
     /// Say why a request is refused: as a warning if the reason is one ([`Reason::warning`]) and new for this connection, or
     /// else at `debug`.
     fn log_refusal(&mut self, client: ConnectionId, pid: Pid, id: MessageId, refusal: &Refusal) {
         let Refusal { code, reason } = refusal;
-        // Its line is written already.
-        if matches!(reason, Reason::Unexplained) {
+        // Its lines are written already, for an unhandled routine in the form the harness reads.
+        if matches!(reason, Reason::Unhandled | Reason::Unexplained) {
             return;
         }
         macro_rules! log {

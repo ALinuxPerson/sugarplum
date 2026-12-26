@@ -171,7 +171,7 @@ impl Handler for SetFrontProcess {
                 peer_warn!(cx.server, cx.client, "SetFrontProcess for an unknown process", cid = cx.client.0, psn = %self.psn, "SetFrontProcess for an unknown process");
                 // `procNotFound` is the Carbon status for a psn nobody registered (as `SetNotifications` answers it), not a
                 // MIG error.
-                return Err(PROC_NOT_FOUND);
+                return Err(PROC_NOT_FOUND.into());
             };
             target
         };
@@ -313,7 +313,7 @@ impl Handler for SetUniversalOwner {
                 cid = cx.client.0,
                 "SetUniversalOwner refused: another connection is the universal owner"
             );
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         Ok(())
     }
@@ -335,7 +335,7 @@ impl Handler for EventAppUnresponsiveStatus {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         if cx.server.connections.application(self.psn).is_none() {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
         }
         Ok(EventAppUnresponsiveStatusReply::default())
     }
@@ -393,7 +393,7 @@ impl Handler for PostBroadcastNotification {
                 kind = kind.0,
                 "PostBroadcastNotification refused: not the universal owner, or a kind that is not for clients"
             );
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         let sequence = cx.server.session.next_notification();
         tracing::debug!(

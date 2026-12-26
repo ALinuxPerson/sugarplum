@@ -1,10 +1,11 @@
 //! How a routine is answered: the trait that each routine's request implements, what its handler is given, and what it
 //! gives back. Answers stay typed up to [`mach_request`](WindowServer::mach_request), the one place that makes bytes of them.
 
-use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, ReturnCode};
+use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind};
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::routine::{RequestMessage, routine_by_id};
 
+use crate::skylight::refusal::{Reason, Refusal};
 use crate::{AppConnection, Backings, Outgoing, WindowServer};
 
 /// Who sent a request, and what answering it can reach.
@@ -20,16 +21,16 @@ pub(super) struct Cx<'a, B> {
 }
 
 impl<B: Backings> Cx<'_, B> {
-    /// The sender's connection, or the error for a sender that has none.
-    pub fn app(&mut self) -> Result<&mut AppConnection, MigError> {
+    /// The sender's connection, or the refusal for a sender that has none.
+    pub fn app(&mut self) -> Result<&mut AppConnection, Refusal> {
         let app = self.server.connections.app_mut(self.client);
-        app.ok_or(MigError::BadArguments)
+        app.ok_or(Reason::NotConnected.with(MigError::BadArguments))
     }
 }
 
-/// What a handler gives back: the routine's reply, or, for a request that is refused, the status that is all of the reply
-/// then. A MIG error is a status too.
-pub(super) type Answer<R> = Result<<R as RequestMessage>::Reply, ReturnCode>;
+/// What a handler gives back: the routine's reply, or, for a request that is refused, why and with which status, which is all
+/// of the reply then.
+pub(super) type Answer<R> = Result<<R as RequestMessage>::Reply, Refusal>;
 
 /// Answers one routine. The type of its request implements it.
 pub(super) trait Handler: RequestMessage {

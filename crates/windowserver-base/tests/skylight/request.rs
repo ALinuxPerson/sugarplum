@@ -1,6 +1,6 @@
 //! What every request goes through: the errors it is refused with, and the warnings a client can cause.
 
-use sugarplum_models::{BackingType, MessageId, PortKind, WindowTags};
+use sugarplum_models::{BackingType, ConnectionId, MessageId, PortKind, WindowId, WindowTags};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::WindowServer;
@@ -88,6 +88,9 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Seen {
     }
 }
 
+/// The id of the first connection to a server.
+const FIRST: ConnectionId = ConnectionId(0x1_0001);
+
 /// The lines about refusals that a scenario logs. It is run twice, and only the second run counts.
 fn refusals(scenario: impl Fn()) -> Vec<(Level, String)> {
     use tracing_subscriber::layer::SubscriberExt;
@@ -139,4 +142,21 @@ fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_a
         ],
         "first connection: warn, debug, debug; second connection: warn; the same kind again: debug. Seen: {unknown:?}"
     );
+}
+
+#[test]
+fn any_other_refusal_is_logged_at_debug() {
+    use sugarplum_skylight_protocol::window::GetWindowLevel;
+    let lines = refusals(|| {
+        let mut server = server();
+        let client = connect(&mut server, 2500, "com.apple.calculator");
+        let request = GetWindowLevel { wid: WindowId(99) };
+        let payload = request.encode();
+        let _ = send(&mut server, client, 2500, 5, PortKind::Connection, &payload);
+    });
+    let line = format!(
+        "Mach request refused routine=\"GetWindowLevel\" id={} cid={FIRST} pid=2500 code=1000 reason=there is no window 99",
+        GetWindowLevel::ID
+    );
+    assert_eq!(lines, [(Level::DEBUG, line)]);
 }

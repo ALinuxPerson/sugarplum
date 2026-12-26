@@ -21,12 +21,13 @@ use sugarplum_skylight_protocol::spaces::{
 
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
+use crate::skylight::refusal::{Reason, Refusal};
 use crate::{Backings, SpaceRecord, Window};
 
 pub(super) fn space_call<B: Backings>(
     call: SpaceCall,
     cx: &mut Cx<'_, B>,
-) -> Result<SpaceReply, ReturnCode> {
+) -> Result<SpaceReply, Refusal> {
     dispatch!(call, cx, SpaceCall => SpaceReply {
         Name,
         Type,
@@ -54,7 +55,9 @@ impl Handler for SpaceCopyName {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let name = cx.server.space_name(self.space);
-        let name = name.ok_or(ReturnCode::CG_INVALID_OPERATION)?.to_owned();
+        let name = name
+            .ok_or(Reason::NoSpace(self.space).with(ReturnCode::CG_INVALID_OPERATION))?
+            .to_owned();
         Ok(SpaceCopyNameReply { name })
     }
 }
@@ -65,7 +68,7 @@ impl Handler for SpaceGetType {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let kind = cx.server.space_type(self.space);
         Ok(SpaceGetTypeReply {
-            kind: kind.ok_or(ReturnCode::CG_INVALID_OPERATION)?,
+            kind: kind.ok_or(Reason::NoSpace(self.space).with(ReturnCode::CG_INVALID_OPERATION))?,
         })
     }
 }
@@ -76,7 +79,7 @@ impl Handler for SpaceCopyManagedShape {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         if cx.server.space_type(self.space).is_none() {
-            return Err(ReturnCode::CG_INVALID_OPERATION);
+            return Err(Reason::NoSpace(self.space).with(ReturnCode::CG_INVALID_OPERATION));
         }
         let display = Box2D::from_size(cx.server.desktop().to_i32());
         let region = Region::from_box(display);
@@ -89,8 +92,9 @@ impl Handler for ManagedDisplayGetCurrentSpace {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let space = cx.server.current_space(self.display);
+        let reason = Reason::NoDisplayNamed(DisplayIdentifier::Uuid(self.display));
         Ok(ManagedDisplayGetCurrentSpaceReply {
-            space: space.ok_or(ReturnCode::CG_ILLEGAL_ARGUMENT)?,
+            space: space.ok_or(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT))?,
         })
     }
 }
@@ -102,10 +106,11 @@ impl Handler for ManagedDisplayCurrentSpaceAllowsWindow {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         if cx.server.find_window(self.wid).is_none() {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+            return Err(Reason::NoWindow(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         if cx.server.current_space(self.display).is_none() {
-            return Err(ReturnCode::CG_FAILURE);
+            let reason = Reason::NoDisplayNamed(DisplayIdentifier::Uuid(self.display));
+            return Err(reason.with(ReturnCode::CG_FAILURE));
         }
         Ok(true)
     }
@@ -228,7 +233,7 @@ impl Handler for CopyWindowsWithOptionsAndTags {
             .filter(|&space| cx.server.space_type(space).is_some())
             .collect();
         if known.is_empty() && !self.spaces.is_empty() {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+            return Err(Reason::NoSpaces(self.spaces.len()).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         let in_spaces = |win: &Window| {
             known.is_empty()
@@ -270,17 +275,13 @@ impl Handler for SpaceCreate {
             _ => None,
         };
         let Some(space) = space else {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "SpaceCreate refused",
-                cid = cx.client.0,
-                ?kind,
-                options = ?self.options,
+            let options = self.options;
+            let reason = Reason::SpaceCreate {
+                kind,
+                options,
                 held,
-                "SpaceCreate refused: over a limit, or a kind of Space this server does not make"
-            );
-            return Err(ReturnCode::CG_FAILURE);
+            };
+            return Err(reason.with(ReturnCode::CG_FAILURE));
         };
         tracing::debug!(
             space = space.0,
@@ -296,7 +297,7 @@ impl Handler for SpaceDestroy {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         if !cx.server.destroy_connection_space(cx.pid, self.space) {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+            return Err(Reason::NoSpace(self.space).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         Ok(())
     }

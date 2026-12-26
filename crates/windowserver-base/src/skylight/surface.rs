@@ -15,13 +15,14 @@ use sugarplum_skylight_protocol::surface::{
 
 use crate::limits::MAX_SURFACES_PER_WINDOW;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
-use crate::skylight::surface::helpers::changeable;
+use crate::skylight::refusal::{Reason, Refusal};
+use crate::skylight::surface::helpers::{changeable, changeable_or_ignored};
 use crate::{Backings, SurfaceContent};
 
 pub(super) fn surface_call<B: Backings>(
     call: SurfaceCall,
     cx: &mut Cx<'_, B>,
-) -> Result<SurfaceReply, ReturnCode> {
+) -> Result<SurfaceReply, Refusal> {
     dispatch!(call, cx, SurfaceCall => SurfaceReply {
         Add,
         Remove,
@@ -43,16 +44,11 @@ impl Handler for AddSurface {
         let held = window.map_or(0, |window| window.surfaces().len());
         let added = (held < MAX_SURFACES_PER_WINDOW).then(|| cx.server.add_surface(key));
         let Some(surface) = added.flatten() else {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "surface limit",
-                cid = cx.client.0,
-                wid = self.wid.0,
+            let reason = Reason::SurfaceLimit {
+                wid: self.wid,
                 held,
-                "surface refused: over a limit"
-            );
-            return Err(ReturnCode::CG_FAILURE);
+            };
+            return Err(reason.with(ReturnCode::CG_FAILURE));
         };
         Ok(AddSurfaceReply { surface })
     }
@@ -85,21 +81,24 @@ impl Handler for BindSurface {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let key = changeable(self.wid, cx)?;
-        let refused = Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+        let refused = |reason: Reason| Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         let content = match self.content {
-            Asked::Window(wid) if cx.server.find_window(wid).is_none() => return refused,
+            Asked::Window(wid) if cx.server.find_window(wid).is_none() => {
+                return refused(Reason::NoWindow(wid));
+            }
             Asked::Window(wid) => SurfaceContent::Window(wid),
             Asked::Display(display) => SurfaceContent::Display(display),
             Asked::LayerContext(context) => SurfaceContent::LayerContext(context),
             Asked::Other { kind, .. } => match kind {
                 Asked::NOTHING => SurfaceContent::None,
-                Asked::REFUSED => return refused,
+                Asked::REFUSED => return refused(Reason::SurfaceContent(kind)),
                 // Big Sur ignores any other number.
                 _ => return Ok(()),
             },
         };
         if !cx.server.bind_surface(key, self.surface, content) {
-            return refused;
+            let (wid, surface) = (self.wid, self.surface);
+            return refused(Reason::NoSurface { wid, surface });
         }
         tracing::debug!(wid = self.wid.0, request = ?self, "surface bound");
         Ok(())
@@ -111,7 +110,8 @@ impl Handler for OrderSurface {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if let (Ok(key), OrderMode::Place(place)) = (changeable(self.wid, cx), self.place) {
+        let key = changeable_or_ignored(self.wid, cx);
+        if let (Some(key), OrderMode::Place(place)) = (key, self.place) {
             let ordered = cx
                 .server
                 .order_surface(key, self.surface, place, self.relative);
@@ -126,7 +126,7 @@ impl Handler for ShapeSurfaceInline {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if let Ok(key) = changeable(self.wid, cx) {
+        if let Some(key) = changeable_or_ignored(self.wid, cx) {
             cx.server.set_surface_bounds(key, self.surface, self.bounds);
             // The surface is drawn in all of its bounds: no app seen so far sends a shape.
             if let Some(shape) = &self.shape {
@@ -142,7 +142,7 @@ impl Handler for SetSurfaceOpacity {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if let Ok(key) = changeable(self.wid, cx) {
+        if let Some(key) = changeable_or_ignored(self.wid, cx) {
             cx.server.set_surface_opaque(key, self.surface, self.opaque);
         }
         Ok(())
@@ -154,7 +154,7 @@ impl Handler for SetSurfaceResolution {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let set = changeable(self.wid, cx).is_ok_and(|key| {
+        let set = changeable_or_ignored(self.wid, cx).is_some_and(|key| {
             cx.server
                 .set_surface_resolution(key, self.surface, self.resolution)
         });

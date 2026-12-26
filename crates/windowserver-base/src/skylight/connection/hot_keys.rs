@@ -22,7 +22,7 @@ impl Handler for SetSymbolicHotKeyEnabled {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let Self { hot_key, enabled } = self;
         if hot_key > LAST_SYMBOLIC_HOT_KEY {
-            return Err(ReturnCode::CG_RANGE_CHECK);
+            return Err(ReturnCode::CG_RANGE_CHECK.into());
         }
         let changed = if enabled {
             cx.server.disabled_hot_keys.remove(&hot_key)
@@ -62,7 +62,7 @@ impl Handler for GetSymbolicHotKeyValue {
             .server
             .symbolic_hot_key::<Self>(cx.client, self.hot_key)?;
         let HotKeyTrigger::Key(key) = pressed.trigger else {
-            return Err(ReturnCode::CG_RANGE_CHECK);
+            return Err(ReturnCode::CG_RANGE_CHECK.into());
         };
         Ok(GetSymbolicHotKeyValueReply { key })
     }
@@ -78,7 +78,7 @@ impl Handler for GetSymbolicHotKeyValuesAndStates {
             .iter()
             .any(|&hot_key| hot_key > LAST_SYMBOLIC_HOT_KEY)
         {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
         }
         let hot_keys = self
             .hot_keys
@@ -106,7 +106,7 @@ impl Handler for SetSymbolicHotKeyWithOption {
         if !app.hot_keys.contains_key(&self.hot_key)
             && app.hot_keys.len() >= MAX_HOT_KEYS_PER_CONNECTION
         {
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         app.hot_keys.insert(self.hot_key, self);
         Ok(())
@@ -126,12 +126,12 @@ impl Handler for SetHotKey {
             "SetHotKey: kept, no event is sent for it"
         );
         if !self.has_valid_modifiers() {
-            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT.into());
         }
         if !app.own_hot_keys.contains_key(&self.id)
             && app.own_hot_keys.len() >= MAX_OWN_HOT_KEYS_PER_CONNECTION
         {
-            return Err(ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE.into());
         }
         app.own_hot_keys.insert(self.id, self);
         Ok(())
@@ -144,7 +144,7 @@ impl Handler for RemoveHotKey {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let removed = cx.app()?.own_hot_keys.remove(&self.id);
-        removed.map(|_| ()).ok_or(ReturnCode::CG_RANGE_CHECK)
+        removed.map(|_| ()).ok_or(ReturnCode::CG_RANGE_CHECK.into())
     }
 }
 
@@ -156,25 +156,25 @@ impl Handler for RegisterForKey {
         cx.app()?;
         let Self { psn, key, register } = self;
         if key > SpecialKey::LAST {
-            return Err(ReturnCode::PARAM_ERR);
+            return Err(ReturnCode::PARAM_ERR.into());
         }
         if cx.server.connections.application(psn).is_none() {
-            return Err(ReturnCode::PROC_NOT_FOUND);
+            return Err(ReturnCode::PROC_NOT_FOUND.into());
         }
         let holder = cx.server.session.special_keys.get(&key);
         let holder = holder.map(|&(psn, _)| psn);
         if !register {
             if holder != Some(psn) {
-                return Err(ReturnCode::CG_INVALID_OPERATION);
+                return Err(ReturnCode::CG_INVALID_OPERATION.into());
             }
             cx.server.session.special_keys.remove(&key);
             return Ok(());
         }
         if cx.server.application_of(cx.client) != Some(psn) {
-            return Err(ReturnCode::CG_INVALID_OPERATION);
+            return Err(ReturnCode::CG_INVALID_OPERATION.into());
         }
         if holder.is_some_and(|holder| holder != psn) {
-            return Err(ReturnCode::CG_NONE_AVAILABLE);
+            return Err(ReturnCode::CG_NONE_AVAILABLE.into());
         }
         cx.server.session.special_keys.insert(key, (psn, cx.client));
         Ok(())

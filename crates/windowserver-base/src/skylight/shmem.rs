@@ -11,6 +11,7 @@ use sugarplum_skylight_protocol::shmem::{
 
 use crate::Backings;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::MEMORY_LIMIT;
 
 /// The scoreboard, and the process's own event source page.
 impl Handler for GetEventShmem {
@@ -20,8 +21,8 @@ impl Handler for GetEventShmem {
         let scoreboard = cx.server.scoreboard(cx.client, cx.fx);
         let event_source = cx.server.page(cx.client, cx.pid, Page::EventSource, cx.fx);
         Ok(GetEventShmemReply {
-            scoreboard: scoreboard.ok_or(MigError::BadArguments)?,
-            event_source: event_source.ok_or(MigError::BadArguments)?,
+            scoreboard: scoreboard.ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?,
+            event_source: event_source.ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?,
         })
     }
 }
@@ -36,9 +37,9 @@ impl Handler for GetDisplayShmem {
         let read_only_info = page(Page::DisplayReadOnlyInfo);
         let callbacks = page(Page::DisplayCallbacks);
         Ok(GetDisplayShmemReply {
-            state: state.ok_or(MigError::BadArguments)?,
-            read_only_info: read_only_info.ok_or(MigError::BadArguments)?,
-            callbacks: callbacks.ok_or(MigError::BadArguments)?,
+            state: state.ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?,
+            read_only_info: read_only_info.ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?,
+            callbacks: callbacks.ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?,
         })
     }
 }
@@ -51,7 +52,7 @@ impl Handler for GetRealtimeDisplayInfoShmem {
         let info = cx
             .server
             .page(cx.client, cx.pid, Page::RealtimeDisplayInfo, cx.fx)
-            .ok_or(MigError::BadArguments)?;
+            .ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?;
         Ok(GetRealtimeDisplayInfoShmemReply { info })
     }
 }

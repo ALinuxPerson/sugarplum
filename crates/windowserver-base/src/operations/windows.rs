@@ -7,12 +7,8 @@ use sugarplum_models::{
 
 use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
 
-/// Where a new window goes on an axis if the app asks for a spot off screen.
-const OFF_SCREEN_PLACEMENT: i32 = 120;
-
 impl<B: Backings> WindowServer<B> {
-    /// Create a window for `client` where it asks for it, or at 120, 120 if that is off screen, on top of the windows of the
-    /// default level. The window is on screen from its first frame, unless it is ordered out before. `None` once
+    /// Create a window for `client` where it asks for it, on screen or not, on top of the windows of the default level. It is on screen from its first frame, unless it is ordered out before. `None` once
     /// window numbers run out.
     pub fn create_window(
         &mut self,
@@ -25,27 +21,13 @@ impl<B: Backings> WindowServer<B> {
         let key = (pid, wid);
         // The stack takes a window that is not recorded yet for one of the default level, which it will have.
         self.stacking.push(key, &self.windows);
-        let desktop = self.config.desktop;
-        let place = |pos: i32, extent: u32| {
-            if (0..i64::from(extent)).contains(&i64::from(pos)) {
-                pos
-            } else {
-                OFF_SCREEN_PLACEMENT
-            }
-        };
         let win = self.windows.entry(key);
         win.owner = client;
-        win.rect = DesktopRect {
-            origin: DesktopPoint::new(
-                place(rect.origin.x, desktop.width),
-                place(rect.origin.y, desktop.height),
-            ),
-            size: rect.size,
-        };
+        win.rect = rect;
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
-            pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
+            pos = %format_args!("({},{})", rect.origin.x, rect.origin.y),
             size = %format_args!("{}x{}", rect.size.width, rect.size.height),
             "window created"
         );

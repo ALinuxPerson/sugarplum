@@ -11,8 +11,8 @@ use sugarplum_windowserver_base::{
 };
 
 use crate::support::{
-    Client, Server, act, add_window, add_window_quietly, connect, create, flush, key, move_to,
-    order, rect, release, server, set_level, status_item,
+    Client, Server, act, add_window, add_window_quietly, connect, create, create_at, flush, key,
+    move_to, order, rect, release, server, set_level, status_item,
 };
 
 #[test]
@@ -51,16 +51,13 @@ fn windows_have_numbers_places_and_owners_of_their_own() {
 fn a_window_keeps_what_is_set_on_it_and_a_status_item_its_place_and_level() {
     let mut server = server();
     let owner = connect(&mut server, 10);
-    let mut fx = Effects::default();
-    let off_screen = rect(-1, 800, 50, 40);
-    let wid = server.create_window(owner.id, owner.pid, off_screen, &mut fx);
-    let window = (owner.pid, wid.unwrap());
+    let window = create_at(&mut server, owner, rect(-1, 800, 50, 40));
     let rect_of = |server: &Server| server.window(window).unwrap().rect();
-    assert_eq!(rect_of(&server), rect(120, 120, 50, 40));
+    assert_eq!(rect_of(&server), rect(-1, 800, 50, 40));
     let _ = act(&mut server, |server, fx| {
         server.resize_window(window, DesktopSize::new(60, 30), fx);
     });
-    assert_eq!(rect_of(&server), rect(120, 120, 60, 30));
+    assert_eq!(rect_of(&server), rect(-1, 800, 60, 30));
 
     let mut set = [0; 16];
     set[0] = 0b110;
@@ -94,6 +91,39 @@ fn a_window_keeps_what_is_set_on_it_and_a_status_item_its_place_and_level() {
         (win.level(), win.is_ordered_in()),
         (WindowLevel::Status, true)
     );
+}
+
+#[test]
+fn a_new_window_off_screen_or_with_no_extent_stays_where_its_app_put_it() {
+    let mut server = server();
+    let app = connect(&mut server, 10);
+    let mut create_shown = |bounds| {
+        let window = create_at(&mut server, app, bounds);
+        let _ = order(&mut server, window, OrderPlace::Above);
+        flush(&mut server, window, bounds.size.width, bounds.size.height);
+        server.mark_presented(window);
+        assert_eq!(server.window(window).unwrap().rect(), bounds);
+        window
+    };
+    let left = create_shown(rect(-30, 100, 50, 40));
+    let _far = create_shown(rect(i32::MIN, i32::MAX, 50, 40));
+    let _empty = create_shown(rect(300, 300, 0, 0));
+    let dot = create_shown(rect(300, 300, 1, 1));
+    let _empty_above = create_shown(rect(300, 300, 0, 0));
+
+    let hit = |x, y| server.hit_test(DesktopPoint::new(x, y), HitStart::Front);
+    let on = |window: WindowKey, x, y| WindowHit {
+        wid: window.1,
+        owner: Some(app.id),
+        point: WindowPoint::new(x, y),
+    };
+    // Only the part that is on the desktop can be pressed.
+    assert_eq!(hit(0, 100), Some(on(left, 30, 0)));
+    assert_eq!(hit(20, 100), None);
+    assert_eq!(hit(300, 300), Some(on(dot, 0, 0)));
+    for (x, y) in [(301, 300), (300, 301), (120, 120), (0, 799)] {
+        assert_eq!(hit(x, y), None, "{x},{y}");
+    }
 }
 
 /// The sizes in pixels that windows were reported to have.

@@ -95,8 +95,11 @@ pub(crate) const fn rect(x: i32, y: i32, width: u32, height: u32) -> DesktopRect
 }
 
 pub(crate) fn create(server: &mut Server, client: Client, width: u32, height: u32) -> WindowKey {
+    create_at(server, client, rect(0, 0, width, height))
+}
+
+pub(crate) fn create_at(server: &mut Server, client: Client, bounds: DesktopRect) -> WindowKey {
     let mut fx = Effects::default();
-    let bounds = rect(0, 0, width, height);
     let wid = server.create_window(client.id, client.pid, bounds, &mut fx);
     (client.pid, wid.expect("created"))
 }

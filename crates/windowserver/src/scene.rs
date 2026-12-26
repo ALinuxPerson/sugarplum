@@ -511,6 +511,18 @@ mod tests {
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
     }
 
+    #[test]
+    fn a_window_off_screen_or_with_no_extent_is_drawn_where_it_is() {
+        let layout = Layout::at_scale(Size::from((2560, 1600)), DESKTOP, 2.0);
+        for (window, drawn) in [
+            (DesktopRect::new(-30, 790, 50, 40), rect(-60, 1580, 100, 80)),
+            (DesktopRect::new(300, 300, 1, 1), rect(600, 600, 2, 2)),
+            (DesktopRect::new(300, 300, 0, 0), rect(600, 600, 0, 0)),
+        ] {
+            assert_eq!(layout.rect_to_output(window), drawn);
+        }
+    }
+
     const BAR: DesktopRect = DesktopRect::new(0, 0, 1280, 24);
 
     fn title(x: f32, width: f32) -> MenuBarRect {

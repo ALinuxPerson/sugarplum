@@ -13,8 +13,7 @@ use std::path::{Path, PathBuf};
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use sugarplum_ipc::{MessageDecoder, ServerMessage, encode};
 use sugarplum_models::{ConnectionId, PortHandle};
-use sugarplum_windowserver_base::mach::{Delivery, Outgoing};
-use sugarplum_windowserver_base::{Backings, WindowServer};
+use sugarplum_windowserver_base::{Backings, Delivery, Outgoing, WindowServer};
 
 /// The most messages a client may leave unread before it is disconnected.
 const QUEUE_LIMIT: usize = 256;

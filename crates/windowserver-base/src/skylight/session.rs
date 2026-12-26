@@ -1,0 +1,748 @@
+//! Apple's session-level routines: which notifications a connection wants, the application a client registers, the front
+//! process, and the state of the displays.
+//!
+//! What the server tells of the display, and the seeds of its configuration, are in `display_state`.
+
+mod display_state;
+
+use sugarplum_models::{
+    AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
+};
+use sugarplum_skylight_protocol::connection::bool_reply;
+use sugarplum_skylight_protocol::connection::event_stream::NotificationRecord;
+use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::session::{
+    ArrayReply, CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
+    GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices, GetDisplaySystemState,
+    GetDockRectWithReasonReply, GetMenuBarAutohideEnabled, GetSpaceManagementModeReply,
+    GetSystemUIHasRTLDirectionReply, GetWindowServerTimebaseReply, NotifyKind,
+    PackagesEnableConnectionOcclusionNotifications,
+    PackagesEnableConnectionOcclusionNotificationsReply,
+    PackagesEnableConnectionWindowModificationNotifications,
+    PackagesEnableConnectionWindowModificationNotificationsReply, PostBroadcastNotification,
+    ProcessNotificationMask, RECORDED_DEVICES, ServerMightHaveAccelerationReply,
+    SessionDeathWatchPortReply, SetConnectionNotifyInterests, SetDockRectWithReason,
+    SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
+    SetProcessNotifyInterests, SetUniversalOwner, Word,
+};
+
+use crate::skylight::request::{Answer, done, reply};
+use crate::{Application, Backings, DockPlace, Outgoing, WindowServer};
+
+pub(crate) use display_state::system_state;
+
+const PROC_NOT_FOUND: ReturnCode = ReturnCode::PROC_NOT_FOUND;
+const PARAM_ERR: ReturnCode = ReturnCode::PARAM_ERR;
+
+impl<B: Backings> WindowServer<B> {
+    /// `SetProcessNotifyInterests`: kept on the connection. They count for every connection of the process.
+    pub(crate) fn set_process_interests(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        request: SetProcessNotifyInterests,
+        fx: &mut Outgoing,
+    ) -> Answer {
+        let SetProcessNotifyInterests { option, kinds } = request;
+        if let Some(app) = self.connections.app_mut(client) {
+            app.process_interests = (option, kinds);
+        }
+        let clients: Vec<_> = self
+            .connections
+            .apps()
+            .map(|(id, pid, _)| (id, pid))
+            .collect();
+        for (sibling, _) in clients.into_iter().filter(|&(_, of)| of == pid) {
+            self.wake_for_waiting(sibling, pid, fx);
+        }
+        done::<SetProcessNotifyInterests>()
+    }
+
+    /// `SetConnectionNotifyInterests`: kept on the connection.
+    pub(crate) fn set_connection_interests(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        request: SetConnectionNotifyInterests,
+        fx: &mut Outgoing,
+    ) -> Answer {
+        if let Some(app) = self.connections.app_mut(client) {
+            app.connection_interests = request.kinds;
+        }
+        self.wake_for_waiting(client, pid, fx);
+        done::<SetConnectionNotifyInterests>()
+    }
+
+    /// `SetGestureEventSubmask`: kept on the connection.
+    pub(crate) fn set_gesture_mask(
+        &mut self,
+        client: ConnectionId,
+        request: SetGestureEventSubmask,
+    ) -> Answer {
+        if let Some(app) = self.connections.app_mut(client) {
+            app.gesture_mask = request.mask;
+        }
+        done::<SetGestureEventSubmask>()
+    }
+
+    /// `PackagesEnableConnectionWindowModificationNotifications`: kept on the connection.
+    pub(crate) fn enable_window_modification(
+        &mut self,
+        client: ConnectionId,
+        switch: PackagesEnableConnectionWindowModificationNotifications,
+    ) -> Answer {
+        let Some(app) = self.connections.app_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        app.window_modification = switch.enable != Word(0);
+        // True until a window of the connection has been modified, which nothing records yet.
+        reply(ReplyMessage::encode(
+            &PackagesEnableConnectionWindowModificationNotificationsReply { value: true },
+        ))
+    }
+
+    /// `PackagesEnableConnectionOcclusionNotifications`: kept on the connection.
+    pub(crate) fn enable_occlusion(
+        &mut self,
+        client: ConnectionId,
+        switch: PackagesEnableConnectionOcclusionNotifications,
+    ) -> Answer {
+        let Some(app) = self.connections.app_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        app.occlusion = switch.enable != Word(0);
+        // False until a window of the connection has been occluded, which nothing records yet.
+        reply(ReplyMessage::encode(
+            &PackagesEnableConnectionOcclusionNotificationsReply { value: false },
+        ))
+    }
+
+    /// `GetDockRectWithReason`.
+    pub(crate) fn dock_rect(&self) -> Answer {
+        let DockPlace {
+            rect,
+            reason,
+            orientation,
+        } = self.dock_place();
+        reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
+            rect,
+            reason,
+            orientation,
+        }))
+    }
+
+    /// `SetDockRectWithReason`: kept until the connection closes. As on Big Sur, any client may say where the Dock is.
+    pub(crate) fn set_dock_rect(
+        &mut self,
+        client: ConnectionId,
+        set: SetDockRectWithReason,
+    ) -> Answer {
+        let SetDockRectWithReason {
+            rect,
+            reason,
+            orientation,
+        } = set;
+        tracing::info!(cid = client.0, ?rect, ?reason, ?orientation, "Dock place");
+        let place = DockPlace {
+            rect,
+            reason,
+            orientation,
+        };
+        self.set_dock_place(client, place);
+        done::<SetDockRectWithReason>()
+    }
+
+    /// `SetNotifications`: change the notification word of the sender's own application.
+    pub(crate) fn set_notifications(
+        &mut self,
+        client: ConnectionId,
+        set: &SetNotifications,
+    ) -> Answer {
+        let Some((owner, _)) = self.connections.application(set.psn) else {
+            return reply(ReplyMessage::encode(&SetNotificationsReply {
+                status: PROC_NOT_FOUND,
+                word: ProcessNotificationMask::empty(),
+            }));
+        };
+        if owner != client {
+            return reply(ReplyMessage::encode(&SetNotificationsReply {
+                status: PARAM_ERR,
+                word: ProcessNotificationMask::empty(),
+            }));
+        }
+        let Some(app) = self.connections.app_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        app.notifications = set.apply(app.notifications);
+        reply(ReplyMessage::encode(&SetNotificationsReply {
+            status: ReturnCode::SUCCESS,
+            word: app.notifications,
+        }))
+    }
+
+    /// `GetDisplaySystemState`. The client sends the seed of the state it has cached. Equal to ours: nothing changed, an
+    /// empty array. Otherwise the state of the session's display.
+    pub(crate) fn display_state(&mut self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
+        let config = self.display();
+        let seeds = self.display_description.seeds(config);
+        let full = ask.seed != seeds.state;
+        tracing::debug!(
+            "display system state pid={} cached_seed={} seed={} answer={}",
+            pid.0,
+            ask.seed,
+            seeds.state,
+            if full { "full" } else { "unchanged" }
+        );
+        let state = if full {
+            display_state::system_state(config, seeds).encode()
+        } else {
+            Vec::new()
+        };
+        reply(ReplyMessage::encode(
+            &ArrayReply::<GetDisplaySystemState>::new(state),
+        ))
+    }
+
+    /// `EventAppUnresponsiveStatus`: every app that is connected takes its events, as far as this server knows. Status 1001
+    /// for a process that has registered no application.
+    pub(crate) fn unresponsive_status(&self, ask: EventAppUnresponsiveStatus) -> Answer {
+        reply(if self.connections.application(ask.psn).is_some() {
+            ReplyMessage::encode(&EventAppUnresponsiveStatusReply::default())
+        } else {
+            let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
+            status_reply(EventAppUnresponsiveStatus::ID, code)
+        })
+    }
+
+    /// `PostBroadcastNotification`: a notification for every connection, the sender's too. Only the universal owner may post
+    /// one, of the kinds that are for clients.
+    pub(crate) fn broadcast(
+        &mut self,
+        client: ConnectionId,
+        post: PostBroadcastNotification,
+        fx: &mut Outgoing,
+    ) -> Answer {
+        let PostBroadcastNotification { kind, payload } = post;
+        if !(self.is_universal_owner(client) && NotifyKind::BROADCASTS.contains(&kind)) {
+            peer_warn!(
+                self,
+                client,
+                "broadcast refused",
+                cid = client.0,
+                kind = kind.0,
+                "PostBroadcastNotification refused: not the universal owner, or a kind that is not for clients"
+            );
+            return reply(status_reply(
+                PostBroadcastNotification::ID,
+                ReturnCode::CG_FAILURE,
+            ));
+        }
+        let sequence = self.session.next_notification();
+        tracing::debug!(
+            cid = client.0,
+            kind = kind.0,
+            bytes = payload.len(),
+            "broadcast"
+        );
+        let notification = NotificationRecord {
+            kind,
+            sequence,
+            payload,
+        };
+        self.queue_notification(&notification, &mut fx.deliveries);
+        done::<PostBroadcastNotification>()
+    }
+
+    /// `SetUniversalOwner`. Apple's server also wants an entitlement, which this one cannot see. Being the universal owner
+    /// lets a connection broadcast; on Big Sur it lets it change every window too.
+    pub(crate) fn set_universal_owner(&mut self, client: ConnectionId) -> Answer {
+        if !self.claim_universal_owner(client) {
+            peer_warn!(
+                self,
+                client,
+                "second universal owner",
+                cid = client.0,
+                "SetUniversalOwner refused: another connection is the universal owner"
+            );
+            return reply(status_reply(SetUniversalOwner::ID, ReturnCode::CG_FAILURE));
+        }
+        done::<SetUniversalOwner>()
+    }
+
+    /// Record the application a client registers. The stub refuses a pid that is not the connection's.
+    pub(crate) fn create_application(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        new: CreateApplication,
+    ) -> Answer {
+        // The psn is chosen by the client (LaunchServices hands them out): in the four recordings it is `0:N*0x1001` with N
+        // counting up by one for each application that registers, unrelated to pid or connection, so the server cannot derive
+        // it. It checks only that the psn is none of the reserved values and not another connection's.
+        let reserved = new.psn.high == 0 && new.psn.low <= ProcessSerialNumber::CURRENT_PROCESS.low;
+        if new.pid != pid
+            || reserved
+            || self
+                .connections
+                .application(new.psn)
+                .is_some_and(|(owner, _)| owner != client)
+        {
+            peer_warn!(self, client, "CreateApplication refused", pid = pid.0, app_pid = new.pid.0, psn = %new.psn, "CreateApplication refused");
+            return Err(MigError::BadArguments);
+        }
+        let Some(app) = self.connections.app_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        tracing::info!(pid = pid.0, psn = %new.psn, name = %new.name, "Mach application");
+        app.application = Some(Application {
+            psn: new.psn,
+            name: new.name,
+        });
+        done::<CreateApplication>()
+    }
+
+    /// Make a registered process the front process. `kCurrentProcess` names the sender.
+    pub(crate) fn set_front_process(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        front: &SetFrontProcess,
+        fx: &mut Outgoing,
+    ) -> Answer {
+        let target = if front.psn == ProcessSerialNumber::CURRENT_PROCESS {
+            pid
+        } else {
+            let Some((_, target)) = self.connections.application(front.psn) else {
+                peer_warn!(self, client, "SetFrontProcess for an unknown process", cid = client.0, psn = %front.psn, "SetFrontProcess for an unknown process");
+                // `procNotFound` is the Carbon status for a psn nobody registered (as `SetNotifications` answers it), not a
+                // MIG error.
+                return Ok(Some(sugarplum_skylight_protocol::message::status_reply(
+                    SetFrontProcess::ID,
+                    PROC_NOT_FOUND,
+                )));
+            };
+            target
+        };
+        let options = FrontOptions::from_bits_retain(front.options.0);
+        self.request_activation(pid, target, options, fx);
+        self.tell_clients(fx);
+        done::<SetFrontProcess>()
+    }
+}
+
+/// `GetMenuBarAutohideEnabled`: the bar never hides.
+pub(crate) fn menu_bar_autohide() -> Answer {
+    reply(bool_reply::<GetMenuBarAutohideEnabled>(false))
+}
+
+/// `GetSpaceManagementMode`: the mode is 1 in every recording.
+pub(crate) fn space_management_mode() -> Answer {
+    reply(ReplyMessage::encode(&GetSpaceManagementModeReply {
+        mode: 1,
+    }))
+}
+
+/// `ServerMightHaveAcceleration`: it has none.
+pub(crate) fn acceleration() -> Answer {
+    reply(ReplyMessage::encode(&ServerMightHaveAccelerationReply {
+        accelerated: false,
+    }))
+}
+
+/// `GetAppearanceTheme`.
+pub(crate) fn appearance_theme() -> Answer {
+    reply(ReplyMessage::encode(&GetAppearanceThemeReply {
+        theme: AppearanceTheme::LIGHT,
+    }))
+}
+
+/// `GetSystemUIHasRTLDirection`.
+pub(crate) fn rtl_direction() -> Answer {
+    reply(ReplyMessage::encode(&GetSystemUIHasRTLDirectionReply {
+        rtl: false,
+    }))
+}
+
+/// `GetWindowServerTimebase`.
+pub(crate) fn timebase() -> Answer {
+    reply(ReplyMessage::encode(&GetWindowServerTimebaseReply {
+        numerator: 1,
+        denominator: 1,
+    }))
+}
+
+/// `GetDebugOptions`: none is set.
+pub(crate) fn debug_options() -> Answer {
+    reply(ReplyMessage::encode(&GetDebugOptionsReply {
+        options: Word(0),
+    }))
+}
+
+/// `SessionDeathWatchPort`. Provisional: the relay's session port dies with the relay, which ends the session here.
+pub(crate) fn death_watch_port() -> Answer {
+    reply(ReplyMessage::encode(&SessionDeathWatchPortReply {
+        port: PortHandle::SESSION,
+    }))
+}
+
+/// `GetDevices`. Provisional: the Big Sur reference VM's device list, replayed as recorded.
+pub(crate) fn devices() -> Answer {
+    reply(ReplyMessage::encode(&ArrayReply::<GetDevices>::new(
+        RECORDED_DEVICES,
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_ipc::ServerMessage;
+    use sugarplum_models::{DesktopSize, DisplayChangedSeed, DisplayScale, PortKind};
+    use sugarplum_skylight_protocol::connection::DisplayChangedSeedCheckValidity;
+    use sugarplum_skylight_protocol::message::Message;
+    use sugarplum_skylight_protocol::session::display_state::{
+        DisplayStateSeed, DisplaySystemState,
+    };
+
+    use super::*;
+    use crate::skylight::request::tests::{
+        NoPixels, call, code, effects, new_client, reply_payload, retcode, sender, server,
+    };
+    use crate::{Config, WindowServer};
+
+    #[test]
+    fn a_changed_display_configuration_gets_new_seeds_and_the_old_ones_are_refused() {
+        let ask_state = |server: &mut WindowServer<NoPixels>, client, cached| {
+            let ask = GetDisplaySystemState {
+                seed: DisplayStateSeed(cached),
+            };
+            let reply = call(
+                server,
+                client,
+                sender(30, 2),
+                PortKind::Session,
+                &RequestMessage::encode(&ask),
+            );
+            let message = Message::parse(&reply).unwrap();
+            match message.region(0).unwrap() {
+                [] => None,
+                state => Some(DisplaySystemState::decode(state).unwrap()),
+            }
+        };
+        let is_current = |server: &mut WindowServer<NoPixels>, client, seed| {
+            let ask = DisplayChangedSeedCheckValidity {
+                seed: DisplayChangedSeed(seed),
+            };
+            let reply = call(
+                server,
+                client,
+                sender(30, 3),
+                PortKind::Connection,
+                &RequestMessage::encode(&ask),
+            );
+            reply[36] != 0
+        };
+        let mut server = server();
+        // Nothing the server offers changes the configuration of a session yet.
+        let config = Config {
+            desktop: DesktopSize::new(1440, 900),
+            scale: DisplayScale::new(2),
+            hotkeys: false,
+        };
+        let first = server.display();
+        server.config = config;
+        let client = new_client(&mut server, 30);
+        // Whichever request comes first after the change sees it.
+        assert!(!is_current(&mut server, client, 4));
+        assert!(is_current(&mut server, client, 5));
+        let state = ask_state(&mut server, client, 8).expect("the cached state is out of date");
+        assert_eq!(state.seeds.state, DisplayStateSeed(9));
+        assert_eq!(state.seeds.changed, DisplayChangedSeed(5));
+        let mode = state.displays[0].mode().unwrap();
+        assert_eq!(mode.size, DesktopSize::new(1440, 900));
+        assert_eq!(
+            (mode.pixel_size.width, mode.pixel_size.height),
+            (2880, 1800)
+        );
+        // Asking again changes nothing, and going back to the first configuration is a change too.
+        assert_eq!(ask_state(&mut server, client, 9), None);
+        assert!(is_current(&mut server, client, 5));
+        let seeds = server.display_description.seeds(first);
+        assert_eq!(
+            (seeds.state, seeds.changed),
+            (DisplayStateSeed(10), DisplayChangedSeed(6))
+        );
+    }
+
+    fn create_application(pid: u32, low: u32) -> CreateApplication {
+        CreateApplication {
+            psn: ProcessSerialNumber { high: 0, low },
+            pid: Pid(pid),
+            name: "Calculator".into(),
+            constants: [Word(0x186a6), Word(0x2030), Word(3)],
+            trailer: [Word(0), Word(0), Word(0x10)],
+        }
+    }
+
+    #[test]
+    fn a_registered_application_can_be_made_the_front_process() {
+        let mut server = server();
+        let client = new_client(&mut server, 30);
+        let other = new_client(&mut server, 31);
+        let app = create_application(30, 0x34034);
+        let reply = call(
+            &mut server,
+            client,
+            sender(30, 2),
+            PortKind::Connection,
+            &RequestMessage::encode(&app),
+        );
+        assert_eq!(retcode(&reply), 0);
+        assert_eq!(
+            server
+                .connections
+                .app(client)
+                .unwrap()
+                .application
+                .as_ref()
+                .unwrap()
+                .name,
+            "Calculator"
+        );
+        // Another process cannot register the same number, or a pid that is not its own.
+        let again = create_application(31, 0x34034);
+        let reply = call(
+            &mut server,
+            other,
+            sender(31, 2),
+            PortKind::Connection,
+            &RequestMessage::encode(&again),
+        );
+        assert_eq!(retcode(&reply), code(MigError::BadArguments));
+        let wrong = create_application(99, 0x35035);
+        let reply = call(
+            &mut server,
+            other,
+            sender(31, 3),
+            PortKind::Connection,
+            &RequestMessage::encode(&wrong),
+        );
+        assert_eq!(retcode(&reply), code(MigError::BadArguments));
+
+        assert_eq!(server.active_pid(), None);
+        let front = SetFrontProcess {
+            psn: app.psn,
+            options: Word(0),
+            window: Word(0),
+        };
+        let fx = effects(
+            &mut server,
+            client,
+            sender(30, 4),
+            PortKind::Connection,
+            &RequestMessage::encode(&front),
+        );
+        // The activation is queued for the app as an event, and its event port is woken, ahead of the reply.
+        assert!(matches!(
+            fx.deliveries[0].message,
+            ServerMessage::MachWake {
+                port: PortHandle(3)
+            }
+        ));
+        assert!(!server.app_connection(client).unwrap().events.is_empty());
+        assert_eq!(retcode(reply_payload(fx.deliveries.last().unwrap())), 0);
+        assert_eq!(server.active_pid(), Some(Pid(30)));
+        // An unknown number is refused, and kCurrentProcess names the sender.
+        let unknown = SetFrontProcess {
+            psn: ProcessSerialNumber { high: 0, low: 7 },
+            ..front
+        };
+        let reply = call(
+            &mut server,
+            client,
+            sender(30, 5),
+            PortKind::Connection,
+            &RequestMessage::encode(&unknown),
+        );
+        assert_eq!(
+            (reply.len(), retcode(&reply)),
+            (36, -600),
+            "procNotFound, a Carbon status"
+        );
+        let current = SetFrontProcess {
+            psn: ProcessSerialNumber::CURRENT_PROCESS,
+            ..front
+        };
+        let _ = effects(
+            &mut server,
+            other,
+            sender(31, 6),
+            PortKind::Connection,
+            &RequestMessage::encode(&current),
+        );
+        assert_eq!(server.active_pid(), Some(Pid(31)));
+    }
+
+    #[test]
+    fn the_notification_word_and_the_interests_are_kept_on_the_connection() {
+        let mut server = server();
+        let client = new_client(&mut server, 30);
+        let app = create_application(30, 0x34034);
+        let _ = call(
+            &mut server,
+            client,
+            sender(30, 2),
+            PortKind::Connection,
+            &RequestMessage::encode(&app),
+        );
+        for (set, answered) in [(0xd000, 0xd010), (0x20d000, 0x20d010), (0xc000, 0x20d010)] {
+            let request = SetNotifications {
+                psn: app.psn,
+                set: ProcessNotificationMask::from_bits_retain(set),
+                clear: ProcessNotificationMask::empty(),
+            };
+            let reply = call(
+                &mut server,
+                client,
+                sender(30, 3),
+                PortKind::Connection,
+                &RequestMessage::encode(&request),
+            );
+            let message = Message::parse(&reply).unwrap();
+            assert_eq!(
+                u32::from_le_bytes(message.body[12..16].try_into().unwrap()),
+                answered
+            );
+        }
+        assert_eq!(
+            server.connections.app(client).unwrap().notifications,
+            ProcessNotificationMask::from_bits_retain(0x20d010)
+        );
+        // An unknown process, and a process of another connection.
+        let unknown = SetNotifications {
+            psn: ProcessSerialNumber { high: 0, low: 9 },
+            set: ProcessNotificationMask::from_bits_retain(1),
+            clear: ProcessNotificationMask::empty(),
+        };
+        let reply = call(
+            &mut server,
+            client,
+            sender(30, 4),
+            PortKind::Connection,
+            &RequestMessage::encode(&unknown),
+        );
+        assert_eq!(retcode(&reply), -600);
+        let other = new_client(&mut server, 31);
+        let foreign = SetNotifications {
+            psn: app.psn,
+            set: ProcessNotificationMask::from_bits_retain(1),
+            clear: ProcessNotificationMask::empty(),
+        };
+        let reply = call(
+            &mut server,
+            other,
+            sender(31, 5),
+            PortKind::Connection,
+            &RequestMessage::encode(&foreign),
+        );
+        assert_eq!(retcode(&reply), -50);
+
+        let interests = SetConnectionNotifyInterests {
+            kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0x388)],
+        };
+        let reply = call(
+            &mut server,
+            client,
+            sender(30, 6),
+            PortKind::Connection,
+            &RequestMessage::encode(&interests),
+        );
+        assert_eq!(retcode(&reply), 0);
+        let process = SetProcessNotifyInterests {
+            option: Word(2),
+            kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0xc8)],
+        };
+        let fx = effects(
+            &mut server,
+            client,
+            sender(30, 8),
+            PortKind::Connection,
+            &RequestMessage::encode(&process),
+        );
+        // It is answered like its sibling: a bare 36-byte success, which the client waits for.
+        let [reply] = &fx.deliveries[..] else {
+            panic!("expected the reply, got {:?}", fx.deliveries);
+        };
+        let reply = reply_payload(reply);
+        assert_eq!((reply.len(), retcode(reply)), (36, 0));
+        let app = server.connections.app(client).unwrap();
+        assert_eq!(app.connection_interests, interests.kinds);
+        assert_eq!(app.process_interests, (Word(2), process.kinds));
+        let mask = SetGestureEventSubmask {
+            mask: sugarplum_skylight_protocol::session::GestureMask(0x6000_0000_0000_0100),
+        };
+        let _ = call(
+            &mut server,
+            client,
+            sender(30, 7),
+            PortKind::Connection,
+            &RequestMessage::encode(&mask),
+        );
+        assert_eq!(
+            server.connections.app(client).unwrap().gesture_mask,
+            mask.mask
+        );
+    }
+
+    #[test]
+    fn a_process_notify_interest_is_answered_with_a_status() {
+        let mut server = server();
+        let client = new_client(&mut server, 30);
+        let process = SetProcessNotifyInterests {
+            option: Word(0),
+            kinds: Vec::new(),
+        };
+        let fx = effects(
+            &mut server,
+            client,
+            sender(30, 9),
+            PortKind::Connection,
+            &RequestMessage::encode(&process),
+        );
+        let [reply] = &fx.deliveries[..] else {
+            panic!("expected the reply");
+        };
+        assert_eq!(reply_payload(reply).len(), 36);
+    }
+
+    #[test]
+    fn the_dock_and_session_answers_come_from_the_servers_state() {
+        use sugarplum_skylight_protocol::session::{GetDockRectWithReason, GetSpaceManagementMode};
+        let mut server = server();
+        let client = new_client(&mut server, 30);
+        let dock = server.dock_place();
+        let reply = call(
+            &mut server,
+            client,
+            sender(30, 2),
+            PortKind::Connection,
+            &RequestMessage::encode(&GetDockRectWithReason),
+        );
+        let expected = ReplyMessage::encode(&GetDockRectWithReasonReply {
+            rect: dock.rect,
+            reason: dock.reason,
+            orientation: dock.orientation,
+        });
+        assert_eq!(reply, expected);
+        let reply = call(
+            &mut server,
+            client,
+            sender(30, 3),
+            PortKind::Connection,
+            &RequestMessage::encode(&GetSpaceManagementMode),
+        );
+        assert_eq!(
+            reply,
+            ReplyMessage::encode(&GetSpaceManagementModeReply { mode: 1 })
+        );
+    }
+}

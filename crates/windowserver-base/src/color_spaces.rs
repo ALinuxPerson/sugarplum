@@ -5,7 +5,7 @@ use sugarplum_skylight_protocol::connection::{
     RECORDED_COLOR_SPACES, SerializedColorSpace, recorded_color_space,
 };
 
-use crate::mach::limits::{MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES};
+use crate::limits::{MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES};
 
 /// The color spaces clients registered (`RegisterColorSpace`) besides the recorded ones. The registry is the session's and
 /// keeps them for good, as any client may later ask for one by its identifier.

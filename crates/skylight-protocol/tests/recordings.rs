@@ -236,7 +236,7 @@ fn forwarded(exchange: &Exchange) -> Forwarded {
     Forwarded::Whole(data)
 }
 
-/// The largest amounts of state one recorded client made the server hold: the evidence for the `mach::limits`
+/// The largest amounts of state one recorded client made the server hold: the evidence for the `limits`
 /// module of `sugarplum-windowserver-base`.
 #[derive(Default)]
 struct Maxima {

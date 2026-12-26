@@ -3,8 +3,7 @@
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{BufferGeneration, FrameNumber, PixelScale, PixelSize, Stride};
 
-use crate::mach::Outgoing;
-use crate::{Backings, WindowKey, WindowServer};
+use crate::{Backings, Outgoing, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Take a frame an app drew into its buffer file: `size` pixels, with `stride` bytes per row or packed for 0. The file is

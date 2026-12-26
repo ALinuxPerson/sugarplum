@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode};
 use sugarplum_models::{ScreenshotError, ScreenshotFlags};
-use sugarplum_windowserver_base::mach::FileName;
+use sugarplum_windowserver_base::FileName;
 
 /// What to ask a running server for.
 #[derive(Debug, clap::Subcommand)]

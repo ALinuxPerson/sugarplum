@@ -16,20 +16,25 @@ use sugarplum_skylight_protocol::transaction::Opcode;
 
 use crate::background::Background;
 use crate::color_spaces::ColorSpaces;
+use crate::connection::Connections;
 use crate::display_description::DisplayDescription;
+use crate::front_report::FrontReports;
 use crate::groups::OrderingGroups;
 use crate::input::{Keyboard, Target};
 use crate::key_focus::KeyFocusStack;
-use crate::mach::{FrontReports, MachConnection, Memory, Outgoing, SessionState, tools};
+use crate::memory::Memory;
 use crate::menu_bar::{self, MenuBars};
 use crate::pointer::Pointer;
-use crate::sessions::Connections;
+use crate::session::SessionState;
 use crate::spaces::Spaces;
 use crate::stacking::Stacking;
 use crate::status_items::StatusItems;
 use crate::structural_regions::StructuralRegion;
 use crate::window::Windows;
-use crate::{Backings, DockPlace, Event, Input, MenuBarView, Window, WindowKey};
+use crate::{
+    AppConnection, Backings, DockPlace, Event, Input, MenuBarView, Outgoing, Window, WindowKey,
+    tools,
+};
 
 /// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
 pub const FADE_STEP: std::time::Duration = std::time::Duration::from_millis(34);
@@ -224,9 +229,9 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
-    /// What a Mach client has told the server and made it hold, or `None` for a connection that is no app's.
-    pub fn mach_connection(&self, client: ConnectionId) -> Option<&MachConnection> {
-        self.connections.mach(client)
+    /// What a client has told the server and made it hold, or `None` for a connection that is no app's.
+    pub fn app_connection(&self, client: ConnectionId) -> Option<&AppConnection> {
+        self.connections.app(client)
     }
 
     /// The structural regions clients added, in id order.
@@ -560,82 +565,5 @@ impl<B: Backings> WindowServer<B> {
     /// already.
     pub(crate) fn register(&mut self, client: ConnectionId, pid: Pid) -> bool {
         self.connections.register(client, pid)
-    }
-
-    /// Remove a connection and its windows.
-    pub(crate) fn remove_connection(&mut self, client: ConnectionId, fx: &mut Outgoing) {
-        let Some(pid) = self.connections.disconnect(client) else {
-            return;
-        };
-        self.universal_owner.take_if(|owner| *owner == client);
-        self.dock_place.take_if(|(owner, _)| *owner == client);
-        self.spaces.forget_connection(client);
-        self.background.remove_client(client);
-        self.key_focus_disconnected(client, fx);
-        let bar_changed = self.menu_bars.disconnect(client);
-        if bar_changed {
-            fx.redraw = true;
-        }
-        let released = self.windows.remove_owned_by(client);
-        tracing::info!(
-            cid = client.0,
-            pid = pid.0,
-            windows = released.len(),
-            "window released at disconnect"
-        );
-        let any_released = !released.is_empty();
-        for win in released {
-            let key = win.key();
-            self.spaces.forget_window(key.1);
-            self.groups.detach_all(key);
-            self.backings.discard(key);
-            fx.events.push(Event::WindowReleased(Box::new(win)));
-        }
-        if any_released {
-            self.stacking.retain(&self.windows);
-            self.status_items.retain(|key| self.windows.contains(key));
-            fx.redraw = true;
-        }
-        if any_released || bar_changed {
-            self.layout_status(None, fx);
-        }
-        if !self.connections.is_connected(pid) {
-            fx.events.push(Event::ProcessLeft(pid));
-            if self.connections.active == Some(pid) {
-                self.connections.active = None;
-                if let Some((next, _)) = self.front_window() {
-                    self.activate(next, fx);
-                } else {
-                    self.key_focus_front_changed(fx);
-                }
-                fx.redraw = true;
-            }
-        }
-    }
-
-    /// Give an app the menu bar and keyboard. `false` if it already had them.
-    pub(crate) fn activate(&mut self, pid: Pid, fx: &mut Outgoing) -> bool {
-        if self.connections.active == Some(pid) {
-            return false;
-        }
-        let previous = self.connections.active.replace(pid);
-        self.connections.key_focus = None;
-        tracing::info!(pid = pid.0, ?previous, "app activated");
-        self.key_focus_front_changed(fx);
-        // The bar follows the front app.
-        if let Some(client) = self.connections.client_for(pid)
-            && self.menu_bars.set_owner(client)
-        {
-            tracing::debug!(pid = pid.0, cid = client.0, "menu bar owner");
-            // The owner's record decides how much of the bar the status items get.
-            self.layout_status(None, fx);
-        }
-        let told = previous.map(|previous| (previous, false));
-        for (pid, active) in told.into_iter().chain([(pid, true)]) {
-            if let Some(to) = self.connections.client_for(pid) {
-                fx.events.push(Event::AppActivation { to, pid, active });
-            }
-        }
-        true
     }
 }

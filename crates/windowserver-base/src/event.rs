@@ -1,0 +1,66 @@
+//! What an operation reports to have happened.
+
+use sugarplum_models::{ConnectionId, DesktopRect, Pid, PixelSize};
+
+use crate::{InputEvent, KeyFocusNotice, Window, WindowKey};
+
+/// Something that a client is to be told, or that changes what is kept for a client. [`Outgoing`] has them in
+/// the order they happened.
+///
+/// [`Outgoing`]: crate::Outgoing
+#[derive(Debug)]
+pub(crate) enum Event {
+    /// Keyboard or pointer input for a connection.
+    Input {
+        /// The connection that gets it.
+        to: ConnectionId,
+        /// Its process.
+        pid: Pid,
+        /// The input.
+        event: InputEvent,
+    },
+    /// An app became the front app, or is not it any more.
+    AppActivation {
+        /// The connection that is told: the oldest of the process.
+        to: ConnectionId,
+        /// The process.
+        pid: Pid,
+        /// Whether it is in front now.
+        active: bool,
+    },
+    /// The menu bar has room for a status item that was not in it, or has no more room for one that was. A new item is not
+    /// in it until it is laid out, so one that fits is reported when it registers.
+    ///
+    /// Not reported for an item that asked for that ([`StatusItemFlags::UNREPORTED`](sugarplum_models::StatusItemFlags)),
+    /// nor when an item is no longer one.
+    StatusItemShown {
+        /// The item's window.
+        key: WindowKey,
+        /// The connection that owns it.
+        owner: ConnectionId,
+        /// Whether it is in the bar now.
+        shown: bool,
+    },
+    /// The server gave a status item its place in the menu bar.
+    StatusItemPlaced {
+        /// The item's window.
+        key: WindowKey,
+        /// The connection that owns it.
+        owner: ConnectionId,
+        /// Where the window is now.
+        rect: DesktopRect,
+    },
+    /// The keys or the typing focus went from one holder to another, which one of those it concerns is to be told.
+    KeyFocus(KeyFocusNotice),
+    /// The size its app draws a window at changed ([`Window::pixel_size`](crate::Window::pixel_size)).
+    WindowResized {
+        /// The window.
+        key: WindowKey,
+        /// Its size after this change. One call can make several, or go on to release the window.
+        size: PixelSize,
+    },
+    /// A window is gone, with all that was kept about it: its client released it, or disconnected.
+    WindowReleased(Box<Window>),
+    /// The last connection of a process closed.
+    ProcessLeft(Pid),
+}

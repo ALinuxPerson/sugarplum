@@ -39,9 +39,9 @@ if relay_probe_ids "$tmp/probe-short.log" > /dev/null; then fail 'a probe log wi
 # are prefixes of the probe's and must not match.
 ws=$tmp/windowserver.log
 cat > "$ws" <<'LOG'
-2026-12-21T12:00:01Z  INFO sugarplum_windowserver_base::mach::handshake: Mach connection pid=999 cid=65540 bundle=com.apple.other flags=0
-2026-12-21T12:00:02Z  INFO sugarplum_windowserver_base::mach::handshake: Mach connection pid=1234 cid=65538 bundle=org.sugarplum.probe flags=0
-2026-12-21T12:00:05Z  INFO sugarplum_windowserver_base: window released at disconnect cid=65540 pid=999 windows=0
+2026-12-21T12:00:01Z  INFO sugarplum_windowserver_base::skylight::handshake: Mach connection pid=999 cid=65540 bundle=com.apple.other flags=0
+2026-12-21T12:00:02Z  INFO sugarplum_windowserver_base::skylight::handshake: Mach connection pid=1234 cid=65538 bundle=org.sugarplum.probe flags=0
+2026-12-21T12:00:05Z  INFO sugarplum_windowserver_base::server: window released at disconnect cid=65540 pid=999 windows=0
 2026-12-21T12:00:05Z  INFO sugarplum_windowserver::ipc: client disconnected (remaining=2)
 LOG
 [[ $(relay_server_connected "$ws" 65538 1234) == *'pid=1234 cid=65538'* ]] || fail 'the probe connection line was not found'
@@ -52,7 +52,7 @@ done
 # The old check passed on any `client disconnected` line, and the log has one; the new one wants this connection's own.
 grep -q 'client disconnected' "$ws" || fail 'the doctored log lacks the line the old check accepted'
 if relay_server_disconnected "$ws" 65538 1234 > /dev/null; then fail "another client's disconnect passed for the probe"; fi
-echo '2026-12-21T12:00:06Z  INFO sugarplum_windowserver_base: window released at disconnect cid=65538 pid=1234 windows=1' >> "$ws"
+echo '2026-12-21T12:00:06Z  INFO sugarplum_windowserver_base::server: window released at disconnect cid=65538 pid=1234 windows=1' >> "$ws"
 [[ $(relay_server_disconnected "$ws" 65538 1234) == *'cid=65538 pid=1234'* ]] || fail 'the probe disconnect line was not found'
 if relay_server_disconnected "$ws" 65538 123 > /dev/null; then fail 'a pid prefix matched the disconnect'; fi
 # A disconnect line before the connection line is not the disconnect of that connection.
@@ -291,11 +291,11 @@ list() { # FILE PID WID ONSCREEN W H
 }
 base_log() {
     cat <<'LOG'
-INFO sugarplum_windowserver_base::mach::handshake: Mach connection pid=200 cid=65538 bundle=com.apple.calculator flags=0
+INFO sugarplum_windowserver_base::skylight::handshake: Mach connection pid=200 cid=65538 bundle=com.apple.calculator flags=0
 INFO sugarplum_windowserver_base::operations::frames: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=1
 INFO sugarplum_windowserver_base::operations::frames: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=2
 DEBUG sugarplum_windowserver::scene: texture upload pid=200 wid=100 width=232 height=321 upload_us=40
-WARN sugarplum_windowserver_base::mach::request: unhandled routine=HWCaptureWindowListToIOSurface id=29700
+WARN sugarplum_windowserver_base::skylight::request: unhandled routine=HWCaptureWindowListToIOSurface id=29700
 LOG
 }
 window() { apple_skylight_window_line "$logs/windowserver.log" "${1:-calculator}"; }
@@ -315,13 +315,13 @@ base_log > "$logs/windowserver.log"
 {
     base_log
     cat <<'LOG'
-DEBUG sugarplum_windowserver_base::mach::events: mach event wake pid=200 cid=65538
-DEBUG sugarplum_windowserver_base::mach::connection: mach event stream pid=200 cid=65538 records=3 bytes=1020 left=false
-DEBUG sugarplum_windowserver_base::mach::connection: mach event stream pid=200 cid=65538 records=0 bytes=0 left=false
-DEBUG sugarplum_windowserver_base::mach::events: mach event wake pid=200 cid=65538
-DEBUG sugarplum_windowserver_base::mach::events: mach event wake pid=2000 cid=65540
-DEBUG sugarplum_windowserver_base::mach::connection: mach event stream pid=2000 cid=65540 records=9 bytes=1 left=true
-DEBUG sugarplum_windowserver_base::mach::connection: mach event stream pid=200 cid=65538 records=12 bytes=4000 left=true
+DEBUG sugarplum_windowserver_base::event_queue: mach event wake pid=200 cid=65538
+DEBUG sugarplum_windowserver_base::skylight::connection: mach event stream pid=200 cid=65538 records=3 bytes=1020 left=false
+DEBUG sugarplum_windowserver_base::skylight::connection: mach event stream pid=200 cid=65538 records=0 bytes=0 left=false
+DEBUG sugarplum_windowserver_base::event_queue: mach event wake pid=200 cid=65538
+DEBUG sugarplum_windowserver_base::event_queue: mach event wake pid=2000 cid=65540
+DEBUG sugarplum_windowserver_base::skylight::connection: mach event stream pid=2000 cid=65540 records=9 bytes=1 left=true
+DEBUG sugarplum_windowserver_base::skylight::connection: mach event stream pid=200 cid=65538 records=12 bytes=4000 left=true
 LOG
 } > "$logs/windowserver.log"
 [[ $(events) == 'APPLE_SKYLIGHT_EVENTS app=calculator wakes=2 fetches=3 records=15' ]] || fail "event lines: $(events)"
@@ -329,7 +329,7 @@ LOG
 # The informational backing line counts the frames published for the Calculator pid's windows, nobody else's, and does not
 # change the verdict either.
 [[ $(backing) == 'APPLE_SKYLIGHT_BACKING app=calculator windows=0 frames=0 opaque=no' ]] || fail "no backing lines: $(backing)"
-frame() { echo "DEBUG sugarplum_windowserver_base::mach::backing: mach backing frame pid=$1 wid=$2 size=1280x24 rows=0..24 opaque_pixels=$3"; }
+frame() { echo "DEBUG sugarplum_windowserver_base::skylight::backing: mach backing frame pid=$1 wid=$2 size=1280x24 rows=0..24 opaque_pixels=$3"; }
 { base_log; frame 200 101 0; frame 200 101 0; frame 2000 102 7; } > "$logs/windowserver.log"
 [[ $(backing) == 'APPLE_SKYLIGHT_BACKING app=calculator windows=1 frames=2 opaque=no' ]] || fail "transparent backing frames: $(backing)"
 { base_log; frame 200 101 0; frame 200 103 30720; frame 200 101 0; } > "$logs/windowserver.log"
@@ -459,7 +459,7 @@ done
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=unhandled:SetWindowListAlpha' ]] || fail "TextEdit's unhandled routine: $(result)"
 # The layout the first app has, by the last of its own lines: a wrong or missing one degrades the result, and fails layout-de.
 layout() { apple_skylight_layout_line "$logs/windowserver.log"; }
-letters() { echo "DEBUG sugarplum_windowserver_base::mach::connection: key translation layout pid=$1 letters=$2"; }
+letters() { echo "DEBUG sugarplum_windowserver_base::skylight::connection: key translation layout pid=$1 letters=$2"; }
 use_layout() { # MODE [LAYOUT]: the mode's app, and the letters the runner expects, from its own lines
     unset SUGARPLUM_HARNESS_KEYBOARD_LAYOUT
     if (($# > 1)); then local SUGARPLUM_HARNESS_KEYBOARD_LAYOUT=$2; fi

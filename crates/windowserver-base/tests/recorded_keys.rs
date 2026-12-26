@@ -90,7 +90,7 @@ mod imp {
         }
     }
 
-    /// A server whose front app is a Mach client.
+    /// A server whose front app is a client.
     struct Session {
         server: WindowServer<NoPixels>,
         client: ConnectionId,

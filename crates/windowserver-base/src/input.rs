@@ -10,8 +10,7 @@ use sugarplum_models::{
     Modifiers, MouseButton, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
 };
 
-use crate::mach::Outgoing;
-use crate::{Backings, Event, Window, WindowKey, WindowServer};
+use crate::{Backings, Event, Outgoing, Window, WindowKey, WindowServer};
 
 use crate::menu_bar::bar_rect;
 
@@ -651,7 +650,7 @@ mod tests {
     use super::*;
     use sugarplum_models::{DesktopRect, EventMask, MouseButtons, OrderPlace, Pid};
 
-    use crate::mach::request::tests::server;
+    use crate::skylight::request::tests::server;
 
     const KEY_LEFTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTCTRL);
     const KEY_LEFTSHIFT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTSHIFT);

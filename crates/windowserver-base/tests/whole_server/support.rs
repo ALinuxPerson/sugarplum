@@ -34,8 +34,9 @@ use sugarplum_skylight_protocol::window::{
     MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, PropertyValue, SetWindowLevel,
     SetWindowListTags, SetWindowProperty, SetWindowResolution, ShapeWindow, TerminateWindow,
 };
-use sugarplum_windowserver_base::mach::Outgoing;
-use sugarplum_windowserver_base::{Backings, Config, Hotkey, Input, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{
+    Backings, Config, Hotkey, Input, Outgoing, WindowKey, WindowServer,
+};
 
 use crate::client;
 

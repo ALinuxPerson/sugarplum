@@ -5,8 +5,7 @@ use sugarplum_models::{
     WindowRole, WindowTags,
 };
 
-use crate::mach::Outgoing;
-use crate::{Backings, Event, Window, WindowKey, WindowServer};
+use crate::{Backings, Event, Outgoing, Window, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Create a window for `client` where it asks for it, on screen or not, on top of the windows of the default level. It is
@@ -180,7 +179,7 @@ mod tests {
     use sugarplum_models::PixelScale;
 
     use super::*;
-    use crate::mach::request::tests::{NoPixels, server};
+    use crate::skylight::request::tests::{NoPixels, server};
 
     /// A session with a window of 50 by 40 points.
     fn server_with_window() -> (WindowServer<NoPixels>, WindowKey) {

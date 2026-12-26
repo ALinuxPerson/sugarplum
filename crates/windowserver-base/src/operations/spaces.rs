@@ -69,8 +69,8 @@ mod tests {
     use sugarplum_models::{DisplayId, DisplayUuid, SpaceMask};
 
     use super::*;
-    use crate::mach::Outgoing;
-    use crate::mach::request::tests::server;
+    use crate::Outgoing;
+    use crate::skylight::request::tests::server;
 
     /// A full-screen Space, which no app can ask for as its connection's own.
     #[test]

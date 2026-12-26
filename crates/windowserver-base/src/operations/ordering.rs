@@ -5,8 +5,7 @@ use std::cmp::Ordering;
 
 use sugarplum_models::{FrontOptions, GroupOrdering, OrderPlace, Pid, WindowId, WindowLevel};
 
-use crate::mach::Outgoing;
-use crate::{Backings, WindowKey, WindowServer};
+use crate::{Backings, Event, Outgoing, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Make `target` the front app, as the process `pid` asked. Nothing happens if it is not connected.
@@ -299,6 +298,32 @@ impl<B: Backings> WindowServer<B> {
     /// Whether `key` is the front window of the active app, the one that receives the next key.
     pub(crate) fn is_active_front(&self, key: WindowKey) -> bool {
         self.connections.active == Some(key.0) && self.front_window() == Some(key)
+    }
+
+    /// Give an app the menu bar and keyboard. `false` if it already had them.
+    pub(crate) fn activate(&mut self, pid: Pid, fx: &mut Outgoing) -> bool {
+        if self.connections.active == Some(pid) {
+            return false;
+        }
+        let previous = self.connections.active.replace(pid);
+        self.connections.key_focus = None;
+        tracing::info!(pid = pid.0, ?previous, "app activated");
+        self.key_focus_front_changed(fx);
+        // The bar follows the front app.
+        if let Some(client) = self.connections.client_for(pid)
+            && self.menu_bars.set_owner(client)
+        {
+            tracing::debug!(pid = pid.0, cid = client.0, "menu bar owner");
+            // The owner's record decides how much of the bar the status items get.
+            self.layout_status(None, fx);
+        }
+        let told = previous.map(|previous| (previous, false));
+        for (pid, active) in told.into_iter().chain([(pid, true)]) {
+            if let Some(to) = self.connections.client_for(pid) {
+                fx.events.push(Event::AppActivation { to, pid, active });
+            }
+        }
+        true
     }
 
     /// After the active app's front window (see [`Self::is_active_front`]) left the screen, by being

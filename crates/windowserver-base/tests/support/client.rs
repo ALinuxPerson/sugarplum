@@ -7,8 +7,7 @@ use sugarplum_skylight_protocol::connection::event_stream::StreamRecord;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_windowserver_base::mach::Outgoing;
-use sugarplum_windowserver_base::{Backings, WindowServer};
+use sugarplum_windowserver_base::{Backings, Outgoing, WindowServer};
 
 pub(crate) fn send<B: Backings>(
     server: &mut WindowServer<B>,

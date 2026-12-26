@@ -39,7 +39,7 @@ pub const EVENT_FORMAT: u32 = 3;
 /// The id of an event's field.
 ///
 /// The named ones are the fields the server fills. Where a field comes from and what a sample holds is stated with each; the
-/// ones the samples show as constants are in the `mach::events` module of `sugarplum-windowserver-base`.
+/// ones the samples show as constants are in the `event_queue` module of `sugarplum-windowserver-base`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, derive_more::Display)]
 #[repr(transparent)]
 pub struct FieldId(pub u16);

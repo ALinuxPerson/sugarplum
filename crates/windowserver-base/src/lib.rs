@@ -2,7 +2,7 @@
 //! keyboard, menu bar and client sessions), and what the clients are told.
 //!
 //! The caller owns the sockets, the shared-memory mappings, the clock and the screen. It gives [`WindowServer`] each message
-//! of a client and each input, and carries out the [`Outgoing`](mach::Outgoing) that comes back.
+//! of a client and each input, and carries out the [`Outgoing`] that comes back.
 //!
 //! A request is answered by a handler, which changes the session with operations: typed methods that note what happened as
 //! `Event`s. Once an operation is over, `WindowServer::tell_clients` turns its events into messages.
@@ -23,38 +23,50 @@ macro_rules! peer_warn {
 mod background;
 mod backing;
 mod color_spaces;
+mod connection;
 mod display_description;
-mod events;
+mod event;
+mod event_queue;
+mod front_report;
 mod groups;
 mod input;
 mod key_focus;
-pub mod mach;
+pub mod limits;
+mod memory;
 mod menu_bar;
 mod operations;
+mod outgoing;
 mod pointer;
+mod presenter;
 mod server;
-mod sessions;
+mod session;
+mod skylight;
 mod spaces;
 mod stacking;
 mod status_items;
 mod structural_regions;
 mod surfaces;
+mod tools;
 mod transform;
 mod window;
 mod window_list;
 
 pub use backing::Backings;
+pub use connection::{AppConnection, Application, ServiceRequest};
+pub use front_report::FRONT_REPORT_TIMEOUT;
 pub use input::{Hotkey, Input, is_modifier};
 pub use menu_bar::MenuBarView;
 pub use operations::DockPlace;
+pub use outgoing::{Delivery, Outgoing};
 pub use server::{Config, FADE_STEP, WindowServer};
 pub use structural_regions::StructuralRegion;
 pub use surfaces::{Surface, SurfaceContent, SurfaceState};
+pub use tools::{FileName, ScreenshotRequest, WindowListRequest};
 pub use transform::WindowTransform;
 pub use window::{Window, WindowAttributes, WindowKey};
 
 pub(crate) use background::BackgroundRegion;
-pub(crate) use events::Event;
+pub(crate) use event::Event;
 pub(crate) use input::{HitStart, InputAction, InputEvent};
 pub(crate) use key_focus::{KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
 pub(crate) use spaces::{ManagedDisplay, SpaceRecord};

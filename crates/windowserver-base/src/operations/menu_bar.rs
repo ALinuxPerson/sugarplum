@@ -5,9 +5,8 @@ use sugarplum_models::{
     StatusItemRegistration, WindowId, WindowLevel,
 };
 
-use crate::mach::Outgoing;
 use crate::status_items::Registered;
-use crate::{Backings, Event, WindowKey, WindowServer};
+use crate::{Backings, Event, Outgoing, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Keep what `client` says about its menu bar.
@@ -159,7 +158,7 @@ mod tests {
     use sugarplum_models::{DesktopLength, DesktopRect, FrontOptions, StatusItemFlags};
 
     use super::*;
-    use crate::mach::request::tests::{NoPixels, server};
+    use crate::skylight::request::tests::{NoPixels, server};
 
     type Server = WindowServer<NoPixels>;
 

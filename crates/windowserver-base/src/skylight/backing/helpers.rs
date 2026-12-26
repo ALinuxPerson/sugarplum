@@ -7,12 +7,10 @@ use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
     ConnectionId, Pid, PixelScale, PixelSize, PortHandle, Seq, Stride, WindowLocal,
 };
-use sugarplum_skylight_protocol::backing::BackingCall;
 use sugarplum_skylight_protocol::formats::region::Region;
 
 use crate::limits::MAX_BACKING_READS_PER_CONNECTION;
 use crate::memory::BackingRead;
-use crate::skylight::handler::Outcome;
 use crate::window::BackingGeneration;
 use crate::{Backings, Outgoing, Window, WindowKey, WindowServer};
 
@@ -206,15 +204,6 @@ impl<B: Backings> WindowServer<B> {
         for win in self.windows.iter_mut().filter(|win| win.pid() == pid) {
             win.client_backing.presented = false;
         }
-    }
-}
-
-pub(in crate::skylight) const fn outcome(call: &BackingCall) -> Outcome {
-    match call {
-        BackingCall::Synchronize(_)
-        | BackingCall::Info(_)
-        | BackingCall::Port(_)
-        | BackingCall::Flush(_) => Outcome::Answered,
     }
 }
 

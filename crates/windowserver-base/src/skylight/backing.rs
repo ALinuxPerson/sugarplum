@@ -7,123 +7,112 @@
 //! answered by reading the flushed rows out of the pixel object; they are kept in the window's [`Backings`] and published
 //! as a frame, as one that a presenter sends is.
 
-pub(super) mod helpers;
+mod helpers;
 
-use sugarplum_models::{ConnectionId, MemoryAccess, Pid, ReturnCode, WindowId};
+use sugarplum_models::{MemoryAccess, ReturnCode};
 use sugarplum_skylight_protocol::backing::{
-    BackingCall, FlushRegion, GetWindowBackingInfoReply, GetWindowBackingPortReply,
-    SynchronizeWindowBackingStore,
+    BackingCall, FlushRegion, GetWindowBackingInfo, GetWindowBackingInfoReply,
+    GetWindowBackingPort, GetWindowBackingPortReply, SynchronizeWindowBackingStore,
 };
-use sugarplum_skylight_protocol::message::status_reply;
-use sugarplum_skylight_protocol::replies::done;
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::replies::NoReply;
 
+use crate::Backings;
 use crate::limits::{
     MAX_BACKING_BYTES_PER_CONNECTION, MAX_BACKING_BYTES_PER_WINDOW,
     MAX_BACKING_READS_PER_CONNECTION,
 };
 use crate::skylight::backing::helpers::{PAGE_SIZE, flushed_rows, object_size};
-use crate::skylight::helpers::Answer;
-use crate::{Backings, Outgoing, WindowServer};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome, run};
 
-impl<B: Backings> WindowServer<B> {
-    pub(crate) fn backing_call(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        call: BackingCall,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        match call {
-            BackingCall::Synchronize(request) => {
-                // The barrier: the client draws again once it has this reply. The relay copies the bytes of a read before
-                // it handles the next message of the same socket, so every read sent ahead of the reply is done by then.
-                // Rows held back at the read bound are therefore asked for now, unless the connection already has twice
-                // the bound outstanding, which no client that waits for its flushes gets near.
-                if self.memory.outstanding(client) < 2 * MAX_BACKING_READS_PER_CONNECTION
-                    && let Some(rows) = self.memory.take_deferred(client, (pid, request.wid))
-                {
-                    self.send_backing_read(client, (pid, request.wid), rows, fx);
-                }
-                // Always 0, for a window that does not exist too.
-                Ok(Some(done::<SynchronizeWindowBackingStore>()))
-            }
-            BackingCall::Info(request) => self.backing_info(client, pid, request.wid, fx),
-            BackingCall::Port(request) => self.backing_port(client, pid, request.wid, fx),
-            BackingCall::Flush(request) => {
-                self.flush_region(client, pid, &request, fx);
-                // No reply port in any of the 58 recorded requests.
-                Ok(None)
-            }
-        }
+pub(super) fn backing_call<B: Backings>(call: BackingCall, cx: &mut Cx<'_, B>) -> Option<Vec<u8>> {
+    match call {
+        BackingCall::Synchronize(request) => run(request, cx),
+        BackingCall::Info(request) => run(request, cx),
+        BackingCall::Port(request) => run(request, cx),
+        BackingCall::Flush(request) => run(request, cx),
     }
+}
 
-    /// `GetWindowBackingInfo`: the window's info page, made on first use. Only the owner gets it: the handle belongs to the
-    /// owner's socket. Apple has no such check.
-    fn backing_info(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        wid: WindowId,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let id = sugarplum_skylight_protocol::backing::GetWindowBackingInfo::ID;
-        let failure = Ok(Some(status_reply(id, ReturnCode::CG_FAILURE)));
-        let Some(win) = self.owned_window(client, (pid, wid)) else {
-            return failure;
-        };
+/// The barrier: the client draws again once it has this reply. The relay copies the bytes of a read before it handles
+/// the next message of the same socket, so every read sent ahead of the reply is done by then. Rows held back at the
+/// read bound are therefore asked for now, unless the connection already has twice the bound outstanding, which no
+/// client that waits for its flushes gets near.
+impl Handler for SynchronizeWindowBackingStore {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let key = (cx.pid, self.wid);
+        let memory = &mut cx.server.memory;
+        if memory.outstanding(cx.client) < 2 * MAX_BACKING_READS_PER_CONNECTION
+            && let Some(rows) = memory.take_deferred(cx.client, key)
+        {
+            cx.server.send_backing_read(cx.client, key, rows, cx.fx);
+        }
+        // Always 0, for a window that does not exist too.
+        Ok(())
+    }
+}
+
+/// The window's info page, made on first use. Only the owner gets it: the handle belongs to the owner's socket. Apple
+/// has no such check.
+impl Handler for GetWindowBackingInfo {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let key = (cx.pid, self.wid);
+        let win = cx
+            .server
+            .owned_window(cx.client, key)
+            .ok_or(ReturnCode::CG_FAILURE)?;
         let size = win.pixel_size();
         let backing = win.client_backing;
         let info = match backing.info {
             Some(info) => info,
             None => {
-                let Some(info) = self.new_memory(client, PAGE_SIZE, MemoryAccess::ReadOnly, fx)
-                else {
-                    return failure;
-                };
-                self.write_generation(client, info, backing.generation, fx);
+                let info = cx
+                    .server
+                    .new_memory(cx.client, PAGE_SIZE, MemoryAccess::ReadOnly, cx.fx)
+                    .ok_or(ReturnCode::CG_FAILURE)?;
+                cx.server
+                    .write_generation(cx.client, info, backing.generation, cx.fx);
                 info
             }
         };
-        if let Some(win) = self.windows.get_mut((pid, wid)) {
+        if let Some(win) = cx.server.windows.get_mut(key) {
             win.client_backing.info = Some(info);
             win.client_backing.size = size;
         }
-        Ok(Some(ReplyMessage::encode(&GetWindowBackingInfoReply {
-            info,
-        })))
+        Ok(GetWindowBackingInfoReply { info })
     }
+}
 
-    /// `GetWindowBackingPort`: the window's pixels, made for its current pixel size on first use. Only the owner may write
-    /// them.
-    fn backing_port(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        wid: WindowId,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let id = sugarplum_skylight_protocol::backing::GetWindowBackingPort::ID;
-        let failure = Ok(Some(status_reply(id, ReturnCode::CG_FAILURE)));
-        let Some(win) = self.owned_window(client, (pid, wid)) else {
-            return failure;
-        };
+/// The window's pixels, made for its current pixel size on first use. Only the owner may write them.
+impl Handler for GetWindowBackingPort {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let key = (cx.pid, self.wid);
+        let win = cx
+            .server
+            .owned_window(cx.client, key)
+            .ok_or(ReturnCode::CG_FAILURE)?;
         let size = win.pixel_size();
         let has_alpha = win.has_alpha();
         let existing = win.client_backing.pixels;
         if size.is_empty() {
             tracing::debug!(
-                pid = pid.0,
-                wid = wid.0,
+                pid = cx.pid.0,
+                wid = self.wid.0,
                 "no backing for a window of no size"
             );
-            return failure;
+            return Err(ReturnCode::CG_FAILURE);
         }
         let (row_bytes, bytes) = object_size(size);
-        let held: u64 = self
+        let held: u64 = cx
+            .server
             .windows
             .iter()
-            .filter(|win| win.owner() == client && win.wid() != wid)
+            .filter(|win| win.owner() == cx.client && win.wid() != self.wid)
             .map(|win| win.client_backing)
             .filter(|backing| backing.pixels.is_some())
             .map(|backing| object_size(backing.size).1)
@@ -132,84 +121,81 @@ impl<B: Backings> WindowServer<B> {
             || held.saturating_add(bytes) > MAX_BACKING_BYTES_PER_CONNECTION as u64
         {
             peer_warn!(
-                self,
-                client,
+                cx.server,
+                cx.client,
                 "backing limit",
-                cid = client.0,
-                pid = pid.0,
-                wid = wid.0,
+                cid = cx.client.0,
+                pid = cx.pid.0,
+                wid = self.wid.0,
                 bytes,
                 held,
                 "window backing refused: over a limit"
             );
-            return failure;
+            return Err(ReturnCode::CG_FAILURE);
         }
         let pixels = match existing {
             Some(pixels) => pixels,
             None => {
                 // At most the per-window limit, so it fits.
-                let Some(pixels) =
-                    self.new_memory(client, bytes as u32, MemoryAccess::ReadWrite, fx)
-                else {
-                    return failure;
-                };
-                pixels
+                cx.server
+                    .new_memory(cx.client, bytes as u32, MemoryAccess::ReadWrite, cx.fx)
+                    .ok_or(ReturnCode::CG_FAILURE)?
             }
         };
-        if let Some(win) = self.windows.get_mut((pid, wid)) {
+        if let Some(win) = cx.server.windows.get_mut(key) {
             win.client_backing.pixels = Some(pixels);
             win.client_backing.size = size;
         }
-        Ok(Some(ReplyMessage::encode(&GetWindowBackingPortReply {
+        Ok(GetWindowBackingPortReply {
             pixels,
             size: bytes,
             row_bytes,
             has_alpha,
-        })))
+        })
     }
+}
 
-    /// `FlushRegion`: read the rows the client drew. A window that is not the sender's, or has no pixels, or whose frames
-    /// the readback library publishes, is left alone.
-    fn flush_region(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        request: &FlushRegion,
-        fx: &mut Outgoing,
-    ) {
-        let wid = request.wid;
-        let Some(win) = self.owned_window(client, (pid, wid)) else {
-            tracing::debug!(pid = pid.0, wid = wid.0, "flush of no window of the sender");
-            return;
+/// Read the rows the client drew. A window that is not the sender's, or has no pixels, or whose frames the readback
+/// library publishes, is left alone. There is no reply port in any of the 58 recorded requests.
+impl Handler for FlushRegion {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let key = (cx.pid, self.wid);
+        let Some(win) = cx.server.owned_window(cx.client, key) else {
+            tracing::debug!(
+                pid = cx.pid.0,
+                wid = self.wid.0,
+                "flush of no window of the sender"
+            );
+            return Ok(NoReply);
         };
         let backing = win.client_backing;
         if backing.presented {
             tracing::debug!(
-                pid = pid.0,
-                wid = wid.0,
+                pid = cx.pid.0,
+                wid = self.wid.0,
                 "flush ignored: the readback library presents this window"
             );
-            return;
+            return Ok(NoReply);
         }
         if backing.pixels.is_none() {
             tracing::debug!(
-                pid = pid.0,
-                wid = wid.0,
+                pid = cx.pid.0,
+                wid = self.wid.0,
                 "flush of a window with no backing"
             );
-            return;
+            return Ok(NoReply);
         }
-        let Some(rows) = flushed_rows(
-            request.shape.as_ref(),
-            win.resolution(),
-            backing.size.height,
-        ) else {
-            return;
+        let Some(rows) = flushed_rows(self.shape.as_ref(), win.resolution(), backing.size.height)
+        else {
+            return Ok(NoReply);
         };
-        if self.memory.outstanding(client) >= MAX_BACKING_READS_PER_CONNECTION {
-            self.memory.defer(client, (pid, wid), rows);
+        if cx.server.memory.outstanding(cx.client) >= MAX_BACKING_READS_PER_CONNECTION {
+            cx.server.memory.defer(cx.client, key, rows);
         } else {
-            self.send_backing_read(client, (pid, wid), rows, fx);
+            cx.server.send_backing_read(cx.client, key, rows, cx.fx);
         }
+        Ok(NoReply)
     }
 }

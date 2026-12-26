@@ -5,7 +5,7 @@ use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, ReturnCode};
 use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::routine::{Reply, RequestMessage, routine_by_id};
 
-use crate::{Backings, WindowServer};
+use crate::{Backings, Outgoing, WindowServer};
 
 /// Who sent a request, and what answering it can reach.
 pub(super) struct Cx<'a, B> {
@@ -15,6 +15,8 @@ pub(super) struct Cx<'a, B> {
     pub pid: Pid,
     /// The port it came on, for the log.
     pub port: PortKind,
+    /// What the clients are sent, which the reply itself is not part of.
+    pub fx: &'a mut Outgoing,
 }
 
 /// What a handler gives back: the routine's reply, or, for a request that is refused, the status that is all of the reply

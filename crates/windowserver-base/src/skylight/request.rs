@@ -15,7 +15,7 @@ use sugarplum_skylight_protocol::session::InitialEnableOfDisplayUpdates;
 
 use crate::skylight::handler::{Cx, Outcome, log_request};
 use crate::skylight::helpers::{Answer, done};
-use crate::skylight::{handshake, session, status_bar, surface};
+use crate::skylight::{backing, handshake, session, status_bar, surface};
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
@@ -101,6 +101,7 @@ impl<B: Backings> WindowServer<B> {
             client,
             pid,
             port,
+            fx,
         };
         if let Some(outcome) = Outcome::of(&call) {
             log_request(msgh_id, cx, outcome);
@@ -142,7 +143,7 @@ impl<B: Backings> WindowServer<B> {
             Call::Window(call) => self.window_call(client, pid, call, fx),
             Call::Connection(call) => self.connection_call(client, pid, call, fx),
             Call::Spaces(call) => self.space_call(client, pid, &call),
-            Call::Backing(call) => self.backing_call(client, pid, call, fx),
+            Call::Backing(call) => Ok(backing::backing_call(call, cx)),
             Call::SetUniversalOwner(_) => self.set_universal_owner(client),
             Call::GetMenuBarAutohideEnabled(_) => session::menu_bar_autohide(),
             Call::EventAppUnresponsiveStatus(ask) => self.unresponsive_status(ask),

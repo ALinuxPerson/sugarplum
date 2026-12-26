@@ -8,13 +8,14 @@ use sugarplum_models::{
 };
 
 use crate::input::Target;
+use crate::mach::Outgoing;
 use crate::stacking::Stacking;
 use crate::window::Windows;
-use crate::{Backings, Effects, Event, InputAction, Window, WindowKey, WindowServer};
+use crate::{Backings, Event, InputAction, Window, WindowKey, WindowServer};
 
 /// Where the pointer must be for an app to get its background events.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum BackgroundRegion {
+pub(crate) enum BackgroundRegion {
     /// Anywhere on the screen: the app has no shape.
     #[default]
     Screen,
@@ -97,12 +98,12 @@ impl<B: Backings> WindowServer<B> {
     ///
     /// A shape set under the pointer sends [`InputAction::Entered`] at once, as
     /// if the pointer had just arrived, if the mask asks for it.
-    pub fn set_background(
+    pub(crate) fn set_background(
         &mut self,
         client: ConnectionId,
         mask: EventMask,
         region: Option<BackgroundRegion>,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         tracing::debug!(
             cid = client.0,
@@ -147,7 +148,7 @@ impl<B: Backings> WindowServer<B> {
         &mut self,
         position: DesktopPoint,
         target: Option<Target>,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let owner = self.owner_of(target);
         let pressed = self.pointer.snapshot(None).first_pressed();
@@ -208,7 +209,7 @@ impl<B: Backings> WindowServer<B> {
         &mut self,
         action: InputAction,
         target: Option<Target>,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let owner = self.owner_of(target);
         let (button, down) = match action {
@@ -258,7 +259,7 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         action: InputAction,
         tag: Option<Target>,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let Some(pid) = self.sessions.pid_of(client) else {
             return;

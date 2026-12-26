@@ -12,8 +12,8 @@ use sugarplum_skylight_protocol::connection::{
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::window::TerminateWindow;
-use sugarplum_windowserver_base::Config;
-use sugarplum_windowserver_base::mach::{MachWindowServer, Outgoing, limits};
+use sugarplum_windowserver_base::mach::{Outgoing, limits};
+use sugarplum_windowserver_base::{Config, WindowServer};
 
 use crate::support::{
     NoPixels, ask, client_with_window, connect, reply, retcode, send, server, status,
@@ -35,9 +35,9 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             short_name: "tester".into(),
             long_name: long_name.into(),
         };
-        MachWindowServer::new(config, user, NoPixels::default())
+        WindowServer::new(config, user, NoPixels::default())
     };
-    let ask = |server: &mut MachWindowServer<NoPixels>| {
+    let ask = |server: &mut WindowServer<NoPixels>| {
         let socket = server.connect().unwrap();
         let request = CopySessionClientDictionary {
             audit_session: 100_006,
@@ -90,13 +90,13 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
 }
 
 /// Send a request that has no reply port, as the relay forwards it (token 0): nothing comes back.
-fn tell(server: &mut MachWindowServer<NoPixels>, client: ConnectionId, pid: u32, request: &[u8]) {
+fn tell(server: &mut WindowServer<NoPixels>, client: ConnectionId, pid: u32, request: &[u8]) {
     let fx = send(server, client, pid, 0, PortKind::Connection, request);
     assert!(fx.deliveries.is_empty());
 }
 
 fn reserve(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     count: u32,
@@ -112,7 +112,7 @@ fn reserve(
 }
 
 fn add_region(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -142,7 +142,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
     let other_range = reserve(&mut server, other, 1701, 100);
     let other_first = u64::from(word(&other_range, 12)) | (u64::from(word(&other_range, 16)) << 32);
     assert!(other_first >= first + 100, "ranges do not overlap");
-    let count = |server: &MachWindowServer<NoPixels>| server.structural_regions().count();
+    let count = |server: &WindowServer<NoPixels>| server.structural_regions().count();
     // An id inside the range, on the sender's window, and on window 0: kept.
     add_region(&mut server, client, 1700, wid, first);
     add_region(&mut server, client, 1700, WindowId::NONE, first + 1);
@@ -526,7 +526,7 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
         let client = connect(&mut server, pid, "com.apple.calculator");
         (client, pid, PortHandle(handle))
     });
-    let held_back = |server: &MachWindowServer<NoPixels>, client| {
+    let held_back = |server: &WindowServer<NoPixels>, client| {
         server.mach_connection(client).unwrap().updates_disabled
     };
     // Every delivery, as who it is for and the handle to signal: the requests are one-way, so nothing else is sent.
@@ -579,7 +579,7 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
 
 /// Whether a client is told that a cursor name is registered.
 fn cursor_is_registered(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     name: &str,

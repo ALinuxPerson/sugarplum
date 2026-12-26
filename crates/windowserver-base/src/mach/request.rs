@@ -14,10 +14,8 @@ use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage, routine
 use sugarplum_skylight_protocol::session::{InitialEnableOfDisplayUpdates, StatusReply};
 use sugarplum_skylight_protocol::window::{WordsReply, WordsRoutine};
 
-use crate::Backings;
-use crate::mach::{
-    MachWindowServer, Outgoing, backing, connection, handshake, session, spaces, status_bar, window,
-};
+use crate::mach::{Outgoing, backing, connection, handshake, session, spaces, status_bar, window};
+use crate::{Backings, WindowServer};
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
 /// carries.
@@ -97,7 +95,7 @@ pub(crate) fn done<R: RequestMessage>() -> Answer {
     Ok(Some(ReplyMessage::encode(&StatusReply::<R>::success())))
 }
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// Handle a Mach request the relay forwarded on `client`'s socket. `payload` holds the message and its
     /// out-of-line blob. The reply, if the request has a `token`, is in the returned effects.
     pub(crate) fn mach_request(
@@ -164,7 +162,7 @@ impl<B: Backings> MachWindowServer<B> {
             rejection.error()
         })?;
         // The connection port is the client's own: only the process that bound it may use it.
-        if port == PortKind::Connection && self.server.pid_of(client) != Some(pid) {
+        if port == PortKind::Connection && self.pid_of(client) != Some(pid) {
             peer_warn!(
                 self,
                 client,
@@ -267,13 +265,13 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn server() -> MachWindowServer<NoPixels> {
+    pub(crate) fn server() -> WindowServer<NoPixels> {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
             scale: sugarplum_models::DisplayScale::default(),
             hotkeys: false,
         };
-        MachWindowServer::new(config, SessionUser::default(), NoPixels)
+        WindowServer::new(config, SessionUser::default(), NoPixels)
     }
 
     /// Who sends a request, and the token that names its reply. A token of 0 stands for none.
@@ -300,7 +298,7 @@ pub(crate) mod tests {
 
     /// Send a request and return the one reply payload, as the relay would receive it.
     pub(crate) fn call(
-        server: &mut MachWindowServer<NoPixels>,
+        server: &mut WindowServer<NoPixels>,
         client: ConnectionId,
         who: Sender,
         port: PortKind,
@@ -335,7 +333,7 @@ pub(crate) mod tests {
 
     /// All the deliveries a Mach request leads to, in order.
     pub(crate) fn effects(
-        server: &mut MachWindowServer<NoPixels>,
+        server: &mut WindowServer<NoPixels>,
         client: ConnectionId,
         who: Sender,
         port: PortKind,
@@ -352,7 +350,7 @@ pub(crate) mod tests {
     }
 
     /// A client of pid `pid` on a new socket, connected as `NewConnectionPort` connects it.
-    pub(crate) fn mach_client(server: &mut MachWindowServer<NoPixels>, pid: u32) -> ConnectionId {
+    pub(crate) fn mach_client(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
         let socket = server.connect().unwrap();
         let _ = call(
             server,

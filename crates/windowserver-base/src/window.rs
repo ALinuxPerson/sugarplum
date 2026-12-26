@@ -124,7 +124,7 @@ impl Window {
         }
     }
 
-    /// Its own level, which a [system level](crate::WindowServer::set_system_level) can take the place of.
+    /// Its own level, which a level of the system can take the place of.
     pub fn own_level(&self) -> WindowLevel {
         self.own_level.unwrap_or(self.level)
     }

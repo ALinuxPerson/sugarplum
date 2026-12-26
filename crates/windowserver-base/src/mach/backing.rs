@@ -23,14 +23,14 @@ use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::done;
 
+use crate::mach::Outgoing;
 use crate::mach::limits::{
     MAX_BACKING_BYTES_PER_CONNECTION, MAX_BACKING_BYTES_PER_WINDOW,
     MAX_BACKING_READS_PER_CONNECTION,
 };
 use crate::mach::memory::BackingRead;
 use crate::mach::request::{Answer, Outcome};
-use crate::mach::{MachWindowServer, Outgoing};
-use crate::{Backings, Window, WindowKey};
+use crate::{Backings, Window, WindowKey, WindowServer};
 
 /// The size of an info page, and the unit a pixel object's size is rounded up to.
 const PAGE_SIZE: u32 = 0x1000;
@@ -38,7 +38,7 @@ const PAGE_SIZE: u32 = 0x1000;
 /// Which pixel size of a window's backing something is about: the first word of the info page, which the client compares with
 /// the one it cached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct BackingGeneration(u32);
+pub(crate) struct BackingGeneration(u32);
 
 impl BackingGeneration {
     /// The first one: not 0, so that it differs from a client that has cached nothing.
@@ -82,7 +82,7 @@ impl Default for ClientBacking {
     }
 }
 
-pub(super) const fn outcome(call: &BackingCall) -> Outcome {
+pub(crate) const fn outcome(call: &BackingCall) -> Outcome {
     match call {
         BackingCall::Synchronize(_)
         | BackingCall::Info(_)
@@ -117,8 +117,8 @@ fn flushed_rows(
     (!rows.is_empty()).then_some(rows)
 }
 
-impl<B: Backings> MachWindowServer<B> {
-    pub(super) fn backing_call(
+impl<B: Backings> WindowServer<B> {
+    pub(crate) fn backing_call(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -151,12 +151,12 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// The window `key`, if the connection `client` owns it.
     fn owned_window(&self, client: ConnectionId, key: WindowKey) -> Option<&Window> {
-        self.server.window(key).filter(|win| win.owner() == client)
+        self.window(key).filter(|win| win.owner() == client)
     }
 
     /// What a window has for its backing: nothing, if its client never asked.
     fn client_backing(&self, key: WindowKey) -> ClientBacking {
-        self.windows
+        self.window_states
             .get(&key)
             .map_or_else(ClientBacking::default, |state| state.backing)
     }
@@ -239,7 +239,7 @@ impl<B: Backings> MachWindowServer<B> {
         }
         let (row_bytes, bytes) = object_size(size);
         let held: u64 = self
-            .windows
+            .window_states
             .iter()
             .filter(|&(&other, state)| {
                 state.owner == client && other != (pid, wid) && state.backing.pixels.is_some()
@@ -412,10 +412,7 @@ impl<B: Backings> MachWindowServer<B> {
             return;
         };
         let backing = self.client_backing(key);
-        if self.server.window(key).is_none()
-            || backing.generation != generation
-            || backing.presented
-        {
+        if self.window(key).is_none() || backing.generation != generation || backing.presented {
             tracing::debug!(
                 pid = pid.0,
                 wid = wid.0,
@@ -437,7 +434,7 @@ impl<B: Backings> MachWindowServer<B> {
             );
             return;
         }
-        fx.redraw |= self.server.store_frame(key, size, rows.start, bytes);
+        fx.redraw |= self.store_frame(key, size, rows.start, bytes);
         // The harness reads this line. The pixels are premultiplied BGRA: byte 3 is alpha.
         tracing::debug!(
             pid = pid.0,
@@ -461,7 +458,7 @@ impl<B: Backings> MachWindowServer<B> {
         size: PixelSize,
         fx: &mut Outgoing,
     ) {
-        let Some(state) = self.windows.get_mut(&key) else {
+        let Some(state) = self.window_states.get_mut(&key) else {
             return;
         };
         let owner = state.owner;
@@ -493,7 +490,11 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// The process's readback library is gone: its windows' flushes count again.
     pub(crate) fn client_backing_presenter_left(&mut self, pid: Pid) {
-        for (_, state) in self.windows.iter_mut().filter(|(key, _)| key.0 == pid) {
+        for (_, state) in self
+            .window_states
+            .iter_mut()
+            .filter(|(key, _)| key.0 == pid)
+        {
             state.backing.presented = false;
         }
     }

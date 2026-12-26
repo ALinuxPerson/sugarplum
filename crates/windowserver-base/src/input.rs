@@ -10,7 +10,8 @@ use sugarplum_models::{
     Modifiers, MouseButton, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
 };
 
-use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
+use crate::mach::Outgoing;
+use crate::{Backings, Event, Window, WindowKey, WindowServer};
 
 use crate::menu_bar::bar_rect;
 
@@ -47,7 +48,7 @@ pub enum Input {
 
 /// A keyboard or pointer event for a connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InputEvent {
+pub(crate) struct InputEvent {
     /// The window the event is for. [`WindowId::NONE`] for an event no window is under.
     pub wid: WindowId,
     /// The connection that owns `wid`; the default for [`WindowId::NONE`].
@@ -67,7 +68,7 @@ pub struct InputEvent {
 
 /// What an [`InputEvent`] reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InputAction {
+pub(crate) enum InputAction {
     /// A key went down or up.
     Key {
         /// The key.
@@ -143,7 +144,7 @@ pub(crate) enum Target {
 /// Where [`WindowServer::hit_test`] starts. A window that is not ordered in means the front, and one that is but has not been
 /// drawn yet finds nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HitStart {
+pub(crate) enum HitStart {
     /// At the front.
     Front,
     /// At this window.
@@ -154,7 +155,7 @@ pub enum HitStart {
 
 /// A window at a point, which may be the menu bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WindowHit {
+pub(crate) struct WindowHit {
     /// The window, or [`WindowId::MENU_BAR`].
     pub wid: WindowId,
     /// The connection that gets its events: a window's owner, or the owner of the menu bar if there is one.
@@ -259,8 +260,9 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Route input that happened at `timestamp`.
-    pub fn input(&mut self, input: Input, timestamp: HostTime) -> Effects {
-        let mut fx = Effects::default();
+    pub(crate) fn route_input(&mut self, input: Input, timestamp: HostTime) -> Outgoing {
+        self.clock = self.clock.max(timestamp);
+        let mut fx = Outgoing::default();
         match input {
             Input::Motion(position) => {
                 self.pointer.place(position);
@@ -277,7 +279,7 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
-    fn motion_to(&mut self, position: DesktopPoint, timestamp: HostTime, fx: &mut Effects) {
+    fn motion_to(&mut self, position: DesktopPoint, timestamp: HostTime, fx: &mut Outgoing) {
         self.pointer.move_to(position);
         self.pointer.timestamp = timestamp;
         tracing::debug!("pointer at {},{}", position.x, position.y);
@@ -323,7 +325,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// The front window at a point, the menu bar among them ([`WindowId::MENU_BAR`]), looking from `start` to the back. An
     /// event at the point goes to the window found from the front.
-    pub fn hit_test(&self, point: DesktopPoint, start: HitStart) -> Option<WindowHit> {
+    pub(crate) fn hit_test(&self, point: DesktopPoint, start: HitStart) -> Option<WindowHit> {
         let mut layers = self.layers_front_to_back();
         let hits = |layer: &Layer<'_>| self.layer_hit(layer, point);
         let hit = match start {
@@ -404,7 +406,7 @@ impl<B: Backings> WindowServer<B> {
         self.sessions.pid_of(owner).map(|_| owner)
     }
 
-    fn button(&mut self, code: EvdevCode, pressed: bool, timestamp: HostTime, fx: &mut Effects) {
+    fn button(&mut self, code: EvdevCode, pressed: bool, timestamp: HostTime, fx: &mut Outgoing) {
         tracing::debug!(code = code.0, pressed, "button");
         let Some(button) = MouseButton::from_evdev(code) else {
             return;
@@ -447,7 +449,7 @@ impl<B: Backings> WindowServer<B> {
     /// window prevents activation (tag bit 16). Then the app gets the keys, as a nonactivating
     /// panel's does, while the front app keeps the front and the menu bar. Returns whether the
     /// screen may have changed.
-    pub(crate) fn complete_click(&mut self, key: WindowKey, fx: &mut Effects) -> bool {
+    pub(crate) fn complete_click(&mut self, key: WindowKey, fx: &mut Outgoing) -> bool {
         let Some(win) = self.windows.get(key).filter(|win| win.ordered) else {
             return false;
         };
@@ -470,7 +472,7 @@ impl<B: Backings> WindowServer<B> {
             .filter(|&key| self.windows.get(key).is_some_and(|win| win.ordered))
     }
 
-    fn key(&mut self, code: XkbKeycode, pressed: bool, timestamp: HostTime, fx: &mut Effects) {
+    fn key(&mut self, code: XkbKeycode, pressed: bool, timestamp: HostTime, fx: &mut Outgoing) {
         self.pointer.timestamp = timestamp;
         let evdev = code.evdev();
         if let Some(evdev) = evdev {
@@ -499,7 +501,7 @@ impl<B: Backings> WindowServer<B> {
     /// connection that took them ([`Self::take_key_focus`]) from both.
     /// With no active app the owner of the front window gets them, and the press activates it. A
     /// release goes to the app that got the press.
-    fn send_key(&mut self, code: XkbKeycode, pressed: bool, fx: &mut Effects) {
+    fn send_key(&mut self, code: XkbKeycode, pressed: bool, fx: &mut Outgoing) {
         let held = self.keyboard.held.get(&Press::Key(code)).copied();
         let app = |pid| Target::Window((pid, WindowId::NONE));
         let focus = self
@@ -537,7 +539,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Send a key action to who gets or got its press. Big Sur puts the receiver's own connection in every key and
     /// flags-changed event's owner field, as it does for no other event kind here.
-    fn deliver_key(&self, target: Target, action: InputAction, fx: &mut Effects) {
+    fn deliver_key(&self, target: Target, action: InputAction, fx: &mut Outgoing) {
         if let Some((to, pid)) = self.key_receiver(target) {
             let mut event = self.input_event(action);
             event.owner = to;
@@ -545,7 +547,7 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    fn release_all(&mut self, timestamp: HostTime, fx: &mut Effects) {
+    fn release_all(&mut self, timestamp: HostTime, fx: &mut Outgoing) {
         self.sessions.pending_click = None;
         for (press, target) in std::mem::take(&mut self.keyboard.held) {
             self.pointer.timestamp = timestamp;
@@ -586,7 +588,7 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    fn send(&mut self, action: InputAction, target: Option<Target>, fx: &mut Effects) {
+    fn send(&mut self, action: InputAction, target: Option<Target>, fx: &mut Outgoing) {
         let Some(target) = target else { return };
         match action {
             InputAction::Button { button, down } => {
@@ -601,7 +603,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Deliver an event to the connection that created the window, or owns the menu bar.
-    fn send_input(&self, target: Target, mut event: InputEvent, fx: &mut Effects) {
+    fn send_input(&self, target: Target, mut event: InputEvent, fx: &mut Outgoing) {
         let Some(owner) = self.target_owner(target) else {
             return;
         };
@@ -670,14 +672,14 @@ mod tests {
     #[test]
     fn the_pointer_has_one_position_and_one_set_of_buttons() {
         /// The one input event of `fx`, whose buttons are more than an app reads in it.
-        fn event_in(fx: &Effects) -> InputEvent {
+        fn event_in(fx: &Outgoing) -> InputEvent {
             let [Event::Input { event, .. }] = fx.events[..] else {
                 panic!("one event in {fx:?}");
             };
             event
         }
 
-        let mut server = server().server;
+        let mut server = server();
         let app = server.connect().unwrap();
         assert!(server.register(app, Pid(10)));
         let button = |button: MouseButton, down| Input::Button {
@@ -685,40 +687,40 @@ mod tests {
             down,
         };
         let at = HostTime::from_nanos;
-        let mut fx = Effects::default();
+        let mut fx = Outgoing::default();
         let bounds = DesktopRect::new(0, 0, 400, 400);
         let wid = server.create_window(app, Pid(10), bounds, &mut fx).unwrap();
         server.order_window((Pid(10), wid), OrderPlace::Above, WindowId::NONE, &mut fx);
         server.mark_presented((Pid(10), wid));
         server.place_pointer(DesktopPoint::new(640, 400));
-        let moved = server.input(Input::Motion(DesktopPoint::new(150, 200)), at(1_000));
+        let moved = server.route_input(Input::Motion(DesktopPoint::new(150, 200)), at(1_000));
         assert!(moved.moved);
         assert_eq!(server.pointer_position(), DesktopPoint::new(150, 200));
         assert_eq!(event_in(&moved).snapshot.timestamp, at(1_000));
         let (right, center) = (MouseButton::Right, MouseButton::Center);
-        let press = server.input(button(right, true), at(1_001));
+        let press = server.route_input(button(right, true), at(1_001));
         assert_eq!(event_in(&press).snapshot.buttons, right.mask());
-        let press = server.input(button(center, true), at(1_002));
+        let press = server.route_input(button(center, true), at(1_002));
         let both = right.mask() | center.mask();
         assert_eq!(event_in(&press).snapshot.buttons, both);
-        let release = server.input(button(right, false), at(1_003));
+        let release = server.route_input(button(right, false), at(1_003));
         assert_eq!(event_in(&release).snapshot.buttons, center.mask());
         assert_eq!(event_in(&release).snapshot.timestamp, at(1_003));
-        let released = server.input(Input::ReleaseAll, at(1_004));
+        let released = server.route_input(Input::ReleaseAll, at(1_004));
         assert_eq!(event_in(&released).snapshot.buttons, MouseButtons::empty());
         assert_eq!(server.pointer_position(), DesktopPoint::new(150, 200));
     }
 
     #[test]
     fn a_press_for_no_window_has_its_place_on_the_desktop_as_its_place_in_the_window() {
-        let mut server = server().server;
+        let mut server = server();
         let tracker = server.connect().unwrap();
         assert!(server.register(tracker, Pid(10)));
         server.place_pointer(DesktopPoint::new(600, 500));
-        let mut fx = Effects::default();
+        let mut fx = Outgoing::default();
         server.set_background(tracker, EventMask::LEFT_MOUSE_DOWN, None, &mut fx);
         let code = LEFT.evdev();
-        let press = server.input(Input::Button { code, down: true }, HostTime::from_nanos(2));
+        let press = server.route_input(Input::Button { code, down: true }, HostTime::from_nanos(2));
         let [Event::Input { event, .. }] = press.events[..] else {
             panic!("one event in {press:?}");
         };

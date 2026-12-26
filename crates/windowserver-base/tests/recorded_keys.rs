@@ -33,8 +33,7 @@ mod imp {
     use sugarplum_skylight_protocol::routine::RequestMessage;
     use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
     use sugarplum_sys::hitoolbox::InputSource;
-    use sugarplum_windowserver_base::mach::MachWindowServer;
-    use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
+    use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey, WindowServer};
 
     const RECORDED: &str =
         include_str!("../../skylight-protocol/src/recorded/event-streams-paired-3.txt");
@@ -93,7 +92,7 @@ mod imp {
 
     /// A server whose front app is a Mach client.
     struct Session {
-        server: MachWindowServer<NoPixels>,
+        server: WindowServer<NoPixels>,
         client: ConnectionId,
     }
 
@@ -101,7 +100,7 @@ mod imp {
         const PID: Pid = Pid(980);
 
         fn new(layout: Vec<u8>) -> Self {
-            let mut server = MachWindowServer::new(
+            let mut server = WindowServer::new(
                 Config {
                     desktop: DesktopSize::new(1280, 800),
                     scale: DisplayScale::new(1),

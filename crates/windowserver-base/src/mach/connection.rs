@@ -33,20 +33,18 @@ use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::shmem::Page;
 use sugarplum_skylight_protocol::window::done;
 
+use crate::mach::Outgoing;
 use crate::mach::limits::{
     MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES, MAX_KEY_TABLE_BYTES,
     MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES,
 };
 use crate::mach::request::{Answer, Outcome, reply, words};
-use crate::mach::{MachWindowServer, Outgoing};
-use crate::{BackgroundRegion, Backings, Window};
+use crate::{BackgroundRegion, Backings, Window, WindowServer};
 
-pub(crate) use color_spaces::ColorSpaces;
 pub(crate) use state::Clients;
 pub use state::{Application, MachConnection, ServiceRequest};
-pub use structural_regions::StructuralRegion;
 
-pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
+pub(crate) const fn outcome(call: &ConnectionCall) -> Outcome {
     use ConnectionCall as C;
     match call {
         C::OnScreenCount(_)
@@ -110,8 +108,8 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
     }
 }
 
-impl<B: Backings> MachWindowServer<B> {
-    pub(super) fn connection_call(
+impl<B: Backings> WindowServer<B> {
+    pub(crate) fn connection_call(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -164,7 +162,7 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(status_reply(SetPressureConfigurationOverride::ID, code))
             }
             C::SeedValid(request) => {
-                let seeds = self.display_description.seeds(self.server.display());
+                let seeds = self.display_description.seeds(self.display());
                 reply(bool_reply::<DisplayChangedSeedCheckValidity>(
                     request.seed == seeds.changed,
                 ))
@@ -177,7 +175,9 @@ impl<B: Backings> MachWindowServer<B> {
             C::ShowHide(request) => self.show_or_hide(client, &request),
             C::KeyFocus(_) => self.key_focus_process(),
             C::StealKeyFocus(request) => reply(self.steal_key_focus(client, request, fx)),
-            C::ReleaseKeyFocus(request) => reply(self.release_key_focus(client, request, fx)),
+            C::ReleaseKeyFocus(request) => {
+                reply(self.answer_release_key_focus(client, request, fx))
+            }
             // The menu bar never hides, so no animation reveals it that could be interrupted.
             C::InterruptMenuBar(_) => {
                 tracing::debug!("InterruptMenuBarReveal: nothing to interrupt");
@@ -302,11 +302,11 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(done::<ShowCursor>())
             }
             C::ObscureCursor(request) => {
-                let Some(pid) = self.server.pid_of(request.cid) else {
+                let Some(pid) = self.pid_of(request.cid) else {
                     let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
                     return Some(reply(status_reply(ObscureCursor::ID, code)));
                 };
-                let hidden = self.server.obscure_cursor(pid);
+                let hidden = self.obscure_cursor(pid);
                 tracing::debug!(pid = pid.0, hidden, "ObscureCursor");
                 fx.redraw |= hidden;
                 reply(done::<ObscureCursor>())
@@ -325,12 +325,10 @@ impl<B: Backings> MachWindowServer<B> {
             }
             C::HotKeyValue(request) => reply(self.hot_key_value(client, request.hot_key)),
             C::HotKeyValues(request) => reply(self.hot_key_values(client, request)),
-            C::Spaces(request) => reply(array_reply::<CopySpaces>(ids(self
-                .server
-                .spaces(request.mask)))),
-            C::SpacesForWindows(request) => reply(array_reply::<CopySpacesForWindows>(ids(self
-                .server
-                .spaces_for_windows(request.mask, &request.windows)))),
+            C::Spaces(request) => reply(array_reply::<CopySpaces>(ids(self.spaces(request.mask)))),
+            C::SpacesForWindows(request) => reply(array_reply::<CopySpacesForWindows>(ids(
+                self.spaces_for_windows(request.mask, &request.windows)
+            ))),
             // The server's own session: its user, and the request's audit session and uid, echoed.
             C::SessionDictionary(request) => reply(array_reply::<CopySessionClientDictionary>(
                 session_dictionary(request, &self.session_user),
@@ -365,7 +363,7 @@ impl<B: Backings> MachWindowServer<B> {
         const CAPTURED: ReturnCode = ReturnCode(1014);
 
         let refuse = |code| status_reply(SetEventCapture::ID, code);
-        if request.wid != WindowId::NONE && self.server.find_window(request.wid).is_none() {
+        if request.wid != WindowId::NONE && self.find_window(request.wid).is_none() {
             return refuse(ReturnCode::CG_ILLEGAL_ARGUMENT);
         }
         let capture = (!request.mask.is_empty()).then_some(request);
@@ -483,9 +481,8 @@ impl<B: Backings> MachWindowServer<B> {
             let boxes = request.shape.cast_unit::<Desktop>().boxes();
             BackgroundRegion::Rects(boxes.into_iter().map(DesktopRect::from_box).collect())
         });
-        self.change(fx, |server, effects| {
-            server.set_background(client, request.mask, region, effects);
-        });
+        self.set_background(client, request.mask, region, fx);
+        self.tell_clients(fx);
         reply(done::<SetBackgroundEventMaskAndShape>())
     }
 
@@ -495,8 +492,7 @@ impl<B: Backings> MachWindowServer<B> {
         cid: ConnectionId,
         ordered_in: bool,
     ) -> impl Iterator<Item = &Window> {
-        self.server
-            .windows_front_to_back()
+        self.windows_front_to_back()
             .into_iter()
             .filter(move |win| cid == ConnectionId(0) || win.owner() == cid)
             .filter(move |win| win.is_ordered_in() == ordered_in)

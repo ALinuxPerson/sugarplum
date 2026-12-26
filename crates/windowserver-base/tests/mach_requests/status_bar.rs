@@ -22,14 +22,15 @@ use sugarplum_skylight_protocol::status_bar::{
     status_bar_metrics,
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
-use sugarplum_windowserver_base::mach::{MachWindowServer, Outgoing};
+use sugarplum_windowserver_base::WindowServer;
+use sugarplum_windowserver_base::mach::Outgoing;
 
 use crate::support::{
     NoPixels, ask, client_window, connect, fetch, reply, retcode, send, server, shape_window,
     shaped_client, status, woken,
 };
 
-type Server = MachWindowServer<NoPixels>;
+type Server = WindowServer<NoPixels>;
 
 /// The two apps of the recording, and the one that has the menu bar.
 const SYSTEM_UI: u32 = 100;
@@ -65,7 +66,7 @@ fn commit(
 }
 
 fn x_of(server: &Server, wid: WindowId) -> i32 {
-    server.server().find_window(wid).unwrap().rect().origin.x
+    server.find_window(wid).unwrap().rect().origin.x
 }
 
 /// The front app says how much of the bar is free, and whether its titles go from right to left.
@@ -178,7 +179,7 @@ fn an_item_that_moves_another_is_heard_of_by_the_owner_of_each_only() {
         &[register(eject, indexed(5))],
     );
     assert_eq!(woken(&fx), [system_ui]);
-    let level = server.server().find_window(eject).unwrap().level();
+    let level = server.find_window(eject).unwrap().level();
     assert_eq!(level, WindowLevel::Status);
     assert_eq!(
         told(&mut server, system_ui, SYSTEM_UI),

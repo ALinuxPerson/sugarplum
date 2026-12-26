@@ -14,14 +14,13 @@ use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::done;
 
 use super::{MachConnection, refuse};
-use crate::Backings;
-use crate::mach::MachWindowServer;
 use crate::mach::limits::{MAX_HOT_KEYS_PER_CONNECTION, MAX_OWN_HOT_KEYS_PER_CONNECTION};
 use crate::mach::request::{Answer, reply};
+use crate::{Backings, WindowServer};
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// `GetSymbolicHotKeyRepresentation`: how a symbolic hot key is pressed.
-    pub(super) fn hot_key_representation(
+    pub(crate) fn hot_key_representation(
         &mut self,
         client: ConnectionId,
         hot_key: SymbolicHotKey,
@@ -39,7 +38,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `GetSymbolicHotKeyValue`: the key a symbolic hot key is pressed with. One that is not pressed with a key has none.
-    pub(super) fn hot_key_value(
+    pub(crate) fn hot_key_value(
         &mut self,
         client: ConnectionId,
         hot_key: SymbolicHotKey,
@@ -56,7 +55,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `SetSymbolicHotKeyEnabled`: turn a symbolic hot key on or off for the session. Apple's server also tells its clients
     /// of a change (notification `0x2f9` for off, `0x2fa` for on), which this one does not.
-    pub(super) fn set_symbolic_hot_key_enabled(
+    pub(crate) fn set_symbolic_hot_key_enabled(
         &mut self,
         request: SetSymbolicHotKeyEnabled,
     ) -> Vec<u8> {
@@ -79,13 +78,13 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// Whether a symbolic hot key is on: every one the server knows of, until a client turns it off.
-    pub(super) fn symbolic_hot_key_enabled(&self, hot_key: SymbolicHotKey) -> bool {
+    pub(crate) fn symbolic_hot_key_enabled(&self, hot_key: SymbolicHotKey) -> bool {
         hot_key <= LAST_SYMBOLIC_HOT_KEY && !self.disabled_hot_keys.contains(&hot_key)
     }
 
     /// `GetSymbolicHotKeyValuesAndStates`: the keys of several symbolic hot keys, whatever they are pressed with, and
     /// whether each is on.
-    pub(super) fn hot_key_values(
+    pub(crate) fn hot_key_values(
         &mut self,
         client: ConnectionId,
         request: &GetSymbolicHotKeyValuesAndStates,
@@ -121,7 +120,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `RegisterForKey`: kept for the session. The checks come in the order of Apple's server.
-    pub(super) fn register_for_key(
+    pub(crate) fn register_for_key(
         &mut self,
         client: ConnectionId,
         request: RegisterForKey,
@@ -214,7 +213,7 @@ impl<B: Backings> MachWindowServer<B> {
 }
 
 /// `SetSymbolicHotKeyWithOption`: one entry for each hot key id, so a repeat replaces it.
-pub(super) fn set_hot_key(
+pub(crate) fn set_hot_key(
     mach: &mut MachConnection,
     request: SetSymbolicHotKeyWithOption,
 ) -> Answer {
@@ -228,7 +227,7 @@ pub(super) fn set_hot_key(
 }
 
 /// `SetHotKey`: keep a hot key of the client's own, by the number it gave it. Nothing presses one yet.
-pub(super) fn set_own_hot_key(mach: &mut MachConnection, request: SetHotKey) -> Answer {
+pub(crate) fn set_own_hot_key(mach: &mut MachConnection, request: SetHotKey) -> Answer {
     tracing::debug!(
         id = request.id.0,
         key = ?request.key,
@@ -248,7 +247,7 @@ pub(super) fn set_own_hot_key(mach: &mut MachConnection, request: SetHotKey) -> 
 }
 
 /// `RemoveHotKey`: forget a hot key of [`set_own_hot_key`].
-pub(super) fn remove_own_hot_key(mach: &mut MachConnection, request: RemoveHotKey) -> Answer {
+pub(crate) fn remove_own_hot_key(mach: &mut MachConnection, request: RemoveHotKey) -> Answer {
     if mach.own_hot_keys.remove(&request.id).is_none() {
         return reply(status_reply(RemoveHotKey::ID, ReturnCode::CG_RANGE_CHECK));
     }

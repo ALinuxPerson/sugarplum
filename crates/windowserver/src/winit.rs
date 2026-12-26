@@ -14,8 +14,7 @@ use smithay::reexports::winit::window::WindowAttributes;
 use smithay::utils::{Physical, Point, Transform};
 use sugarplum_models::{DisplayScale, ScreenshotError};
 use sugarplum_skylight_protocol::connection::SessionUser;
-use sugarplum_windowserver_base::mach::MachWindowServer;
-use sugarplum_windowserver_base::{Config, FADE_STEP, Input};
+use sugarplum_windowserver_base::{Config, FADE_STEP, Input, WindowServer};
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
@@ -67,7 +66,7 @@ pub fn run(
     config.scale = scale.map_or_else(|| scene::backing_scale(host_scale), DisplayScale::new);
     let backing_scale = config.scale.get();
     let layout = Layout::at_scale(backend.window_size(), desktop, host_scale);
-    let server = MachWindowServer::new(config, session_user, Mappings::default());
+    let server = WindowServer::new(config, session_user, Mappings::default());
     let compositor = Compositor::new(server, ipc, screenshot_dir.to_path_buf());
 
     handle
@@ -123,7 +122,7 @@ impl State {
         let host_scale = self.backend.scale_factor();
         let layout = Layout::at_scale(
             self.backend.window_size(),
-            self.compositor.server.server().desktop(),
+            self.compositor.server.desktop(),
             host_scale,
         );
         if layout != self.layout {
@@ -220,7 +219,7 @@ impl State {
 
     /// Hide or show the host's cursor over our window, as the server's is.
     fn follow_cursor(&mut self) {
-        let hidden = self.compositor.server.server().cursor_position().is_none();
+        let hidden = self.compositor.server.cursor_position().is_none();
         if hidden != self.cursor_hidden {
             self.cursor_hidden = hidden;
             self.backend.window().set_cursor_visible(!hidden);
@@ -250,13 +249,13 @@ impl State {
             renderer.downscale_filter(TextureFilter::Linear)?;
             self.scene
                 .import_dirty(renderer, &mut self.compositor.server);
-            renderer.upscale_filter(self.scene.filter(self.compositor.server.server(), &layout))?;
+            renderer.upscale_filter(self.scene.filter(&self.compositor.server, &layout))?;
             let mut frame =
                 renderer.render(&mut framebuffer, layout.output, Transform::Flipped180)?;
             scene::draw(
                 &mut frame,
                 &self.scene,
-                self.compositor.server.server(),
+                &self.compositor.server,
                 &layout,
                 None,
             )?;
@@ -277,10 +276,7 @@ impl State {
                 ))
             } else {
                 let server = &mut self.compositor.server;
-                let cursor = server
-                    .server()
-                    .cursor_position()
-                    .filter(|_| request.wants_cursor());
+                let cursor = server.cursor_position().filter(|_| request.wants_cursor());
                 screenshot::render_desktop(self.backend.renderer(), &mut self.scene, server, cursor)
             };
             screenshot::complete(

@@ -12,7 +12,6 @@ use sugarplum_models::{
     Desktop, DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect,
     PixelSize,
 };
-use sugarplum_windowserver_base::mach::MachWindowServer;
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
 
 use crate::cursor;
@@ -250,16 +249,15 @@ impl<T> Scene<T> {
     }
 
     /// Import the shared pixels of every dirty window.
-    pub fn import_dirty<R, B>(&mut self, renderer: &mut R, server: &mut MachWindowServer<B>)
+    pub fn import_dirty<R, B>(&mut self, renderer: &mut R, server: &mut WindowServer<B>)
     where
         R: ImportMem<TextureId = T>,
         B: Backings,
     {
-        self.prune(server.server());
-        let dirty: Vec<WindowKey> = server.server().dirty_windows().map(Window::key).collect();
+        self.prune(server);
+        let dirty: Vec<WindowKey> = server.dirty_windows().map(Window::key).collect();
         for key in dirty {
-            let session = server.server();
-            let (Some(win), Some(pixels)) = (session.window(key), session.backings().pixels(key))
+            let (Some(win), Some(pixels)) = (server.window(key), server.backings().pixels(key))
             else {
                 tracing::debug!(
                     pid = %key.0,

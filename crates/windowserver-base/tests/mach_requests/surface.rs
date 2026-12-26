@@ -11,14 +11,13 @@ use sugarplum_skylight_protocol::surface::{
     SetSurfaceResolution, ShapeSurfaceInline, SurfaceContent as Asked,
 };
 use sugarplum_skylight_protocol::window::CreateWindow;
-use sugarplum_windowserver_base::SurfaceContent;
-use sugarplum_windowserver_base::mach::MachWindowServer;
+use sugarplum_windowserver_base::{SurfaceContent, WindowServer};
 
 use crate::support::{
     NoPixels, ask, client_with_window, connect, retcode, server, window_region, word,
 };
 
-type Server = MachWindowServer<NoPixels>;
+type Server = WindowServer<NoPixels>;
 
 /// Another window of a client.
 fn window(server: &mut Server, client: ConnectionId, pid: u32) -> WindowId {
@@ -82,7 +81,7 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
     for request in requests {
         assert_eq!(retcode(&ask(&mut server, client, 30, 5, &request)), 0);
     }
-    let win = server.server().find_window(wid).unwrap();
+    let win = server.find_window(wid).unwrap();
     let [top, below] = win.surfaces() else {
         panic!("{:?}", win.surfaces())
     };
@@ -94,7 +93,7 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
     );
     assert!(top.is_ordered_in() && !below.is_ordered_in());
     // The window list for debugging has them.
-    let (list, _) = server.server().window_list();
+    let (list, _) = server.window_list();
     let listed = list["windows"].as_array().unwrap().iter();
     let listed = listed
         .filter(|win| win["number"] == wid.0)
@@ -111,7 +110,7 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
         let reply = ask(&mut server, client, 30, 5, &remove.encode());
         assert_eq!(retcode(&reply), 0);
     }
-    let left = |server: &Server, wid| server.server().find_window(wid).unwrap().surfaces().len();
+    let left = |server: &Server, wid| server.find_window(wid).unwrap().surfaces().len();
     assert_eq!((left(&server, wid), left(&server, other)), (1, 1));
     let all = RemoveAllSurfaces { wid }.encode();
     assert_eq!(retcode(&ask(&mut server, client, 30, 5, &all)), 0);
@@ -149,7 +148,7 @@ fn a_surface_request_is_refused_as_on_big_sur() {
     ] {
         assert_eq!(retcode(&ask(&mut server, client, 30, 5, &request)), status);
     }
-    let window = server.server().find_window(wid).unwrap();
+    let window = server.find_window(wid).unwrap();
     assert_eq!(
         window.surfaces()[0].state.content,
         SurfaceContent::LayerContext(ContextId(7)),
@@ -176,7 +175,7 @@ fn a_surface_keeps_a_resolution_from_1_to_16() {
         };
         let reply = ask(&mut server, client, pid, 5, &request.encode());
         assert_eq!(retcode(&reply), 0, "{resolution}");
-        let window = server.server().find_window(wid).unwrap();
+        let window = server.find_window(wid).unwrap();
         window.surfaces()[0].state.resolution.get()
     };
     assert_eq!(set(client, 30, 2.0), 2.0);

@@ -4,18 +4,18 @@
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{ConnectionId, Pid};
 
-use crate::Backings;
-use crate::mach::{MachWindowServer, Outgoing};
+use crate::mach::Outgoing;
+use crate::{Backings, WindowServer};
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless the
     /// process has a connection, `client` is neither registered as an app nor already a presenter (a presenter
     /// is bound once, to one pid), and no other connection presents for that process.
     pub(crate) fn attach_presenter(&mut self, client: ConnectionId, pid: Pid) -> Outgoing {
         let mut fx = Outgoing::default();
         if pid != Pid::default()
-            && self.server.is_connected(pid)
-            && self.server.pid_of(client).is_none()
+            && self.is_connected(pid)
+            && self.pid_of(client).is_none()
             && !self.presenters.contains_key(&client)
             && !self
                 .presenters
@@ -24,7 +24,7 @@ impl<B: Backings> MachWindowServer<B> {
         {
             tracing::info!(cid = client.0, pid = pid.0, "presenter attached");
             self.presenters.insert(client, pid);
-            let display = self.server.display();
+            let display = self.display();
             fx.send(client, ServerMessage::PresenterAttached { display });
         } else {
             peer_warn!(
@@ -57,7 +57,7 @@ impl<B: Backings> MachWindowServer<B> {
         } = message
         {
             let key = (presenting, wid);
-            if self.server.window(key).is_none() {
+            if self.window(key).is_none() {
                 // Answered, not ignored: the presenter cannot see a window go, and without the answer it would send the same
                 // frame for ever.
                 tracing::debug!(
@@ -79,10 +79,7 @@ impl<B: Backings> MachWindowServer<B> {
                 buffer = %sugarplum_models::paths::backing(presenting, wid).into_path_buf().display(),
                 "presenter frame for a window of its process"
             );
-            if self
-                .server
-                .flush_window(key, size, stride, generation, frame)
-            {
+            if self.flush_window(key, size, stride, generation, frame) {
                 fx.redraw = true;
                 self.client_backing_presented(key);
                 // The presenter can stop sending it.

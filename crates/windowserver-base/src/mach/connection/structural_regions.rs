@@ -10,37 +10,17 @@ use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::window::done;
 
 use super::refuse;
-use crate::Backings;
-use crate::mach::MachWindowServer;
 use crate::mach::limits::{
     MAX_BLOB_BYTES, MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
 };
 use crate::mach::request::{Answer, reply, words};
+use crate::structural_regions::StructuralRegion;
+use crate::{Backings, WindowServer};
 
-/// A structural region (a hit-test or tracking area) a client added to one of its windows. Stored for the events
-/// increment; nothing routes events from them yet.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StructuralRegion {
-    /// The connection that added it.
-    pub owner: sugarplum_models::ConnectionId,
-    /// The window.
-    pub wid: sugarplum_models::WindowId,
-    /// The type word (1 in the samples).
-    pub kind: u32,
-    /// The shape in window coordinates.
-    pub shape: sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal>,
-    /// `StructuralRegionSetEventMask`.
-    pub event_mask: sugarplum_models::EventMask,
-    /// `StructuralRegionSetClippedByWindow`: the window id, 0 for none.
-    pub clipped_by: sugarplum_models::WindowId,
-    /// `TrackingRegionSetIsEnabled`.
-    pub enabled: bool,
-}
-
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// `ReserveStructuralRegionIDRange`: a range of ids for this connection alone. Ranges never overlap, so an id names one
     /// connection's region.
-    pub(super) fn reserve_structural_ids(
+    pub(crate) fn reserve_structural_ids(
         &mut self,
         client: ConnectionId,
         request: &ReserveStructuralRegionIDRange,
@@ -69,7 +49,7 @@ impl<B: Backings> MachWindowServer<B> {
     /// `AddStructuralRegionOfType`. The id lies in a range this connection reserved, the window is the sender's (or 0,
     /// which is no window) and the connection holds a bounded number of regions. A refused request has no reply port:
     /// nothing is stored.
-    pub(super) fn add_structural_region(
+    pub(crate) fn add_structural_region(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -89,7 +69,7 @@ impl<B: Backings> MachWindowServer<B> {
             .count();
         let replaces = self.structural.contains_key(&request.id);
         let own_window =
-            request.wid == WindowId::NONE || self.server.owns_window(client, pid, request.wid);
+            request.wid == WindowId::NONE || self.owns_window(client, pid, request.wid);
         if !in_range
             || !own_window
             || (!replaces && holds >= MAX_STRUCTURAL_REGIONS_PER_CONNECTION)
@@ -124,7 +104,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `RemoveStructuralRegion`: drop a region the client added.
-    pub(super) fn remove_structural_region(
+    pub(crate) fn remove_structural_region(
         &mut self,
         client: ConnectionId,
         id: StructuralRegionId,
@@ -141,14 +121,14 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `TrackingRegionSetForceConfig`. Checked as Big Sur checks it, which lets every connection of a region's process change
     /// the region, and then dropped: there is no trackpad that senses pressure.
-    pub(super) fn set_force_config(
+    pub(crate) fn set_force_config(
         &self,
         pid: Pid,
         request: &TrackingRegionSetForceConfig,
     ) -> Vec<u8> {
         let code = match self.structural.get(&request.id) {
             None => ReturnCode::CG_ILLEGAL_ARGUMENT,
-            Some(region) if self.server.pid_of(region.owner) != Some(pid) => {
+            Some(region) if self.pid_of(region.owner) != Some(pid) => {
                 ReturnCode::CG_INVALID_OPERATION
             }
             Some(_) if !request.configuration.is_valid() => ReturnCode::CG_FAILURE,
@@ -164,7 +144,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// Change a structural region the client added.
-    pub(super) fn structural_change(
+    pub(crate) fn structural_change(
         &mut self,
         client: ConnectionId,
         id: StructuralRegionId,

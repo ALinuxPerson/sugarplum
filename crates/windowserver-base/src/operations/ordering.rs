@@ -5,16 +5,17 @@ use std::cmp::Ordering;
 
 use sugarplum_models::{FrontOptions, GroupOrdering, OrderPlace, Pid, WindowId, WindowLevel};
 
-use crate::{Backings, Effects, WindowKey, WindowServer};
+use crate::mach::Outgoing;
+use crate::{Backings, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Make `target` the front app, as the process `pid` asked. Nothing happens if it is not connected.
-    pub fn request_activation(
+    pub(crate) fn request_activation(
         &mut self,
         pid: Pid,
         target: Pid,
         options: FrontOptions,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         if target == Pid::default() {
             return;
@@ -54,7 +55,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Carry out the click activation that waits for the window's owner, if there is one.
-    pub fn complete_pending_click(&mut self, key: WindowKey, fx: &mut Effects) {
+    pub(crate) fn complete_pending_click(&mut self, key: WindowKey, fx: &mut Outgoing) {
         let (pid, wid) = key;
         if self.sessions.pending_click == Some(key) {
             self.sessions.pending_click = None;
@@ -75,12 +76,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// Order a window alone: in, at a place among the others of its level, or out. Ordering the front app's front window out
     /// makes the owner of the next one the front app.
-    pub fn order_window(
+    pub(crate) fn order_window(
         &mut self,
         key: WindowKey,
         place: OrderPlace,
         relative_to: WindowId,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let front = place == OrderPlace::Out && self.is_active_front(key);
         let Some(win) = self.windows.get_mut(key) else {
@@ -124,12 +125,12 @@ impl<B: Backings> WindowServer<B> {
     /// puts the window where a single order would, then each attached window that is ordered in
     /// directly above or below its parent, keeping group order; one that is ordered out stays out. An
     /// attached window of another level stays in it, at the end nearest to its parent.
-    pub fn order_group(
+    pub(crate) fn order_group(
         &mut self,
         key: WindowKey,
         place: OrderPlace,
         relative_to: WindowId,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         self.order_window(key, place, relative_to, fx);
         if place == OrderPlace::Out {
@@ -142,7 +143,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Put the windows attached under `parent` against it, and theirs against them.
-    fn place_attached(&mut self, parent: WindowKey, fx: &mut Effects) {
+    fn place_attached(&mut self, parent: WindowKey, fx: &mut Outgoing) {
         // The parent and what was placed on each side of it so far.
         let (mut above, mut below) = (vec![parent], vec![parent]);
         for (child, ordering) in self.groups.children(parent).to_vec() {
@@ -181,7 +182,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// Set a window's own level, which is not the one it is stacked at if it has a [system level](Self::set_system_level). A
     /// status item keeps its level.
-    pub fn set_window_level(&mut self, key: WindowKey, level: WindowLevel, fx: &mut Effects) {
+    pub(crate) fn set_window_level(
+        &mut self,
+        key: WindowKey,
+        level: WindowLevel,
+        fx: &mut Outgoing,
+    ) {
         let (pid, wid) = key;
         if !self.windows.contains(key) {
             return;
@@ -207,7 +213,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// Give a window a system level, which counts instead of its own level from now on.
     /// [`Window::own_level`](crate::Window::own_level) stays what it was.
-    pub fn set_system_level(&mut self, key: WindowKey, level: WindowLevel, fx: &mut Effects) {
+    pub(crate) fn set_system_level(
+        &mut self,
+        key: WindowKey,
+        level: WindowLevel,
+        fx: &mut Outgoing,
+    ) {
         let Some(win) = self.windows.get_mut(key) else {
             return;
         };
@@ -227,7 +238,7 @@ impl<B: Backings> WindowServer<B> {
     /// If windows of its ordering group that are ordered in and at the new level belong above it, all of
     /// the group's windows there go to the top together, in group order. Those at other levels stay where
     /// they are, and so do activation and the keyboard.
-    pub(super) fn change_level(&mut self, key: WindowKey, level: WindowLevel) {
+    pub(crate) fn change_level(&mut self, key: WindowKey, level: WindowLevel) {
         let Some(win) = self.windows.get_mut(key).filter(|win| win.level != level) else {
             return;
         };
@@ -252,7 +263,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Attach a window to another of the same process and connection, instead of the one it is attached to. Nothing changes if
     /// there is no such window, or if it is attached to this one itself.
-    pub fn add_to_ordering_group(
+    pub(crate) fn add_to_ordering_group(
         &mut self,
         key: WindowKey,
         parent: WindowId,
@@ -274,19 +285,19 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Detach a window from the one it is attached to. Those attached to it stay with it.
-    pub fn remove_from_ordering_group(&mut self, key: WindowKey) {
+    pub(crate) fn remove_from_ordering_group(&mut self, key: WindowKey) {
         let (pid, wid) = key;
         self.groups.detach_from_parent(key);
         tracing::debug!(pid = pid.0, wid = wid.0, "ordering group remove");
     }
 
     /// Detach a window from the one it is attached to, and those attached to it from it.
-    pub fn leave_ordering_group(&mut self, key: WindowKey) {
+    pub(crate) fn leave_ordering_group(&mut self, key: WindowKey) {
         self.groups.detach_all(key);
     }
 
     /// Whether `key` is the front window of the active app, the one that receives the next key.
-    pub(super) fn is_active_front(&self, key: WindowKey) -> bool {
+    pub(crate) fn is_active_front(&self, key: WindowKey) -> bool {
         self.sessions.active == Some(key.0) && self.front_window() == Some(key)
     }
 
@@ -294,7 +305,7 @@ impl<B: Backings> WindowServer<B> {
     /// ordered out or released: activate the owner of the window that now receives the next key.
     /// AppKit can close its last document without disconnecting. Whichever of the order-out and the
     /// release comes first does it, and the other finds the window no longer front.
-    pub(super) fn pass_focus_on(&mut self, was_front: bool, fx: &mut Effects) {
+    pub(crate) fn pass_focus_on(&mut self, was_front: bool, fx: &mut Outgoing) {
         if was_front && let Some((next, _)) = self.front_window() {
             self.activate(next, fx);
         }
@@ -302,7 +313,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Forget a window that left the screen or the server as the key-focus window or the
     /// window of a pending click.
-    pub(super) fn forget_input_focus(&mut self, key: WindowKey) {
+    pub(crate) fn forget_input_focus(&mut self, key: WindowKey) {
         if self.sessions.key_focus == Some(key) {
             self.sessions.key_focus = None;
         }

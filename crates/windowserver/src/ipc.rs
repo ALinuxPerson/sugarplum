@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use sugarplum_ipc::{MessageDecoder, ServerMessage, encode};
 use sugarplum_models::{ConnectionId, PortHandle};
-use sugarplum_windowserver_base::Backings;
-use sugarplum_windowserver_base::mach::{Delivery, MachWindowServer, Outgoing};
+use sugarplum_windowserver_base::mach::{Delivery, Outgoing};
+use sugarplum_windowserver_base::{Backings, WindowServer};
 
 /// The most messages a client may leave unread before it is disconnected.
 const QUEUE_LIMIT: usize = 256;
@@ -178,7 +178,7 @@ impl<T: Transport> Clients<T> {
 
     /// Write what is queued, read what has arrived and let `server` handle it.
     /// The returned effects have no deliveries left in them.
-    pub fn poll<B: Backings>(&mut self, server: &mut MachWindowServer<B>) -> Outgoing {
+    pub fn poll<B: Backings>(&mut self, server: &mut WindowServer<B>) -> Outgoing {
         let mut messages = Vec::new();
         let mut closed = Vec::new();
         let mut buffer = [0u8; 4096];
@@ -288,7 +288,7 @@ impl IpcServer {
     }
 
     /// Accept new clients, then [`Clients::poll`].
-    pub fn poll<B: Backings>(&mut self, server: &mut MachWindowServer<B>) -> Outgoing {
+    pub fn poll<B: Backings>(&mut self, server: &mut WindowServer<B>) -> Outgoing {
         while self.accepting {
             match self.listener.accept() {
                 Ok((stream, _)) => {
@@ -365,7 +365,7 @@ mod tests {
     use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
     use sugarplum_skylight_protocol::shmem::GetEventShmem;
     use sugarplum_skylight_protocol::window::{CreateWindow, OrderWindow};
-    use sugarplum_windowserver_base::{Config, Input, WindowKey};
+    use sugarplum_windowserver_base::{Config, Input, WindowKey, WindowServer};
 
     use super::*;
     use crate::compositor::Mappings;
@@ -514,7 +514,7 @@ mod tests {
     }
 
     struct Harness {
-        server: MachWindowServer<Mappings>,
+        server: WindowServer<Mappings>,
         clients: Clients<Pipe>,
     }
 
@@ -526,7 +526,7 @@ mod tests {
                 hotkeys: false,
             };
             Self {
-                server: MachWindowServer::new(config, SessionUser::default(), Mappings::default()),
+                server: WindowServer::new(config, SessionUser::default(), Mappings::default()),
                 clients: Clients::default(),
             }
         }
@@ -676,14 +676,14 @@ mod tests {
         let mut harness = Harness::new();
         let (id, pipe) = harness.app(10);
         let key = harness.window(&pipe, 10);
-        assert!(harness.server.server().window(key).is_some());
+        assert!(harness.server.window(key).is_some());
         pipe.set_room(0);
         for token in 0..=QUEUE_LIMIT as u32 {
             pipe.write_in(&get_session_port(10, token + 1));
         }
         harness.poll();
         assert!(harness.poll());
-        assert!(harness.server.server().window(key).is_none());
+        assert!(harness.server.window(key).is_none());
         assert!(!harness.clients.map.contains_key(&id));
     }
 
@@ -717,7 +717,7 @@ mod tests {
             pipe.mach_replies(),
             [(Seq(1), want.clone()), (Seq(2), want)]
         );
-        assert_eq!(harness.server.server().visible_windows().count(), 0);
+        assert_eq!(harness.server.visible_windows().count(), 0);
     }
 
     #[test]
@@ -796,14 +796,14 @@ mod tests {
         let mut harness = Harness::new();
         let (id, pipe) = harness.app(50);
         harness.window(&pipe, 50);
-        assert_eq!(harness.server.server().window_list().1, 1);
-        assert!(harness.server.server().is_connected(Pid(50)));
+        assert_eq!(harness.server.window_list().1, 1);
+        assert!(harness.server.is_connected(Pid(50)));
         // The relay closes the socket when the client's connection port loses its senders.
         pipe.hang_up();
         harness.poll();
         assert!(!harness.clients.map.contains_key(&id));
-        assert!(!harness.server.server().is_connected(Pid(50)));
-        assert_eq!(harness.server.server().window_list().1, 0);
+        assert!(!harness.server.is_connected(Pid(50)));
+        assert_eq!(harness.server.window_list().1, 0);
     }
 
     #[test]
@@ -820,7 +820,7 @@ mod tests {
         assert!(harness.server.is_presenter(id));
         app.hang_up();
         harness.poll();
-        assert!(!harness.server.server().is_connected(Pid(60)));
+        assert!(!harness.server.is_connected(Pid(60)));
     }
 
     #[test]

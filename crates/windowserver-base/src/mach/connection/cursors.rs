@@ -6,9 +6,8 @@ use sugarplum_skylight_protocol::connection::{RegisterCursorImages, RegisterCurs
 use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 
-use crate::Backings;
-use crate::mach::MachWindowServer;
 use crate::mach::limits::{MAX_CURSORS_PER_CONNECTION, MAX_SESSION_CURSORS};
+use crate::{Backings, WindowServer};
 
 /// The cursor names registered before any client registers one: the ones the recordings asked about and always found (16 and
 /// 4 replies). `com.apple.cursor.34`, found in 1 of 4, is not among them: TextEdit registers it itself where it is not found
@@ -18,9 +17,9 @@ const SYSTEM_CURSORS: [&str; 2] = [
     "com.apple.coregraphics.IBeam",
 ];
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// Whether a connection can use a cursor by this name: one of its own, of the session's or of the system's.
-    pub(super) fn knows_cursor(&self, client: ConnectionId, name: &str) -> bool {
+    pub(crate) fn knows_cursor(&self, client: ConnectionId, name: &str) -> bool {
         let own = self.clients.mach(client).map(|mach| &mach.cursors);
         own.is_some_and(|own| own.contains(name))
             || self.session.cursors.contains(name)
@@ -30,7 +29,7 @@ impl<B: Backings> MachWindowServer<B> {
     /// `RegisterCursorImages`: keep the name. One that is registered already stays so, as on Big Sur, where the new cursor
     /// replaces the old. The seed is counted here for the cursors that are taken at once. It is not written to the scoreboard,
     /// so an app that compares the two finds that its cursor is not the current one, and sets it again.
-    pub(super) fn register_cursor(
+    pub(crate) fn register_cursor(
         &mut self,
         client: ConnectionId,
         request: RegisterCursorImages,

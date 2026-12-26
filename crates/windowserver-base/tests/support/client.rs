@@ -7,11 +7,11 @@ use sugarplum_skylight_protocol::connection::event_stream::StreamRecord;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_windowserver_base::Backings;
-use sugarplum_windowserver_base::mach::{MachWindowServer, Outgoing};
+use sugarplum_windowserver_base::mach::Outgoing;
+use sugarplum_windowserver_base::{Backings, WindowServer};
 
 pub(crate) fn send<B: Backings>(
-    server: &mut MachWindowServer<B>,
+    server: &mut WindowServer<B>,
     client: ConnectionId,
     pid: u32,
     token: u32,
@@ -70,7 +70,7 @@ pub(crate) fn new_connection(bundle: &str) -> NewConnectionPort {
 }
 
 pub(crate) fn ask<B: Backings>(
-    server: &mut MachWindowServer<B>,
+    server: &mut WindowServer<B>,
     client: ConnectionId,
     pid: u32,
     token: u32,
@@ -95,7 +95,7 @@ pub(crate) fn woken(fx: &Outgoing) -> Vec<ConnectionId> {
 
 /// The records that a connection finds in its event stream.
 pub(crate) fn fetch<B: Backings>(
-    server: &mut MachWindowServer<B>,
+    server: &mut WindowServer<B>,
     client: ConnectionId,
     pid: u32,
 ) -> Vec<StreamRecord> {

@@ -7,14 +7,15 @@
 use sugarplum_models::{ConnectionId, KeyFocusId, KeyFocusOptions, Pid, WindowTags};
 
 use crate::input::Target;
-use crate::{Backings, Effects, Event, WindowServer};
+use crate::mach::Outgoing;
+use crate::{Backings, Event, WindowServer};
 
 /// The id before a session's first one.
 const BEFORE_FIRST: KeyFocusId = KeyFocusId(100);
 
 /// Who has the keys, or the typing focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyFocusHolder {
+pub(crate) enum KeyFocusHolder {
     /// A connection that took them.
     Connection(ConnectionId),
     /// The front app, if there is one: nobody took them.
@@ -23,7 +24,7 @@ pub enum KeyFocusHolder {
 
 /// What happened to the one a [`KeyFocusNotice`] is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyFocusEvent {
+pub(crate) enum KeyFocusEvent {
     /// Another connection took the keys. They come back when it releases them.
     Taken,
     /// The keys are back.
@@ -38,7 +39,7 @@ pub enum KeyFocusEvent {
 
 /// Something to tell one of those a change of the key focus concerns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeyFocusNotice {
+pub(crate) struct KeyFocusNotice {
     /// Whom to tell.
     pub to: KeyFocusHolder,
     /// What happened.
@@ -284,11 +285,11 @@ const fn typing_notice(
 impl<B: Backings> WindowServer<B> {
     /// Send the keys to `client` until it releases them, whatever app is in front. `None` if its process is the front one and
     /// nobody took the keys from it.
-    pub fn take_key_focus(
+    pub(crate) fn take_key_focus(
         &mut self,
         client: ConnectionId,
         options: KeyFocusOptions,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Option<KeyFocusId> {
         let pid = self.sessions.pid_of(client)?;
         let front = self.sessions.active;
@@ -311,11 +312,11 @@ impl<B: Backings> WindowServer<B> {
     ///
     /// Apple's server takes any connection's id from anyone. Here only its own connection releases it, so that no client can take
     /// the keys away from another.
-    pub fn release_key_focus(
+    pub(crate) fn release_key_focus(
         &mut self,
         client: ConnectionId,
         id: KeyFocusId,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> bool {
         let released = self.key_focus.release(client, id, self.sessions.active);
         tracing::info!(
@@ -342,7 +343,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// The front app changed.
-    pub(crate) fn key_focus_front_changed(&mut self, fx: &mut Effects) {
+    pub(crate) fn key_focus_front_changed(&mut self, fx: &mut Outgoing) {
         report(self.key_focus.release_all(self.sessions.active), fx);
     }
 
@@ -350,7 +351,7 @@ impl<B: Backings> WindowServer<B> {
     ///
     /// Not for windows that a click does not activate either, nor for ones that take no events (tag bit 9), which are never the
     /// target here. That the menu bar counts as its owner's window is inferred.
-    pub(crate) fn key_focus_pressed(&mut self, target: Option<Target>, fx: &mut Effects) {
+    pub(crate) fn key_focus_pressed(&mut self, target: Option<Target>, fx: &mut Outgoing) {
         let pressed = match target {
             Some(Target::Window(key)) => {
                 let Some(win) = self.windows.get(key) else {
@@ -373,7 +374,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// A connection closed: what it took is released.
-    pub(crate) fn key_focus_disconnected(&mut self, client: ConnectionId, fx: &mut Effects) {
+    pub(crate) fn key_focus_disconnected(&mut self, client: ConnectionId, fx: &mut Outgoing) {
         if let Some(index) = self.key_focus.position(client) {
             let front = self.sessions.active;
             report(self.key_focus.remove(index, false, front), fx);
@@ -381,7 +382,7 @@ impl<B: Backings> WindowServer<B> {
     }
 }
 
-fn report(notices: Vec<KeyFocusNotice>, fx: &mut Effects) {
+fn report(notices: Vec<KeyFocusNotice>, fx: &mut Outgoing) {
     fx.events.extend(notices.into_iter().map(Event::KeyFocus));
 }
 

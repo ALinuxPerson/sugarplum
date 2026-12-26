@@ -20,7 +20,7 @@ pub struct WindowTransform {
 
 /// Why a window does not take a transform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum TransformError {
+pub(crate) enum TransformError {
     /// It has no inverse, or a number of it is not finite.
     #[error("the transform cannot be inverted")]
     Singular,

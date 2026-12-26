@@ -2,7 +2,7 @@
 //! the messages such an app does, and what it is told is what it finds in its event stream.
 
 use std::cell::RefCell;
-use std::ops::Deref;
+use std::ops::{Deref, DerefMut};
 
 use color::{AlphaColor, Rgba8};
 use euclid::Box2D;
@@ -34,7 +34,7 @@ use sugarplum_skylight_protocol::window::{
     MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, PropertyValue, SetWindowLevel,
     SetWindowListTags, SetWindowProperty, SetWindowResolution, ShapeWindow, TerminateWindow,
 };
-use sugarplum_windowserver_base::mach::{MachWindowServer, Outgoing};
+use sugarplum_windowserver_base::mach::Outgoing;
 use sugarplum_windowserver_base::{Backings, Config, Hotkey, Input, WindowKey, WindowServer};
 
 use crate::client;
@@ -72,7 +72,7 @@ impl Backings for Memory {
 
 /// The server, the clients that have connected, and what presents the frames of each process.
 pub(crate) struct Server {
-    inner: MachWindowServer<Memory>,
+    inner: WindowServer<Memory>,
     clients: Vec<Client>,
     presenters: FxHashMap<Pid, ConnectionId>,
 }
@@ -81,33 +81,23 @@ impl Deref for Server {
     type Target = WindowServer<Memory>;
 
     fn deref(&self) -> &Self::Target {
-        self.inner.server()
+        &self.inner
+    }
+}
+
+impl DerefMut for Server {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.inner
     }
 }
 
 impl Server {
     pub(crate) fn new(config: Config) -> Self {
         Self {
-            inner: MachWindowServer::new(config, SessionUser::default(), Memory::default()),
+            inner: WindowServer::new(config, SessionUser::default(), Memory::default()),
             clients: Vec::new(),
             presenters: FxHashMap::default(),
         }
-    }
-
-    pub(crate) fn connect(&mut self) -> Option<ConnectionId> {
-        self.inner.connect()
-    }
-
-    pub(crate) fn place_pointer(&mut self, position: DesktopPoint) {
-        self.inner.place_pointer(position);
-    }
-
-    pub(crate) fn mark_presented(&mut self, key: WindowKey) {
-        self.inner.mark_presented(key);
-    }
-
-    pub(crate) fn tick(&mut self, now: HostTime) -> bool {
-        self.inner.tick(now)
     }
 
     pub(crate) fn input(&mut self, input: Input, timestamp: HostTime) -> Outcome {

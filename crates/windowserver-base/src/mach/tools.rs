@@ -4,8 +4,8 @@
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{ConnectionId, PixelSize, ScreenshotError, ScreenshotFlags};
 
-use crate::Backings;
-use crate::mach::{Delivery, MachWindowServer, Outgoing};
+use crate::mach::{Delivery, Outgoing};
+use crate::{Backings, WindowServer};
 
 /// A screenshot request waiting for the renderer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,13 +110,13 @@ pub(crate) fn request_screenshot(
     fx
 }
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// Ask the caller to write the window list.
     pub(crate) fn request_window_list(&self, client: ConnectionId, name: String) -> Outgoing {
         let mut fx = Outgoing::default();
         let bytes = name.len();
         if let Some(name) = FileName::new(name, ".json") {
-            let (list, count) = self.server.window_list();
+            let (list, count) = self.window_list();
             fx.window_lists.push(WindowListRequest {
                 client,
                 name,

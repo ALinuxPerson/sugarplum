@@ -1,15 +1,15 @@
-//! What a call of the server leads to outside of it.
+//! What an operation reports to have happened.
 
 use sugarplum_models::{ConnectionId, DesktopRect, Pid, PixelSize};
 
 use crate::{InputEvent, KeyFocusNotice, WindowKey};
 
-/// Something that a client is to be told, or that a layer around the server may keep state of its own for. [`Effects`]
-/// has them in the order they happened.
+/// Something that a client is to be told, or that ends or changes what [`mach`](crate::mach) keeps. [`Outgoing`] has them in
+/// the order they happened.
 ///
-/// [`Effects`]: crate::Effects
+/// [`Outgoing`]: crate::Outgoing
 #[derive(Clone, Debug)]
-pub enum Event {
+pub(crate) enum Event {
     /// Keyboard or pointer input for a connection.
     Input {
         /// The connection that gets it.

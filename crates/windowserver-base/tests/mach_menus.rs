@@ -41,10 +41,10 @@ use sugarplum_skylight_protocol::window::{
     SetWindowListAlpha, SetWindowListTags, SetWindowTransform, ShapeWindow, TerminateWindow,
     WindowRight, WindowRoutingRecordsForScreenLocation,
 };
+use sugarplum_windowserver_base::mach::Outgoing;
 use sugarplum_windowserver_base::mach::limits::MAX_OPERATIONS;
 use sugarplum_windowserver_base::mach::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;
-use sugarplum_windowserver_base::mach::{MachWindowServer, Outgoing};
-use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
+use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey, WindowServer};
 
 /// Backings with no pixels.
 #[derive(Default)]
@@ -59,7 +59,7 @@ impl Backings for NoPixels {
     }
 }
 
-type Server = MachWindowServer<NoPixels>;
+type Server = WindowServer<NoPixels>;
 
 fn server() -> Server {
     let config = Config {
@@ -67,7 +67,7 @@ fn server() -> Server {
         scale: DisplayScale::new(1),
         hotkeys: false,
     };
-    MachWindowServer::new(config, SessionUser::default(), NoPixels)
+    WindowServer::new(config, SessionUser::default(), NoPixels)
 }
 
 /// A client's socket and process.
@@ -294,7 +294,7 @@ const NOTHING: [u32; 4] = [0x8000_0000, 0x8000_0000, 0, 0];
 
 /// The windows on screen, back to front.
 fn on_screen(server: &Server) -> Vec<WindowId> {
-    let windows = server.server().visible_windows();
+    let windows = server.visible_windows();
     windows.map(|win| win.wid()).collect()
 }
 
@@ -346,7 +346,7 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
         commit(&mut server, app, OperationList::write(&open));
         assert_eq!(on_screen(&server), [main, menu]);
         let key = (app.pid, menu);
-        let level = server.server().window(key).unwrap().level();
+        let level = server.window(key).unwrap().level();
         assert_eq!(i32::from(level), 101);
         // On the bar, and under it: the menu is hit in both, then what it covers.
         assert_eq!(
@@ -381,7 +381,6 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
         assert_eq!(on_screen(&server), [main]);
         assert_eq!(
             server
-                .server()
                 .drawn_windows()
                 .map(|win| win.wid())
                 .collect::<Vec<_>>(),
@@ -609,7 +608,7 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     commit(&mut server, app, list);
     let levels = |server: &Server| {
         [(app, mine), (sibling, siblings), (other, theirs)]
-            .map(|(client, wid)| server.server().window((client.pid, wid)).unwrap().level())
+            .map(|(client, wid)| server.window((client.pid, wid)).unwrap().level())
     };
     assert_eq!(on_screen(&server), []);
     assert_eq!(
@@ -653,7 +652,7 @@ fn a_transaction_that_changes_the_screen_redraws_it_and_operations_past_the_limi
         let list = OperationList::write(operations);
         let request = TransactionCommitAsync { list }.encode();
         let fx = send(&mut server, app, PortKind::Connection, 9, &request);
-        let win = server.server().window((app.pid, wid)).unwrap();
+        let win = server.window((app.pid, wid)).unwrap();
         (fx.redraw, win.level())
     };
     let reset = Operation::Reset { wid };
@@ -704,8 +703,8 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
         );
         assert!(matches!(gone.message, ServerMessage::WindowGone { wid: gone } if gone == wid));
         let key = (app.pid, wid);
-        assert!(server.server().window(key).is_none() && server.mach_window(key).is_none());
-        assert_eq!(server.server().window_list().1, 0);
+        assert!(server.window(key).is_none() && server.mach_window(key).is_none());
+        assert_eq!(server.window_list().1, 0);
         assert_eq!(status(&call(&mut server, app, &end)), 0, "already gone");
     }
 }
@@ -1159,7 +1158,7 @@ fn a_window_is_drawn_with_the_alpha_and_transforms_its_owner_sets() {
         alpha,
         duration: FadeTime::from_secs_f32(duration),
     };
-    let drawn = |server: &Server| server.server().window((app.pid, wid)).unwrap().alpha();
+    let drawn = |server: &Server| server.window((app.pid, wid)).unwrap().alpha();
     let fx = send(
         &mut server,
         app,
@@ -1183,7 +1182,7 @@ fn a_window_is_drawn_with_the_alpha_and_transforms_its_owner_sets() {
     }
     let answered = call(&mut server, app, &set_alpha(wid, 1.0, 0.2));
     assert_eq!(status(&answered), 0);
-    assert!(server.server().fading());
+    assert!(server.fading());
 
     // A step of the opening animation, as recorded: the main transform has the window's corner in it.
     let opening = TransformPlacement(0x800_0000);
@@ -1316,17 +1315,17 @@ fn the_front_app_hides_the_cursor_on_the_session_port_until_the_pointer_moves() 
     }
     // An app behind it is told it did.
     assert_eq!(ask(&mut server, behind, &obscure(behind.id)), [0]);
-    assert_eq!(server.server().cursor_position(), Some(here));
+    assert_eq!(server.cursor_position(), Some(here));
     // Only the first of a run of key presses changes the screen.
     for redraw in [true, false] {
         let request = obscure(front.id).encode();
         let fx = send(&mut server, front, PortKind::Session, 9, &request);
         assert_eq!((fx.redraw, words(&reply(&fx))), (redraw, vec![0]));
-        assert_eq!(server.server().cursor_position(), None);
+        assert_eq!(server.cursor_position(), None);
     }
     let there = DesktopPoint::new(301, 200);
     let _ = server.input(Input::Motion(there), HostTime::from_nanos(5));
-    assert_eq!(server.server().cursor_position(), Some(there));
+    assert_eq!(server.cursor_position(), Some(there));
 }
 
 #[test]
@@ -1343,7 +1342,7 @@ fn a_display_has_one_desktop_window_until_it_goes() {
         assert_eq!(status(&call(server, client, &request)), 0);
     }
     let role = WindowRole::Desktop;
-    let desktop = |server: &Server| server.server().role_window(DisplayUuid::MAIN, role);
+    let desktop = |server: &Server| server.role_window(DisplayUuid::MAIN, role);
 
     let mut server = server();
     let finder = connect(&mut server, 100);
@@ -1369,7 +1368,7 @@ fn a_display_has_one_desktop_window_until_it_goes() {
     set(&mut server, other, "", role, WindowId::NONE);
     assert_eq!(desktop(&server), kept);
     let elsewhere = DisplayUuid::of(DisplayId(7));
-    assert_eq!(server.server().role_window(elsewhere, role), None);
+    assert_eq!(server.role_window(elsewhere, role), None);
 
     // Window 0 ends the role, and as on Big Sur any client may say so or name a window of another.
     set(&mut server, other, &main, role, WindowId::NONE);

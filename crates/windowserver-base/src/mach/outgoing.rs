@@ -3,8 +3,8 @@
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::ConnectionId;
 
-use crate::Hotkey;
 use crate::mach::{ScreenshotRequest, WindowListRequest};
+use crate::{Event, Hotkey};
 
 /// A message to put on a client's socket.
 #[derive(Debug)]
@@ -19,6 +19,8 @@ pub struct Delivery {
 #[derive(Debug, Default)]
 #[must_use = "the messages in it have not been sent yet"]
 pub struct Outgoing {
+    /// What happened that no client was told of yet, in order. Empty in what a public method returns.
+    pub(crate) events: Vec<Event>,
     /// Messages to send, in order.
     pub deliveries: Vec<Delivery>,
     /// Screenshots to take, then to send the [answer](ScreenshotRequest::answer) of.
@@ -27,7 +29,7 @@ pub struct Outgoing {
     pub window_lists: Vec<WindowListRequest>,
     /// What is on screen changed.
     pub redraw: bool,
-    /// The pointer moved.
+    /// The pointer moved, which only matters to a caller that draws the cursor.
     pub moved: bool,
     /// A compositor shortcut was pressed.
     pub hotkey: Option<Hotkey>,

@@ -1,18 +1,15 @@
-//! What the server tells Mach clients about the session's display: the seeds of its configuration, and the display system
-//! state that describes it.
+//! The display system state, which tells clients what the session's display is like.
 //!
 //! The format of the state is [`sugarplum_skylight_protocol::session::display_state`]. What is chosen here is what goes in it:
 //! one display with one mode, which have the identity, the flags and the values that nobody understands of the Big Sur reference VM's
 //! screen, and the size, scale and refresh rate of the session.
 
-use sugarplum_models::{
-    ColorSpaceId, DisplayChangedSeed, DisplayConfig, DisplayId, DisplayUuid, Stride,
-};
+use sugarplum_models::{ColorSpaceId, DisplayConfig, DisplayId, DisplayUuid, Stride};
 use sugarplum_skylight_protocol::session::display_state::{
     ConfigurationOrigin, DisplayFlags, DisplayMappingSeed, DisplayMode, DisplayRecord, DisplayRect,
-    DisplaySeeds, DisplaySerialNumber, DisplayStateSeed, DisplaySystemState, DisplayUnit,
-    DotsPerInch, IoModeFlags, IoModeId, ModeNumber, ModeRefreshRate, ModelNumber,
-    OpenGlDisplayMask, PixelLayout, VendorNumber,
+    DisplaySeeds, DisplaySerialNumber, DisplaySystemState, DisplayUnit, DotsPerInch, IoModeFlags,
+    IoModeId, ModeNumber, ModeRefreshRate, ModelNumber, OpenGlDisplayMask, PixelLayout,
+    VendorNumber,
 };
 
 /// The id of the main display, which is the reference VM's.
@@ -37,39 +34,6 @@ const NATIVE_MODE_FLAGS: IoModeFlags = IoModeFlags::VALID
 
 /// The dots in an inch with one pixel to a point, as a point is 1/72 inch.
 const DPI_AT_1X: u32 = 72;
-
-/// The display configuration Mach clients were last told of, and its seeds. Requests that carry a seed are compared
-/// against these, so everything that needs one asks [`DisplayDescription::seeds`].
-pub(crate) struct DisplayDescription {
-    config: DisplayConfig,
-    seeds: DisplaySeeds,
-}
-
-impl DisplayDescription {
-    /// The first configuration of a session, with the seeds the Big Sur reference VM had.
-    pub(crate) const fn new(config: DisplayConfig) -> Self {
-        Self {
-            config,
-            seeds: DisplaySeeds {
-                state: DisplayStateSeed(8),
-                changed: DisplayChangedSeed(4),
-            },
-        }
-    }
-
-    /// The seeds of `config`, the current configuration: new ones if it is not the one last described. No session changes
-    /// its configuration yet.
-    pub(crate) fn seeds(&mut self, config: DisplayConfig) -> DisplaySeeds {
-        if config != self.config {
-            self.config = config;
-            self.seeds = DisplaySeeds {
-                state: DisplayStateSeed(self.seeds.state.0.wrapping_add(1)),
-                changed: DisplayChangedSeed(self.seeds.changed.0.wrapping_add(1)),
-            };
-        }
-        self.seeds
-    }
-}
 
 /// The state of a session with the one display `config` describes, in the only mode it has.
 pub(crate) fn system_state(config: DisplayConfig, seeds: DisplaySeeds) -> DisplaySystemState {
@@ -139,7 +103,8 @@ pub(crate) fn system_state(config: DisplayConfig, seeds: DisplaySeeds) -> Displa
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::{DesktopSize, DisplayScale, PixelSize, RefreshRate};
+    use sugarplum_models::{DesktopSize, DisplayChangedSeed, DisplayScale, PixelSize, RefreshRate};
+    use sugarplum_skylight_protocol::session::display_state::DisplayStateSeed;
 
     use super::*;
 

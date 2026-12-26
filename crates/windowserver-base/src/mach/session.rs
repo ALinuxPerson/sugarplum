@@ -28,20 +28,20 @@ use sugarplum_skylight_protocol::session::{
     SetProcessNotifyInterests, SetUniversalOwner, Word,
 };
 
+use crate::mach::Outgoing;
 use crate::mach::request::{Answer, done, reply};
-use crate::mach::{MachWindowServer, Outgoing};
-use crate::{Backings, DockPlace};
+use crate::{Backings, DockPlace, WindowServer};
 
 pub(crate) use state::SessionState;
 
-pub(crate) use display_state::{DisplayDescription, system_state};
+pub(crate) use display_state::system_state;
 
 const PROC_NOT_FOUND: ReturnCode = ReturnCode::PROC_NOT_FOUND;
 const PARAM_ERR: ReturnCode = ReturnCode::PARAM_ERR;
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// `SetProcessNotifyInterests`: kept on the connection. They count for every connection of the process.
-    pub(super) fn set_process_interests(
+    pub(crate) fn set_process_interests(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -60,7 +60,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `SetConnectionNotifyInterests`: kept on the connection.
-    pub(super) fn set_connection_interests(
+    pub(crate) fn set_connection_interests(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -75,7 +75,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `SetGestureEventSubmask`: kept on the connection.
-    pub(super) fn set_gesture_mask(
+    pub(crate) fn set_gesture_mask(
         &mut self,
         client: ConnectionId,
         request: SetGestureEventSubmask,
@@ -87,7 +87,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `PackagesEnableConnectionWindowModificationNotifications`: kept on the connection.
-    pub(super) fn enable_window_modification(
+    pub(crate) fn enable_window_modification(
         &mut self,
         client: ConnectionId,
         switch: PackagesEnableConnectionWindowModificationNotifications,
@@ -103,7 +103,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `PackagesEnableConnectionOcclusionNotifications`: kept on the connection.
-    pub(super) fn enable_occlusion(
+    pub(crate) fn enable_occlusion(
         &mut self,
         client: ConnectionId,
         switch: PackagesEnableConnectionOcclusionNotifications,
@@ -119,12 +119,12 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `GetDockRectWithReason`.
-    pub(super) fn dock_rect(&self) -> Answer {
+    pub(crate) fn dock_rect(&self) -> Answer {
         let DockPlace {
             rect,
             reason,
             orientation,
-        } = self.server.dock_place();
+        } = self.dock_place();
         reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
             rect,
             reason,
@@ -133,7 +133,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `SetDockRectWithReason`: kept until the connection closes. As on Big Sur, any client may say where the Dock is.
-    pub(super) fn set_dock_rect(
+    pub(crate) fn set_dock_rect(
         &mut self,
         client: ConnectionId,
         set: SetDockRectWithReason,
@@ -149,12 +149,12 @@ impl<B: Backings> MachWindowServer<B> {
             reason,
             orientation,
         };
-        self.server.set_dock_place(client, place);
+        self.set_dock_place(client, place);
         done::<SetDockRectWithReason>()
     }
 
     /// `SetNotifications`: change the notification word of the sender's own application.
-    pub(super) fn set_notifications(
+    pub(crate) fn set_notifications(
         &mut self,
         client: ConnectionId,
         set: &SetNotifications,
@@ -183,8 +183,8 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `GetDisplaySystemState`. The client sends the seed of the state it has cached. Equal to ours: nothing changed, an
     /// empty array. Otherwise the state of the session's display.
-    pub(super) fn display_state(&mut self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
-        let config = self.server.display();
+    pub(crate) fn display_state(&mut self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
+        let config = self.display();
         let seeds = self.display_description.seeds(config);
         let full = ask.seed != seeds.state;
         tracing::debug!(
@@ -206,7 +206,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `EventAppUnresponsiveStatus`: every app that is connected takes its events, as far as this server knows. Status 1001
     /// for a process that has registered no application.
-    pub(super) fn unresponsive_status(&self, ask: EventAppUnresponsiveStatus) -> Answer {
+    pub(crate) fn unresponsive_status(&self, ask: EventAppUnresponsiveStatus) -> Answer {
         reply(if self.clients.application(ask.psn).is_some() {
             ReplyMessage::encode(&EventAppUnresponsiveStatusReply::default())
         } else {
@@ -217,14 +217,14 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `PostBroadcastNotification`: a notification for every connection, the sender's too. Only the universal owner may post
     /// one, of the kinds that are for clients.
-    pub(super) fn broadcast(
+    pub(crate) fn broadcast(
         &mut self,
         client: ConnectionId,
         post: PostBroadcastNotification,
         fx: &mut Outgoing,
     ) -> Answer {
         let PostBroadcastNotification { kind, payload } = post;
-        if !(self.server.is_universal_owner(client) && NotifyKind::BROADCASTS.contains(&kind)) {
+        if !(self.is_universal_owner(client) && NotifyKind::BROADCASTS.contains(&kind)) {
             peer_warn!(
                 self,
                 client,
@@ -256,8 +256,8 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `SetUniversalOwner`. Apple's server also wants an entitlement, which this one cannot see. Being the universal owner
     /// lets a connection broadcast; on Big Sur it lets it change every window too.
-    pub(super) fn set_universal_owner(&mut self, client: ConnectionId) -> Answer {
-        if !self.server.claim_universal_owner(client) {
+    pub(crate) fn set_universal_owner(&mut self, client: ConnectionId) -> Answer {
+        if !self.claim_universal_owner(client) {
             peer_warn!(
                 self,
                 client,
@@ -271,7 +271,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// Record the application a client registers. The stub refuses a pid that is not the connection's.
-    pub(super) fn create_application(
+    pub(crate) fn create_application(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -303,7 +303,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// Make a registered process the front process. `kCurrentProcess` names the sender.
-    pub(super) fn set_front_process(
+    pub(crate) fn set_front_process(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -325,48 +325,47 @@ impl<B: Backings> MachWindowServer<B> {
             target
         };
         let options = FrontOptions::from_bits_retain(front.options.0);
-        self.change(fx, |server, effects| {
-            server.request_activation(pid, target, options, effects);
-        });
+        self.request_activation(pid, target, options, fx);
+        self.tell_clients(fx);
         done::<SetFrontProcess>()
     }
 }
 
 /// `GetMenuBarAutohideEnabled`: the bar never hides.
-pub(super) fn menu_bar_autohide() -> Answer {
+pub(crate) fn menu_bar_autohide() -> Answer {
     reply(bool_reply::<GetMenuBarAutohideEnabled>(false))
 }
 
 /// `GetSpaceManagementMode`: the mode is 1 in every recording.
-pub(super) fn space_management_mode() -> Answer {
+pub(crate) fn space_management_mode() -> Answer {
     reply(ReplyMessage::encode(&GetSpaceManagementModeReply {
         mode: 1,
     }))
 }
 
 /// `ServerMightHaveAcceleration`: it has none.
-pub(super) fn acceleration() -> Answer {
+pub(crate) fn acceleration() -> Answer {
     reply(ReplyMessage::encode(&ServerMightHaveAccelerationReply {
         accelerated: false,
     }))
 }
 
 /// `GetAppearanceTheme`.
-pub(super) fn appearance_theme() -> Answer {
+pub(crate) fn appearance_theme() -> Answer {
     reply(ReplyMessage::encode(&GetAppearanceThemeReply {
         theme: AppearanceTheme::LIGHT,
     }))
 }
 
 /// `GetSystemUIHasRTLDirection`.
-pub(super) fn rtl_direction() -> Answer {
+pub(crate) fn rtl_direction() -> Answer {
     reply(ReplyMessage::encode(&GetSystemUIHasRTLDirectionReply {
         rtl: false,
     }))
 }
 
 /// `GetWindowServerTimebase`.
-pub(super) fn timebase() -> Answer {
+pub(crate) fn timebase() -> Answer {
     reply(ReplyMessage::encode(&GetWindowServerTimebaseReply {
         numerator: 1,
         denominator: 1,
@@ -374,21 +373,21 @@ pub(super) fn timebase() -> Answer {
 }
 
 /// `GetDebugOptions`: none is set.
-pub(super) fn debug_options() -> Answer {
+pub(crate) fn debug_options() -> Answer {
     reply(ReplyMessage::encode(&GetDebugOptionsReply {
         options: Word(0),
     }))
 }
 
 /// `SessionDeathWatchPort`. Provisional: the relay's session port dies with the relay, which ends the session here.
-pub(super) fn death_watch_port() -> Answer {
+pub(crate) fn death_watch_port() -> Answer {
     reply(ReplyMessage::encode(&SessionDeathWatchPortReply {
         port: PortHandle::SESSION,
     }))
 }
 
 /// `GetDevices`. Provisional: the Big Sur reference VM's device list, replayed as recorded.
-pub(super) fn devices() -> Answer {
+pub(crate) fn devices() -> Answer {
     reply(ReplyMessage::encode(&ArrayReply::<GetDevices>::new(
         RECORDED_DEVICES,
     )))
@@ -412,7 +411,7 @@ mod tests {
 
     #[test]
     fn a_changed_display_configuration_gets_new_seeds_and_the_old_ones_are_refused() {
-        let ask_state = |server: &mut MachWindowServer<NoPixels>, client, cached| {
+        let ask_state = |server: &mut WindowServer<NoPixels>, client, cached| {
             let ask = GetDisplaySystemState {
                 seed: DisplayStateSeed(cached),
             };
@@ -429,7 +428,7 @@ mod tests {
                 state => Some(DisplaySystemState::decode(state).unwrap()),
             }
         };
-        let is_current = |server: &mut MachWindowServer<NoPixels>, client, seed| {
+        let is_current = |server: &mut WindowServer<NoPixels>, client, seed| {
             let ask = DisplayChangedSeedCheckValidity {
                 seed: DisplayChangedSeed(seed),
             };
@@ -443,14 +442,14 @@ mod tests {
             reply[36] != 0
         };
         let mut server = server();
-        // Nothing changes the configuration of a session yet, so another session takes this one's place.
+        // Nothing the server offers changes the configuration of a session yet.
         let config = Config {
             desktop: DesktopSize::new(1440, 900),
             scale: DisplayScale::new(2),
             hotkeys: false,
         };
-        let first = server.server.display();
-        server.server = WindowServer::new(config, NoPixels);
+        let first = server.display();
+        server.config = config;
         let client = mach_client(&mut server, 30);
         // Whichever request comes first after the change sees it.
         assert!(!is_current(&mut server, client, 4));
@@ -529,7 +528,7 @@ mod tests {
         );
         assert_eq!(retcode(&reply), code(MigError::BadArguments));
 
-        assert_eq!(server.server().active_pid(), None);
+        assert_eq!(server.active_pid(), None);
         let front = SetFrontProcess {
             psn: app.psn,
             options: Word(0),
@@ -551,7 +550,7 @@ mod tests {
         ));
         assert!(!server.mach_connection(client).unwrap().events.is_empty());
         assert_eq!(retcode(reply_payload(fx.deliveries.last().unwrap())), 0);
-        assert_eq!(server.server().active_pid(), Some(Pid(30)));
+        assert_eq!(server.active_pid(), Some(Pid(30)));
         // An unknown number is refused, and kCurrentProcess names the sender.
         let unknown = SetFrontProcess {
             psn: ProcessSerialNumber { high: 0, low: 7 },
@@ -580,7 +579,7 @@ mod tests {
             PortKind::Connection,
             &RequestMessage::encode(&current),
         );
-        assert_eq!(server.server().active_pid(), Some(Pid(31)));
+        assert_eq!(server.active_pid(), Some(Pid(31)));
     }
 
     #[test]
@@ -717,7 +716,7 @@ mod tests {
         use sugarplum_skylight_protocol::session::{GetDockRectWithReason, GetSpaceManagementMode};
         let mut server = server();
         let client = mach_client(&mut server, 30);
-        let dock = server.server().dock_place();
+        let dock = server.dock_place();
         let reply = call(
             &mut server,
             client,

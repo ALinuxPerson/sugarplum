@@ -11,14 +11,13 @@ use sugarplum_skylight_protocol::surface::{
 };
 use sugarplum_skylight_protocol::window::done;
 
-use crate::mach::MachWindowServer;
 use crate::mach::limits::MAX_SURFACES_PER_WINDOW;
-use crate::{Backings, SurfaceContent, WindowKey};
+use crate::{Backings, SurfaceContent, WindowKey, WindowServer};
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// Carry out a surface request and answer it. Only a client that may change the window may change its surfaces. For
     /// anyone else the status is 1000, or 0 from the routines that Apple's server answers so whatever happens.
-    pub(super) fn surface_call(
+    pub(crate) fn surface_call(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -34,7 +33,7 @@ impl<B: Backings> MachWindowServer<B> {
         | S::SetOpacity(SetSurfaceOpacity { wid, .. })
         | S::SetResolution(SetSurfaceResolution { wid, .. })) = call;
         let key = (pid, wid);
-        let owned = self.server.may_change_window(client, pid, wid);
+        let owned = self.may_change_window(client, pid, wid);
         if !owned {
             peer_warn!(
                 self,
@@ -47,36 +46,33 @@ impl<B: Backings> MachWindowServer<B> {
             );
         }
         match call {
-            S::Add(_) if owned => self.add_surface(client, key),
+            S::Add(_) if owned => self.answer_add_surface(client, key),
             S::Add(_) => status_reply(AddSurface::ID, ReturnCode::CG_FAILURE),
             // Big Sur says nothing of a surface that the window does not have.
             S::Remove(request) if owned => {
-                self.server.remove_surface(key, request.surface);
+                self.remove_surface(key, request.surface);
                 done::<RemoveSurface>()
             }
             S::Remove(_) => status_reply(RemoveSurface::ID, ReturnCode::CG_FAILURE),
             S::RemoveAll(_) if owned => {
-                self.server.remove_surfaces(key);
+                self.remove_surfaces(key);
                 done::<RemoveAllSurfaces>()
             }
             S::RemoveAll(_) => status_reply(RemoveAllSurfaces::ID, ReturnCode::CG_FAILURE),
-            S::Bind(request) if owned => self.bind_surface(key, request),
+            S::Bind(request) if owned => self.answer_bind_surface(key, request),
             S::Bind(_) => status_reply(BindSurface::ID, ReturnCode::CG_FAILURE),
             S::Order(request) => {
                 if let OrderMode::Place(place) = request.place
                     && owned
                 {
-                    let ordered =
-                        self.server
-                            .order_surface(key, request.surface, place, request.relative);
+                    let ordered = self.order_surface(key, request.surface, place, request.relative);
                     tracing::debug!(wid = wid.0, ?request, ordered, "surface order");
                 }
                 done::<OrderSurface>()
             }
             S::Shape(request) => {
                 if owned {
-                    self.server
-                        .set_surface_bounds(key, request.surface, request.bounds);
+                    self.set_surface_bounds(key, request.surface, request.bounds);
                     // The surface is drawn in all of its bounds: no app seen so far sends a shape.
                     if let Some(shape) = &request.shape {
                         tracing::debug!(wid = wid.0, ?shape, "surface shape: not kept");
@@ -86,16 +82,13 @@ impl<B: Backings> MachWindowServer<B> {
             }
             S::SetOpacity(request) => {
                 if owned {
-                    self.server
-                        .set_surface_opaque(key, request.surface, request.opaque);
+                    self.set_surface_opaque(key, request.surface, request.opaque);
                 }
                 done::<SetSurfaceOpacity>()
             }
             S::SetResolution(request) => {
-                let set = owned
-                    && self
-                        .server
-                        .set_surface_resolution(key, request.surface, request.resolution);
+                let set =
+                    owned && self.set_surface_resolution(key, request.surface, request.resolution);
                 tracing::debug!(wid = wid.0, ?request, set, "surface resolution");
                 done::<SetSurfaceResolution>()
             }
@@ -103,10 +96,10 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `AddSurface`.
-    fn add_surface(&mut self, client: ConnectionId, key: WindowKey) -> Vec<u8> {
-        let window = self.server.window(key);
+    fn answer_add_surface(&mut self, client: ConnectionId, key: WindowKey) -> Vec<u8> {
+        let window = self.window(key);
         let held = window.map_or(0, |window| window.surfaces().len());
-        let added = (held < MAX_SURFACES_PER_WINDOW).then(|| self.server.add_surface(key));
+        let added = (held < MAX_SURFACES_PER_WINDOW).then(|| self.add_surface(key));
         let Some(surface) = added.flatten() else {
             peer_warn!(
                 self,
@@ -123,10 +116,10 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `BindSurface`. The context a surface is bound to need not exist yet: this server cannot tell.
-    fn bind_surface(&mut self, key: WindowKey, request: BindSurface) -> Vec<u8> {
+    fn answer_bind_surface(&mut self, key: WindowKey, request: BindSurface) -> Vec<u8> {
         let refused = status_reply(BindSurface::ID, ReturnCode::CG_ILLEGAL_ARGUMENT);
         let content = match request.content {
-            Asked::Window(wid) if self.server.find_window(wid).is_none() => return refused,
+            Asked::Window(wid) if self.find_window(wid).is_none() => return refused,
             Asked::Window(wid) => SurfaceContent::Window(wid),
             Asked::Display(display) => SurfaceContent::Display(display),
             Asked::LayerContext(context) => SurfaceContent::LayerContext(context),
@@ -137,7 +130,7 @@ impl<B: Backings> MachWindowServer<B> {
                 _ => return done::<BindSurface>(),
             },
         };
-        if !self.server.bind_surface(key, request.surface, content) {
+        if !self.bind_surface(key, request.surface, content) {
             return refused;
         }
         tracing::debug!(wid = key.1.0, ?request, "surface bound");

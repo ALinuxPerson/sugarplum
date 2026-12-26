@@ -13,10 +13,8 @@ use memmap2::Mmap;
 use rustc_hash::FxHashMap;
 use sugarplum_models::paths;
 use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
-use sugarplum_windowserver_base::mach::{
-    MachWindowServer, Outgoing, ScreenshotRequest, WindowListRequest,
-};
-use sugarplum_windowserver_base::{Backings, Input, WindowKey};
+use sugarplum_windowserver_base::mach::{Outgoing, ScreenshotRequest, WindowListRequest};
+use sugarplum_windowserver_base::{Backings, Input, WindowKey, WindowServer};
 
 use crate::ipc::IpcServer;
 
@@ -125,7 +123,7 @@ pub fn insert_error<T>(error: InsertError<T>) -> anyhow::Error {
 }
 
 pub struct Compositor {
-    pub server: MachWindowServer<Mappings>,
+    pub server: WindowServer<Mappings>,
     ipc: IpcServer,
     screenshots: Vec<ScreenshotRequest>,
     /// Where window lists go: the screenshot directory.
@@ -133,11 +131,7 @@ pub struct Compositor {
 }
 
 impl Compositor {
-    pub const fn new(
-        server: MachWindowServer<Mappings>,
-        ipc: IpcServer,
-        debug_dir: PathBuf,
-    ) -> Self {
+    pub const fn new(server: WindowServer<Mappings>, ipc: IpcServer, debug_dir: PathBuf) -> Self {
         Self {
             server,
             ipc,
@@ -214,7 +208,7 @@ impl Compositor {
 
     /// Whether anything waits for [`Compositor::tick`]: a window fade, or a front app report.
     pub fn needs_ticks(&self) -> bool {
-        self.server.server().fading() || self.server.awaits_front_report()
+        self.server.fading() || self.server.awaits_front_report()
     }
 
     /// Tell the server the time.

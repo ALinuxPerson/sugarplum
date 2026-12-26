@@ -14,12 +14,12 @@ use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_skylight_protocol::shmem::{CursorLocation, Page};
 
 use super::backing::BackingGeneration;
-use crate::mach::{MachWindowServer, Outgoing};
-use crate::{Backings, WindowKey};
+use crate::mach::Outgoing;
+use crate::{Backings, WindowKey, WindowServer};
 
 /// What a read of a window's pixel object is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct BackingRead {
+pub(crate) struct BackingRead {
     /// The window.
     pub key: WindowKey,
     /// The backing's generation when the read was sent.
@@ -29,7 +29,7 @@ pub(super) struct BackingRead {
 }
 
 /// The scoreboard that one socket's clients map.
-pub(super) struct Scoreboard {
+pub(crate) struct Scoreboard {
     /// The page.
     pub page: PortHandle,
     /// The pointer's position that was written to it last.
@@ -46,7 +46,7 @@ pub(crate) struct Memory {
     pages: FxHashMap<(ConnectionId, Pid, Page), PortHandle>,
     /// The scoreboard made on each socket. Its processes share it, so it outlives them and goes with the socket: a relay asks
     /// for all of them on its control socket, so there is one for each relay.
-    pub(super) scoreboards: BTreeMap<ConnectionId, Scoreboard>,
+    pub(crate) scoreboards: BTreeMap<ConnectionId, Scoreboard>,
     /// Reads asked for, which the relay has not answered yet, by the token that names each.
     reads: FxHashMap<(ConnectionId, Seq), BackingRead>,
     /// The latest token used.
@@ -66,7 +66,7 @@ impl Memory {
     }
 
     /// How many reads a connection has not had answered.
-    pub(super) fn outstanding(&self, client: ConnectionId) -> usize {
+    pub(crate) fn outstanding(&self, client: ConnectionId) -> usize {
         self.reads
             .keys()
             .filter(|&&(owner, _)| owner == client)
@@ -74,12 +74,12 @@ impl Memory {
     }
 
     /// The read that `token` names, which is now answered.
-    pub(super) fn answered(&mut self, client: ConnectionId, token: Seq) -> Option<BackingRead> {
+    pub(crate) fn answered(&mut self, client: ConnectionId, token: Seq) -> Option<BackingRead> {
         self.reads.remove(&(client, token))
     }
 
     /// Hold rows of a window back. A window's waiting rows are one range that covers all of them.
-    pub(super) fn defer(&mut self, client: ConnectionId, key: WindowKey, rows: Range<u32>) {
+    pub(crate) fn defer(&mut self, client: ConnectionId, key: WindowKey, rows: Range<u32>) {
         let waiting = self.deferred.entry(client).or_default();
         match waiting.iter_mut().find(|(window, _)| *window == key) {
             Some((_, held)) => {
@@ -90,7 +90,7 @@ impl Memory {
     }
 
     /// Take the rows held back for a window.
-    pub(super) fn take_deferred(
+    pub(crate) fn take_deferred(
         &mut self,
         client: ConnectionId,
         key: WindowKey,
@@ -101,7 +101,7 @@ impl Memory {
     }
 
     /// Take the rows that have waited longest.
-    pub(super) fn next_deferred(
+    pub(crate) fn next_deferred(
         &mut self,
         client: ConnectionId,
     ) -> Option<(WindowKey, Range<u32>)> {
@@ -109,7 +109,7 @@ impl Memory {
     }
 }
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// The handle of `page` on `client`'s connection, asking the relay to make it, zeroed, the first time. `None` once the
     /// connection has used all its handles.
     pub(crate) fn page(
@@ -156,7 +156,7 @@ impl<B: Backings> MachWindowServer<B> {
     /// does not fit in the object. Apple's code in every app that maps the page trusts what it reads, so a wrong write can
     /// make those apps misbehave or crash. Write through a function that takes the page's typed value, or justify the call as
     /// `docs/RUST_STYLE.md` says.
-    pub(super) fn memory_write_unvalidated(
+    pub(crate) fn memory_write_unvalidated(
         &self,
         client: ConnectionId,
         handle: PortHandle,
@@ -173,8 +173,8 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// Ask for `len` bytes at `offset` of an object. The answer comes back from the relay as a message
-    /// ([`MachWindowServer::memory_data`]) that names the read by its token.
-    pub(super) fn memory_read(
+    /// ([`WindowServer::memory_data`]) that names the read by its token.
+    pub(crate) fn memory_read(
         &mut self,
         client: ConnectionId,
         handle: PortHandle,
@@ -196,7 +196,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// Drop an object on `client`'s connection.
-    pub(super) fn memory_destroy(
+    pub(crate) fn memory_destroy(
         &self,
         client: ConnectionId,
         handle: PortHandle,

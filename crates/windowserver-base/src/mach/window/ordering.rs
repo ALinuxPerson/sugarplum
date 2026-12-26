@@ -12,14 +12,14 @@ use sugarplum_skylight_protocol::window::{
     WindowRoutingRecordsForScreenLocation, done, routing_records,
 };
 
+use crate::mach::Outgoing;
 use crate::mach::request::{Answer, reply};
-use crate::mach::{MachWindowServer, Outgoing};
-use crate::{Backings, HitStart};
+use crate::{Backings, HitStart, WindowServer};
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// `OrderWindow`. Only the owner of a window may order it: Apple's server asks for a right
     /// on the window, which here only its owner has.
-    pub(super) fn order_window(
+    pub(crate) fn answer_order_window(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -31,12 +31,11 @@ impl<B: Backings> MachWindowServer<B> {
             mode,
             relative,
         } = request;
-        let status = if !self.server.may_change_window(client, pid, wid) {
+        let status = if !self.may_change_window(client, pid, wid) {
             ReturnCode::CG_FAILURE
         } else if let OrderMode::Place(place) = mode {
-            self.change(fx, |server, effects| {
-                server.order_window((pid, wid), place, relative, effects);
-            });
+            self.order_window((pid, wid), place, relative, fx);
+            self.tell_clients(fx);
             ReturnCode::SUCCESS
         } else {
             ReturnCode::CG_ILLEGAL_ARGUMENT
@@ -54,18 +53,17 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `AddWindowToWindowOrderingGroup`. A parent of another connection and one that is attached to the window itself are refused.
     /// The client hears nothing of it: the message has no reply.
-    pub(super) fn add_to_ordering_group(
+    pub(crate) fn answer_add_to_ordering_group(
         &mut self,
         pid: Pid,
         request: AddWindowToWindowOrderingGroup,
     ) -> Answer {
-        self.server
-            .add_to_ordering_group((pid, request.wid), request.parent, request.ordering);
+        self.add_to_ordering_group((pid, request.wid), request.parent, request.ordering);
         reply(done::<AddWindowToWindowOrderingGroup>())
     }
 
     /// `FindWindow`: the front window at a point, or the menu bar. The two flags are not understood and not acted on.
-    pub(super) fn find_window_at(&self, request: FindWindow) -> Answer {
+    pub(crate) fn find_window_at(&self, request: FindWindow) -> Answer {
         let start = match (request.start, request.relation) {
             (WindowId::NONE, _) => HitStart::Front,
             (wid, OrderMode::Place(OrderPlace::Below)) => HitStart::Below(wid),
@@ -78,7 +76,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `WindowRoutingRecordsForScreenLocation`: who gets an event at a point. Every window here is drawn by its owner alone,
     /// so there is one record.
-    pub(super) fn routing_records_at(
+    pub(crate) fn routing_records_at(
         &self,
         request: WindowRoutingRecordsForScreenLocation,
     ) -> Answer {
@@ -100,7 +98,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// The window at a point that input finds, as the two routines answer it.
     fn found_window(&self, point: DesktopPoint, start: HitStart) -> Option<FoundWindow> {
-        let hit = self.server.hit_test(point, start)?;
+        let hit = self.hit_test(point, start)?;
         Some(FoundWindow {
             wid: hit.wid,
             // Nobody owns the menu bar until an app is in front.

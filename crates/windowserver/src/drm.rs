@@ -33,8 +33,8 @@ use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
 use sugarplum_models::{DesktopPoint, DisplayScale, ScreenshotError, XkbKeycode};
 use sugarplum_skylight_protocol::connection::SessionUser;
-use sugarplum_windowserver_base::mach::{MachWindowServer, ScreenshotRequest};
-use sugarplum_windowserver_base::{Config, FADE_STEP, Hotkey, Input, is_modifier};
+use sugarplum_windowserver_base::mach::ScreenshotRequest;
+use sugarplum_windowserver_base::{Config, FADE_STEP, Hotkey, Input, WindowServer, is_modifier};
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
@@ -220,7 +220,7 @@ pub fn run(
         layout.offset.y
     );
 
-    let mut server = MachWindowServer::new(config, session_user, Mappings::default());
+    let mut server = WindowServer::new(config, session_user, Mappings::default());
     let center = DesktopPoint::new(desktop.width as i32 / 2, desktop.height as i32 / 2);
     server.place_pointer(center);
     let compositor = Compositor::new(server, ipc, screenshot_dir.to_path_buf());
@@ -372,10 +372,7 @@ impl State {
                 self.needs_redraw = true;
             } else {
                 let server = &mut self.compositor.server;
-                let cursor = server
-                    .server()
-                    .cursor_position()
-                    .filter(|_| request.wants_cursor());
+                let cursor = server.cursor_position().filter(|_| request.wants_cursor());
                 let result =
                     screenshot::render_desktop(&mut self.renderer, &mut self.scene, server, cursor);
                 self.complete_screenshot(&request, "desktop", result);
@@ -402,17 +399,15 @@ impl State {
         let started = Instant::now();
         self.scene
             .import_dirty(&mut self.renderer, &mut self.compositor.server);
-        self.renderer.upscale_filter(
-            self.scene
-                .filter(self.compositor.server.server(), &self.layout),
-        )?;
+        self.renderer
+            .upscale_filter(self.scene.filter(&self.compositor.server, &self.layout))?;
         self.scene.ensure_cursor(&mut self.renderer);
         let size: Size<i32, Physical> = self.layout.output;
         let (mut dmabuf, _age) = self.surface.next_buffer()?;
         let mut target = self.renderer.bind(&mut dmabuf)?;
         let sync = {
             let mut frame = self.renderer.render(&mut target, size, OUTPUT_TRANSFORM)?;
-            let server = self.compositor.server.server();
+            let server = &self.compositor.server;
             scene::draw(
                 &mut frame,
                 &self.scene,

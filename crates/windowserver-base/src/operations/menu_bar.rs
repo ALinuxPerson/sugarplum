@@ -5,17 +5,18 @@ use sugarplum_models::{
     StatusItemRegistration, WindowId, WindowLevel,
 };
 
+use crate::mach::Outgoing;
 use crate::status_items::Registered;
-use crate::{Backings, Effects, Event, WindowKey, WindowServer};
+use crate::{Backings, Event, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Keep what `client` says about its menu bar.
-    pub fn set_menu_bar(
+    pub(crate) fn set_menu_bar(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         record: MenuBarRecord,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         // Whoever sends it, the record is kept; only the owner's changes the screen.
         let changed = self.menu_bars.set(client, record);
@@ -35,12 +36,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// Make a window a status item of the menu bar and order it in, or change how it is one. Nothing changes if `client` may not
     /// change the window, or if the item has another priority.
-    pub fn register_status_item(
+    pub(crate) fn register_status_item(
         &mut self,
         client: ConnectionId,
         key: WindowKey,
         registration: StatusItemRegistration,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let (pid, wid) = key;
         if !self.may_change_window(client, pid, wid) {
@@ -69,11 +70,11 @@ impl<B: Backings> WindowServer<B> {
 
     /// Take a window out of the menu bar and order it out. Nothing changes if `client` may not change the window, or if it is no
     /// status item.
-    pub fn unregister_status_item(
+    pub(crate) fn unregister_status_item(
         &mut self,
         client: ConnectionId,
         key: WindowKey,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         if !self.may_change_window(client, key.0, key.1) || !self.status_items.contains(key) {
             return;
@@ -99,7 +100,7 @@ impl<B: Backings> WindowServer<B> {
     /// first that does not fit is hidden: neither drawn nor hit, and sent no frame. Items that stay
     /// visible do not move. An item that is shown or hidden is an [`Event::StatusItemShown`], which comes
     /// before its [`Event::StatusItemPlaced`].
-    pub(crate) fn layout_status(&mut self, notify: Option<WindowKey>, fx: &mut Effects) {
+    pub(crate) fn layout_status(&mut self, notify: Option<WindowKey>, fx: &mut Outgoing) {
         let width = self.config.desktop.width;
         let room = self
             .menu_bars
@@ -166,7 +167,7 @@ mod tests {
     fn item_window(server: &mut Server, pid: u32) -> (ConnectionId, WindowKey) {
         let (client, pid) = (server.connect().unwrap(), Pid(pid));
         assert!(server.register(client, pid));
-        let mut fx = Effects::default();
+        let mut fx = Outgoing::default();
         let bounds = DesktopRect::new(0, 0, 60, 24);
         let wid = server.create_window(client, pid, bounds, &mut fx);
         (client, (pid, wid.expect("created")))
@@ -176,14 +177,14 @@ mod tests {
         server: &mut Server,
         (client, item): (ConnectionId, WindowKey),
         registration: StatusItemRegistration,
-    ) -> Effects {
-        let mut fx = Effects::default();
+    ) -> Outgoing {
+        let mut fx = Outgoing::default();
         server.register_status_item(client, item, registration, &mut fx);
         fx
     }
 
     /// The items that were given a place, and their owners.
-    fn status_frames(fx: &Effects) -> Vec<(ConnectionId, WindowKey)> {
+    fn status_frames(fx: &Outgoing) -> Vec<(ConnectionId, WindowKey)> {
         fx.events
             .iter()
             .filter_map(|event| match *event {
@@ -194,7 +195,7 @@ mod tests {
     }
 
     /// The items that were shown or hidden, and how many items were given a place before each.
-    fn shown_reports(fx: &Effects) -> Vec<(usize, WindowKey, ConnectionId, bool)> {
+    fn shown_reports(fx: &Outgoing) -> Vec<(usize, WindowKey, ConnectionId, bool)> {
         let mut placed = 0;
         let mut reports = Vec::new();
         for event in &fx.events {
@@ -212,12 +213,12 @@ mod tests {
     /// The order of the events for all items, before the apps are told of every one that is shown first.
     #[test]
     fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_not_to_be() {
-        let mut server = server().server;
+        let mut server = server();
         let (owner, pid) = (server.connect().unwrap(), Pid(10));
         assert!(server.register(owner, pid));
-        server.request_activation(pid, pid, FrontOptions::empty(), &mut Effects::default());
+        server.request_activation(pid, pid, FrontOptions::empty(), &mut Outgoing::default());
         let set_space = |server: &mut Server, space| {
-            let mut fx = Effects::default();
+            let mut fx = Outgoing::default();
             let record = MenuBarRecord {
                 available_space: Some(DesktopLength::new(space)),
                 ..MenuBarRecord::default()

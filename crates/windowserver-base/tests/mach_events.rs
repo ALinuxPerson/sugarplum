@@ -32,8 +32,8 @@ use sugarplum_skylight_protocol::shmem::GetEventShmem;
 use sugarplum_skylight_protocol::window::{
     CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, ShapeWindow,
 };
-use sugarplum_windowserver_base::mach::{FRONT_REPORT_TIMEOUT, MachWindowServer, Outgoing};
-use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
+use sugarplum_windowserver_base::mach::{FRONT_REPORT_TIMEOUT, Outgoing};
+use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey, WindowServer};
 
 /// The event port handle of every test client, and its connections' pids.
 const EVENT_PORT: PortHandle = PortHandle(3);
@@ -66,7 +66,7 @@ fn hex(text: &str) -> Vec<u8> {
 }
 
 struct Rig {
-    server: MachWindowServer<NoPixels>,
+    server: WindowServer<NoPixels>,
     token: u32,
 }
 
@@ -85,7 +85,7 @@ impl Rig {
             hotkeys: false,
         };
         Self {
-            server: MachWindowServer::new(config, SessionUser::default(), NoPixels),
+            server: WindowServer::new(config, SessionUser::default(), NoPixels),
             token: 1,
         }
     }
@@ -1363,7 +1363,7 @@ fn an_app_with_no_serial_number_is_not_reported_and_ends_the_wait_of_the_one_bef
         types(&rig.fetch(&first).0),
         [EventType::KIT_DEFINED, EventType::PROCESS_DEACTIVATED]
     );
-    assert_eq!(rig.server.server().pid_of(relay), None);
+    assert_eq!(rig.server.pid_of(relay), None);
 }
 
 #[test]

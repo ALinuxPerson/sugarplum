@@ -12,19 +12,19 @@ use sugarplum_skylight_protocol::status_bar::{
     status_bar_metrics,
 };
 
+use crate::mach::Outgoing;
 use crate::mach::request::{Answer, Outcome, reply};
-use crate::mach::{MachWindowServer, Outgoing};
-use crate::{Backings, WindowKey};
+use crate::{Backings, WindowKey, WindowServer};
 
-pub(super) const fn outcome(call: &StatusBarCall) -> Outcome {
+pub(crate) const fn outcome(call: &StatusBarCall) -> Outcome {
     match call {
         StatusBarCall::PreferredPosition(_) | StatusBarCall::UsesRtlLayout(_) => Outcome::Answered,
         StatusBarCall::MenuBarExists(_) | StatusBarCall::Metrics(_) => Outcome::Provisional,
     }
 }
 
-impl<B: Backings> MachWindowServer<B> {
-    pub(super) fn status_bar_call(&self, call: &StatusBarCall) -> Answer {
+impl<B: Backings> WindowServer<B> {
+    pub(crate) fn status_bar_call(&self, call: &StatusBarCall) -> Answer {
         reply(match call {
             StatusBarCall::PreferredPosition(request) => self.preferred_position(request.wid),
             // Provisional: Big Sur keeps this for each login session, and it is false until the session's menu bar is there. Here
@@ -36,12 +36,12 @@ impl<B: Backings> MachWindowServer<B> {
                 let known = request
                     .display
                     .uuid()
-                    .and_then(|display| self.server.current_space(display));
+                    .and_then(|display| self.current_space(display));
                 if known.is_none() {
                     let id = GetMenuBarUsesRTLLayoutOnDisplayLegacy::ID;
                     return reply(status_reply(id, ReturnCode::CG_ILLEGAL_ARGUMENT));
                 }
-                bool_reply::<GetMenuBarUsesRTLLayoutOnDisplayLegacy>(self.server.menu_bar().rtl)
+                bool_reply::<GetMenuBarUsesRTLLayoutOnDisplayLegacy>(self.menu_bar().rtl)
             }
             // Provisional: there is one display, and one appearance until this server has a dark one.
             StatusBarCall::Metrics(_) => {
@@ -56,9 +56,8 @@ impl<B: Backings> MachWindowServer<B> {
     /// `SystemStatusBarGetWindowPreferredPosition`: as the item was registered with it.
     fn preferred_position(&self, wid: WindowId) -> Vec<u8> {
         let item = self
-            .server
             .find_window(wid)
-            .and_then(|win| self.server.status_item(win.key()));
+            .and_then(|win| self.status_item(win.key()));
         item.map_or_else(
             || {
                 status_reply(

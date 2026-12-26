@@ -1,5 +1,5 @@
 //! The Sugarplum window server: the client sockets, input devices and screen
-//! around the state machine of [`sugarplum_windowserver_base`] and its [`mach`](sugarplum_windowserver_base::mach) layer.
+//! around the state machine of [`sugarplum_windowserver_base`].
 //! With a subcommand it is one of the harness's [`tools`] instead.
 
 #![allow(

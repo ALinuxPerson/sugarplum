@@ -10,7 +10,7 @@ const FIRST_CREATED_ID: SpaceId = SpaceId(2);
 
 /// A Space that the managed display can switch to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SpaceRecord {
+pub(crate) struct SpaceRecord {
     /// Its number.
     pub id: SpaceId,
     /// Its type.
@@ -19,7 +19,7 @@ pub struct SpaceRecord {
 
 /// What the managed display shows and can show.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ManagedDisplay {
+pub(crate) struct ManagedDisplay {
     /// The Space it shows.
     pub current: SpaceRecord,
     /// The user and fullscreen Spaces, which it can switch to.

@@ -13,7 +13,7 @@ use sugarplum_models::{
 };
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_windowserver_base::mach::MachWindowServer;
+use sugarplum_windowserver_base::WindowServer;
 
 use crate::support::{
     NoPixels, ask, client_window, client_with_window, connect, flush, order, presenter, recorded,
@@ -181,7 +181,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
         "Calculator makes seven windows in the recording"
     );
     // The windows are owned and listed, with the last shape set.
-    let (list, count) = server.server().window_list();
+    let (list, count) = server.window_list();
     assert_eq!(count as usize, created.len());
     let owners: Vec<_> = list["windows"]
         .as_array()
@@ -234,14 +234,11 @@ fn calculators_recorded_window_setup_builds_its_windows() {
     let presenting = presenter(&mut server, pid);
     flush(&mut server, presenting, main_id, 232, 321);
     assert!(
-        server
-            .server()
-            .dirty_windows()
-            .any(|win| win.wid() == main_id),
+        server.dirty_windows().any(|win| win.wid() == main_id),
         "the frame is waiting for the renderer"
     );
     server.mark_presented((Pid(pid), main_id));
-    let (list, _) = server.server().window_list();
+    let (list, _) = server.window_list();
     let main = find(&list).unwrap();
     assert_eq!(
         (main["ordered_in"].as_bool(), main["onscreen"].as_bool()),
@@ -253,7 +250,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
     );
     // Disconnecting takes the windows away.
     let _ = server.disconnect(client);
-    assert_eq!(server.server().window_list().1, 0);
+    assert_eq!(server.window_list().1, 0);
 }
 
 #[test]
@@ -273,13 +270,13 @@ fn the_windows_of_two_apps_stack_and_list_together() {
     assert_eq!(status(&mut server, first, 500, &moved), 0);
     order(&mut server, first, 500, below, OrderPlace::Above);
     order(&mut server, second, 600, above, OrderPlace::Above);
-    let listed = |server: &MachWindowServer<NoPixels>| {
-        let (list, count) = server.server().window_list();
+    let listed = |server: &WindowServer<NoPixels>| {
+        let (list, count) = server.window_list();
         let windows = list["windows"].as_array().unwrap().clone();
         assert_eq!(count as usize, windows.len());
         windows
     };
-    let owners = |server: &MachWindowServer<NoPixels>| -> Vec<_> {
+    let owners = |server: &WindowServer<NoPixels>| -> Vec<_> {
         let pid = |window: &serde_json::Value| window["owner_pid"].as_u64().unwrap();
         listed(server).iter().map(pid).collect()
     };
@@ -335,7 +332,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 700);
     let mut token = 10;
-    let mut call = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
+    let mut call = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -462,10 +459,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         value: PropertyValue::String("Calculator".into()),
     };
     assert_eq!(retcode(&call(&mut server, title.encode())), 0);
-    assert_eq!(
-        server.server().window_list().0["windows"][0]["title"],
-        "Calculator"
-    );
+    assert_eq!(server.window_list().0["windows"][0]["title"], "Calculator");
     assert!(
         server
             .mach_window((Pid(700), wid))
@@ -526,7 +520,7 @@ fn a_connection_cannot_touch_another_connections_window() {
     ));
     assert_ne!(retcode(&answered), 0);
     assert_eq!(
-        i32::from(server.server().window((Pid(800), wid)).unwrap().level()),
+        i32::from(server.window((Pid(800), wid)).unwrap().level()),
         0
     );
 }
@@ -539,7 +533,7 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1100);
     let mut token = 10;
-    let mut call = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
+    let mut call = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -615,7 +609,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
     let (client, wid) = client_with_window(&mut server, 810);
     let unknown = WindowId(wid.0 + 50);
     let mut token = 10;
-    let mut ask = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
+    let mut ask = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -672,11 +666,11 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
         assert_eq!(retcode(&answer), 1000, "SetWindowListTags on {named:?}");
     }
     // Nothing was created or changed: still the one window, at level 0 and without the tag.
-    assert_eq!(server.server().window_list().1, 1);
-    let window = server.server().window((Pid(810), wid)).unwrap();
+    assert_eq!(server.window_list().1, 1);
+    let window = server.window((Pid(810), wid)).unwrap();
     assert_eq!(i32::from(window.level()), 0);
-    assert!(server.server().window((Pid(810), WindowId::NONE)).is_none());
-    assert!(server.server().window((Pid(810), unknown)).is_none());
+    assert!(server.window((Pid(810), WindowId::NONE)).is_none());
+    assert!(server.window((Pid(810), unknown)).is_none());
 }
 
 #[test]
@@ -777,7 +771,7 @@ fn window_properties_regions_and_titles_are_bounded() {
     };
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1900);
-    let set = |server: &mut MachWindowServer<NoPixels>, key: String, value: PropertyValue| {
+    let set = |server: &mut WindowServer<NoPixels>, key: String, value: PropertyValue| {
         retcode(&ask(
             server,
             client,
@@ -853,7 +847,7 @@ fn window_properties_regions_and_titles_are_bounded() {
             43,
             &RequestMessage::encode(&title),
         );
-        let (list, _) = server.server().window_list();
+        let (list, _) = server.window_list();
         let shown = list["windows"]
             .as_array()
             .unwrap()
@@ -879,7 +873,7 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
     };
     let mut server = server();
     let (client, wid) = shaped_client(&mut server, 2300, 100, 100);
-    let ordered = |server: &mut MachWindowServer<NoPixels>| {
+    let ordered = |server: &mut WindowServer<NoPixels>| {
         let request = sugarplum_skylight_protocol::window::WindowIsOrderedIn { wid };
         ask(server, client, 2300, 80, &RequestMessage::encode(&request))[36]
     };
@@ -920,7 +914,7 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
         "the out-of-line array is empty"
     );
     // Deleting a property the server acts on puts the state back: a fade set up and deleted does not fade the order-out.
-    let set = |server: &mut MachWindowServer<NoPixels>, key: &str, value| {
+    let set = |server: &mut WindowServer<NoPixels>, key: &str, value| {
         let request = SetWindowProperty {
             wid,
             key: key.into(),
@@ -962,10 +956,10 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
     }
     crate::support::order(&mut server, client, 2300, wid, OrderPlace::Out);
     assert!(
-        !server.server().fading(),
+        !server.fading(),
         "the fade properties are back to their defaults"
     );
-    let (list, _) = server.server().window_list();
+    let (list, _) = server.window_list();
     assert!(
         list["windows"]
             .as_array()
@@ -997,7 +991,7 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 2400);
     let mut token = 100;
-    let mut status = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
+    let mut status = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         retcode(&ask(server, client, 2400, token, &request))
     };
@@ -1117,7 +1111,7 @@ fn an_ordering_group_is_answered_as_recorded() {
         parent,
     };
     let detach = |wid| RemoveWindowFromWindowOrderingGroup { wid };
-    let group = |server: &mut MachWindowServer<NoPixels>, client, pid, wid| -> Vec<WindowId> {
+    let group = |server: &mut WindowServer<NoPixels>, client, pid, wid| -> Vec<WindowId> {
         let request = GetWindowOrderingGroup { wid }.encode();
         let answer = ask(server, client, pid, 5, &request);
         let message = Message::parse(&answer).unwrap();

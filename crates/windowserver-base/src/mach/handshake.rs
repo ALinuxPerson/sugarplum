@@ -8,15 +8,13 @@ use sugarplum_skylight_protocol::handshake::{
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::routine::ReplyMessage;
 
-use crate::Backings;
-use crate::mach::MachWindowServer;
 use crate::mach::request::{Answer, reply};
+use crate::{Backings, WindowServer};
 
-impl<B: Backings> MachWindowServer<B> {
-    /// Register the sender as a client ([`WindowServer::register`](crate::WindowServer::register)),
-    /// keeping what it named besides its process. The connection id is the socket's [`ConnectionId`], which is never 0 and
-    /// never used twice.
-    pub(super) fn new_connection_port(
+impl<B: Backings> WindowServer<B> {
+    /// Register the sender as a client ([`WindowServer::register`]), keeping what it named besides its process. The
+    /// connection id is the socket's [`ConnectionId`], which is never 0 and never used twice.
+    pub(crate) fn new_connection_port(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -32,7 +30,7 @@ impl<B: Backings> MachWindowServer<B> {
             return Err(MigError::BadArguments);
         }
         // A socket is one connection: a second `NewConnectionPort` on it is refused.
-        if !self.server.register(client, pid) {
+        if !self.register(client, pid) {
             peer_warn!(self, client, "NewConnectionPort on a bound socket", %bundle, pid = pid.0, "NewConnectionPort on a bound socket");
             return Err(MigError::BadArguments);
         }
@@ -47,11 +45,11 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// The process of a connection, for any connection that is bound. An unknown one gets
     /// [`MigError::BadArguments`], as the stub gives.
-    pub(super) fn connection_get_pid_and_version(
+    pub(crate) fn connection_get_pid_and_version(
         &self,
         ask: ConnectionGetPidAndVersion,
     ) -> Result<Vec<u8>, MigError> {
-        let pid = self.server.pid_of(ask.cid).ok_or(MigError::BadArguments)?;
+        let pid = self.pid_of(ask.cid).ok_or(MigError::BadArguments)?;
         Ok(ReplyMessage::encode(&ConnectionGetPidAndVersionReply {
             pid,
             version: UnknownWord(0),
@@ -60,12 +58,12 @@ impl<B: Backings> MachWindowServer<B> {
 }
 
 /// `GetSessionPort`: the relay's session port, which every process shares.
-pub(super) fn session_port() -> Answer {
+pub(crate) fn session_port() -> Answer {
     reply(ReplyMessage::encode(&GetSessionPortReply))
 }
 
 /// `GetCoreGraphicsServerVersion`.
-pub(super) fn server_version() -> Answer {
+pub(crate) fn server_version() -> Answer {
     reply(ReplyMessage::encode(
         &GetCoreGraphicsServerVersionReply::default(),
     ))
@@ -131,9 +129,10 @@ mod tests {
                 disposition: Disposition::MakeSend
             }]
         );
-        assert_eq!(server.server().pid_of(socket), Some(Pid(0x39c)));
-        assert_eq!(server.bundle_of(socket), Some("com.apple.calculator"));
-        assert_eq!(server.event_port_of(socket), Some(PortHandle(3)));
+        assert_eq!(server.pid_of(socket), Some(Pid(0x39c)));
+        let app = server.mach_connection(socket).unwrap();
+        assert_eq!(app.bundle, "com.apple.calculator");
+        assert_eq!(app.event_port, PortHandle(3));
 
         // The control socket asks about it on the session port, as SLSConnectionGetPID does.
         let ask = RequestMessage::encode(&ConnectionGetPidAndVersion { cid: socket });
@@ -183,7 +182,7 @@ mod tests {
         new[38] = Disposition::CopySend.into();
         let reply = call(&mut server, socket, sender(9, 1), PortKind::Session, &new);
         assert_eq!(retcode(&reply), code(MigError::TypeError));
-        assert_eq!(server.server().pid_of(socket), None);
+        assert_eq!(server.pid_of(socket), None);
     }
 
     #[test]
@@ -203,9 +202,9 @@ mod tests {
         });
         let _ = server.disconnect(sockets[1]);
         assert!(!server.clients.contains(sockets[1]));
-        let pids = sockets.map(|socket| server.server().pid_of(socket));
+        let pids = sockets.map(|socket| server.pid_of(socket));
         assert_eq!(pids, [Some(Pid(20)), None]);
-        assert!(!server.server().is_connected(Pid(30)));
+        assert!(!server.is_connected(Pid(30)));
     }
 
     #[test]
@@ -221,6 +220,6 @@ mod tests {
                 &RequestMessage::encode(&GetSessionPort),
             );
         }
-        assert_eq!(server.server().pid_of(control), None);
+        assert_eq!(server.pid_of(control), None);
     }
 }

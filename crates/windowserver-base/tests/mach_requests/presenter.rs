@@ -10,8 +10,8 @@ use sugarplum_skylight_protocol::connection::SessionUser;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_windowserver_base::mach::{MachWindowServer, Outgoing};
-use sugarplum_windowserver_base::{Backings, Config, WindowKey};
+use sugarplum_windowserver_base::mach::Outgoing;
+use sugarplum_windowserver_base::{Backings, Config, WindowKey, WindowServer};
 
 use crate::support::{
     NoPixels, client_with_window, connect, flush, presenter, release, reply, retcode, send, server,
@@ -50,21 +50,13 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     assert!(!server.is_presenter(client));
     flush(&mut server, presenting, wid, 232, 321);
     assert_eq!(
-        server
-            .server()
-            .window((Pid(1000), wid))
-            .unwrap()
-            .backing_size(),
+        server.window((Pid(1000), wid)).unwrap().backing_size(),
         sugarplum_models::PixelSize::new(232, 321)
     );
     // A frame for another process's window is refused: the presenter presents for 1000 only.
     flush(&mut server, presenting, other, 232, 321);
     assert_eq!(
-        server
-            .server()
-            .window((Pid(1001), other))
-            .unwrap()
-            .backing_size(),
+        server.window((Pid(1001), other)).unwrap().backing_size(),
         sugarplum_models::PixelSize::default()
     );
     // Nor can it name a window of its own pid that it does not have, or send anything but frames.
@@ -72,23 +64,23 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     let fx = release(&mut server, presenting, 1000, wid);
     assert!(fx.deliveries.is_empty());
     assert!(
-        server.server().window((Pid(1000), wid)).is_some(),
+        server.window((Pid(1000), wid)).is_some(),
         "a presenter cannot release windows"
     );
     // A process with no connection cannot present, and an app's own socket cannot become a presenter.
     let stranger = presenter(&mut server, 4242);
     assert!(!server.is_presenter(stranger));
-    let app_socket = |server: &mut MachWindowServer<NoPixels>| {
+    let app_socket = |server: &mut WindowServer<NoPixels>| {
         let _ = server.handle(client, ClientMessage::Present { pid: Pid(1000) });
         server.is_presenter(client)
     };
     assert!(!app_socket(&mut server));
     // When the app's connection goes, its windows go with it, presenter or not.
     let _ = server.disconnect(client);
-    assert!(server.server().window((Pid(1000), wid)).is_none());
+    assert!(server.window((Pid(1000), wid)).is_none());
     // And the presenter's own disconnect leaves other windows alone.
     let _ = server.disconnect(presenting);
-    assert!(server.server().window((Pid(1001), other)).is_some());
+    assert!(server.window((Pid(1001), other)).is_some());
 }
 
 /// Backings that behave as the compositor's do: `map` opens the window's file (`paths::backing`) and keeps its bytes, and
@@ -133,18 +125,14 @@ impl Backings for Files {
 
 /// What the compositor's `Scene::import_dirty` does for every dirty window: take the pixels the backing holds, check they
 /// cover the frame (`Window::bitmap`), and mark the window presented. Nothing is marked by hand.
-fn import_dirty(server: &mut MachWindowServer<Files>) -> Vec<WindowKey> {
+fn import_dirty(server: &mut WindowServer<Files>) -> Vec<WindowKey> {
     let dirty: Vec<WindowKey> = server
-        .server()
         .dirty_windows()
         .map(sugarplum_windowserver_base::Window::key)
         .collect();
     let mut imported = Vec::new();
     for key in dirty {
-        let (Some(win), Some(pixels)) = (
-            server.server().window(key),
-            server.server().backings().pixels(key),
-        ) else {
+        let (Some(win), Some(pixels)) = (server.window(key), server.backings().pixels(key)) else {
             continue;
         };
         if win.bitmap(pixels).is_none() {
@@ -177,9 +165,9 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         scale: sugarplum_models::DisplayScale::new(2),
         hotkeys: false,
     };
-    let mut server = MachWindowServer::new(config, SessionUser::default(), files.clone());
+    let mut server = WindowServer::new(config, SessionUser::default(), files.clone());
     let pid = 87;
-    let call = |server: &mut MachWindowServer<Files>, client, token, port, payload: &[u8]| {
+    let call = |server: &mut WindowServer<Files>, client, token, port, payload: &[u8]| {
         let message = ClientMessage::MachRequest {
             pid: Pid(pid),
             token: Some(Seq(token)),
@@ -266,7 +254,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         &RequestMessage::encode(&order),
     );
     let key = (Pid(pid), wid);
-    let rect = server.server().window(key).unwrap().rect();
+    let rect = server.window(key).unwrap().rect();
     assert_eq!(
         (
             rect.origin.x,
@@ -302,7 +290,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     // A frame at the layer's own size is not the backing of a window on this display: refused, nothing is mapped, the
     // presenter is sent nothing, and the window stays off screen.
     stage(232, 321);
-    let flush = |server: &mut MachWindowServer<Files>, width, height| {
+    let flush = |server: &mut WindowServer<Files>, width, height| {
         let message = ClientMessage::Flush {
             wid,
             size: sugarplum_models::PixelSize::new(width, height),
@@ -319,10 +307,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     );
     assert!(files.0.borrow().opened.is_empty());
     assert!(import_dirty(&mut server).is_empty());
-    assert_eq!(
-        server.server().window_list().0["windows"][0]["onscreen"],
-        false
-    );
+    assert_eq!(server.window_list().0["windows"][0]["onscreen"], false);
     // At the backing size it is accepted and acknowledged: the server opens the window's file, and the import puts it on screen.
     stage(464, 642);
     let fx = flush(&mut server, 464, 642);
@@ -341,7 +326,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     );
     assert_eq!(files.0.borrow().opened, [(key, expected_path)]);
     assert_eq!(import_dirty(&mut server), [key]);
-    let (list, _) = server.server().window_list();
+    let (list, _) = server.window_list();
     let main = &list["windows"][0];
     assert_eq!(
         (main["onscreen"].as_bool(), main["ordered_in"].as_bool()),
@@ -353,12 +338,12 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     );
 }
 
-fn present(server: &mut MachWindowServer<NoPixels>, socket: ConnectionId, pid: u32) {
+fn present(server: &mut WindowServer<NoPixels>, socket: ConnectionId, pid: u32) {
     let _ = server.handle(socket, ClientMessage::Present { pid: Pid(pid) });
 }
 
 fn flush_with_stride(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     from: ConnectionId,
     wid: WindowId,
     (width, height): (u32, u32),
@@ -387,20 +372,12 @@ fn a_presenter_is_bound_once_and_there_is_one_per_process() {
     present(&mut server, presenting, 1301);
     flush(&mut server, presenting, second, 100, 100);
     assert_eq!(
-        server
-            .server()
-            .window((Pid(1301), second))
-            .unwrap()
-            .backing_size(),
+        server.window((Pid(1301), second)).unwrap().backing_size(),
         sugarplum_models::PixelSize::default()
     );
     flush(&mut server, presenting, first, 100, 100);
     assert_eq!(
-        server
-            .server()
-            .window((Pid(1300), first))
-            .unwrap()
-            .backing_size(),
+        server.window((Pid(1300), first)).unwrap().backing_size(),
         sugarplum_models::PixelSize::new(100, 100)
     );
     // A second socket cannot present for the same process.
@@ -415,7 +392,7 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_does_not_show_it() 
     let (client, wid) = shaped_client(&mut server, 1400, 100, 100);
     let presenting = presenter(&mut server, 1400);
     flush(&mut server, presenting, wid, 100, 100);
-    let window = server.server().window((Pid(1400), wid)).unwrap();
+    let window = server.window((Pid(1400), wid)).unwrap();
     assert_eq!(
         window.backing_size(),
         sugarplum_models::PixelSize::new(100, 100),
@@ -440,13 +417,7 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_does_not_show_it() 
         &RequestMessage::encode(&order),
     ));
     assert_eq!(retcode(&answered), 0);
-    assert!(
-        server
-            .server()
-            .window((Pid(1400), wid))
-            .unwrap()
-            .is_ordered_in()
-    );
+    assert!(server.window((Pid(1400), wid)).unwrap().is_ordered_in());
 }
 
 #[test]
@@ -463,23 +434,13 @@ fn a_frames_stride_may_not_exceed_its_row_rounded_up_to_the_alignment() {
     );
     flush_with_stride(&mut server, presenting, wid, (100, 100), Stride(max.0 + 4));
     assert_eq!(
-        server
-            .server()
-            .window((Pid(1500), wid))
-            .unwrap()
-            .backing_size(),
+        server.window((Pid(1500), wid)).unwrap().backing_size(),
         sugarplum_models::PixelSize::default()
     );
     flush_with_stride(&mut server, presenting, wid, (100, 100), Stride(u32::MAX));
-    assert_eq!(
-        server.server().window((Pid(1500), wid)).unwrap().stride(),
-        Stride(0)
-    );
+    assert_eq!(server.window((Pid(1500), wid)).unwrap().stride(), Stride(0));
     flush_with_stride(&mut server, presenting, wid, (100, 100), max);
-    assert_eq!(
-        server.server().window((Pid(1500), wid)).unwrap().stride(),
-        max
-    );
+    assert_eq!(server.window((Pid(1500), wid)).unwrap().stride(), max);
 }
 
 #[test]
@@ -525,22 +486,22 @@ fn a_released_mach_window_is_told_to_its_presenter_and_its_file_discarded() {
     let presenting = presenter(&mut server, 1700);
     let bystander = presenter(&mut server, 1701);
     // The shapes unmapped the (empty) buffers; only what the release does is of interest.
-    server.server().backings().0.borrow_mut().clear();
+    server.backings().0.borrow_mut().clear();
     let fx = release(&mut server, client, 1700, wid);
     assert_eq!(gone_to(&fx, presenting), [Ok(wid)]);
     assert!(
         gone_to(&fx, bystander).is_empty(),
         "another process's presenter is told nothing"
     );
-    assert!(server.server().window((Pid(1700), wid)).is_none());
+    assert!(server.window((Pid(1700), wid)).is_none());
     assert_eq!(
-        server.server().backings().0.borrow().as_slice(),
+        server.backings().0.borrow().as_slice(),
         [("discard", (Pid(1700), wid))]
     );
     // Releasing a window the server no longer has tells no one again.
     let fx = release(&mut server, client, 1700, wid);
     assert!(gone_to(&fx, presenting).is_empty());
-    assert!(server.server().window((Pid(1701), other)).is_some());
+    assert!(server.window((Pid(1701), other)).is_some());
 }
 
 #[test]
@@ -550,7 +511,7 @@ fn a_mach_connection_going_away_tells_the_presenter_of_each_of_its_windows() {
     let (first, first_window) = shaped_client(&mut server, 1710, 100, 100);
     let (second, second_window) = shaped_client(&mut server, 1710, 100, 100);
     let presenting = presenter(&mut server, 1710);
-    server.server().backings().0.borrow_mut().clear();
+    server.backings().0.borrow_mut().clear();
     // The process still has a connection after the first goes: the presenter stays and hears of that window only.
     let fx = server.disconnect(first);
     assert_eq!(gone_to(&fx, presenting), [Ok(first_window)]);
@@ -560,7 +521,7 @@ fn a_mach_connection_going_away_tells_the_presenter_of_each_of_its_windows() {
     assert_eq!(gone_to(&fx, presenting), [Ok(second_window)]);
     assert!(!server.is_presenter(presenting));
     assert_eq!(
-        server.server().backings().0.borrow().as_slice(),
+        server.backings().0.borrow().as_slice(),
         [
             ("discard", (Pid(1710), first_window)),
             ("discard", (Pid(1710), second_window))
@@ -581,9 +542,8 @@ fn a_flush_for_a_window_the_server_does_not_have_is_answered_with_window_gone() 
         generation: BufferGeneration(1),
         frame: FrameNumber(1),
     };
-    let send_flush = |server: &mut MachWindowServer<NoPixels>, wid| {
-        server.handle(presenting, flush_message(wid))
-    };
+    let send_flush =
+        |server: &mut WindowServer<NoPixels>, wid| server.handle(presenting, flush_message(wid));
     let unknown = WindowId(wid.0 + 90);
     assert_eq!(
         gone_to(&send_flush(&mut server, unknown), presenting),

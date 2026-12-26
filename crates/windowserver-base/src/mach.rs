@@ -1,5 +1,4 @@
-//! The half of WindowServer that Apple's SkyLight talks to: [`MachWindowServer`], which wraps the session's state machine
-//! ([`WindowServer`](crate::WindowServer)) with what Mach clients ask for and are told.
+//! What Apple's SkyLight asks of [`WindowServer`](crate::WindowServer) in Mach messages, and what it is told.
 //!
 //! The modules that answer requests are named after the modules of [`sugarplum_skylight_protocol`] that the requests are
 //! typed in, so the handler of a request of `sugarplum_skylight_protocol::window` is in `window`:
@@ -17,21 +16,10 @@
 //! - `surface`: the surfaces of a window.
 //! - `backing`: the memory a client draws a window into.
 //!
-//! The rest belongs to no group of routines: `server` is [`MachWindowServer`] itself, `outgoing` is what its calls return,
+//! The rest belongs to no group of routines: `outgoing` is what the compositor gets back,
 //! `events` tells the clients what happened, `memory` keeps the relay's memory objects, `presenter` takes the frames of an
 //! app's readback library, `front_report` tells LaunchServices which app is in front, `tools` answers the harness's tools, and
 //! [`limits`] bounds what a client can make the server hold. What a key types is [`sugarplum_keyboard`]'s business.
-
-/// Log a warning a peer can trigger: the first of each kind on a connection at `warn`, the repeats at `debug`.
-macro_rules! peer_warn {
-    ($server:expr, $client:expr, $kind:literal, $($rest:tt)+) => {
-        if $server.clients.first_warning($client, $kind) {
-            tracing::warn!($($rest)+);
-        } else {
-            tracing::debug!($($rest)+);
-        }
-    };
-}
 
 mod backing;
 mod connection;
@@ -44,19 +32,22 @@ mod menu_bar;
 mod outgoing;
 mod presenter;
 pub(crate) mod request;
-mod server;
 mod session;
 mod shmem;
 mod spaces;
 mod status_bar;
 mod surface;
-mod tools;
+pub(crate) mod tools;
 mod transaction;
 mod window;
 
-pub use connection::{Application, MachConnection, StructuralRegion};
+pub(crate) use connection::Clients;
+pub use connection::{Application, MachConnection};
 pub use front_report::FRONT_REPORT_TIMEOUT;
+pub(crate) use front_report::FrontReports;
+pub(crate) use memory::Memory;
 pub use outgoing::{Delivery, Outgoing};
-pub use server::MachWindowServer;
+pub(crate) use session::SessionState;
 pub use tools::{FileName, ScreenshotRequest, WindowListRequest};
 pub use window::MachWindow;
+pub(crate) use window::WindowState;

@@ -17,9 +17,9 @@ use sugarplum_ipc::ServerMessage;
 use sugarplum_ipc::mach::FrontAppOutcome;
 use sugarplum_models::{ConnectionId, HostTime, Pid, ProcessSerialNumber, ReturnCode, Seq};
 
-use crate::Backings;
 use crate::mach::events::EventQueue;
-use crate::mach::{Delivery, MachWindowServer, Outgoing};
+use crate::mach::{Delivery, Outgoing};
+use crate::{Backings, WindowServer};
 
 /// The longest an app's activation is held back for the relay's answer.
 pub const FRONT_REPORT_TIMEOUT: Duration = Duration::from_millis(250);
@@ -64,7 +64,7 @@ impl FrontReports {
     }
 }
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// Tell the server what time it is, which it needs for what it stamps and waits for between inputs. The effects are of
     /// a front app report that has taken too long.
     pub fn advance(&mut self, now: HostTime) -> Outgoing {

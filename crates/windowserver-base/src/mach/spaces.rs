@@ -23,12 +23,11 @@ use sugarplum_skylight_protocol::spaces::{
 };
 use sugarplum_skylight_protocol::window::done;
 
-use crate::mach::MachWindowServer;
 use crate::mach::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
 use crate::mach::request::{Answer, Outcome, reply};
-use crate::{Backings, SpaceRecord, Window};
+use crate::{Backings, SpaceRecord, Window, WindowServer};
 
-pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
+pub(crate) const fn outcome(call: &SpaceCall) -> Outcome {
     match call {
         SpaceCall::Name(_)
         | SpaceCall::Type(_)
@@ -51,33 +50,33 @@ pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
     }
 }
 
-impl<B: Backings> MachWindowServer<B> {
-    pub(super) fn space_call(
+impl<B: Backings> WindowServer<B> {
+    pub(crate) fn space_call(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         call: &SpaceCall,
     ) -> Answer {
         reply(match call {
-            SpaceCall::Name(request) => self.server.space_name(request.space).map_or_else(
+            SpaceCall::Name(request) => self.space_name(request.space).map_or_else(
                 || status_reply(SpaceCopyName::ID, ReturnCode::CG_INVALID_OPERATION),
                 space_name_reply,
             ),
-            SpaceCall::Type(request) => self.server.space_type(request.space).map_or_else(
+            SpaceCall::Type(request) => self.space_type(request.space).map_or_else(
                 || status_reply(SpaceGetType::ID, ReturnCode::CG_INVALID_OPERATION),
                 space_type_reply,
             ),
             // There is one display, and it shows every Space.
             SpaceCall::ManagedShape(request) => {
                 let id = SpaceCopyManagedShape::ID;
-                if self.server.space_type(request.space).is_none() {
+                if self.space_type(request.space).is_none() {
                     return reply(status_reply(id, ReturnCode::CG_INVALID_OPERATION));
                 }
-                let display = Box2D::from_size(self.server.desktop().to_i32());
+                let display = Box2D::from_size(self.desktop().to_i32());
                 let region = Region::from_box(display);
                 array_reply::<SpaceCopyManagedShape>(region.encode())
             }
-            SpaceCall::Current(request) => self.server.current_space(request.display).map_or_else(
+            SpaceCall::Current(request) => self.current_space(request.display).map_or_else(
                 || {
                     let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
                     status_reply(ManagedDisplayGetCurrentSpace::ID, code)
@@ -86,9 +85,9 @@ impl<B: Backings> MachWindowServer<B> {
             ),
             SpaceCall::AllowsWindow(request) => self.space_allows_window(*request),
             SpaceCall::MenuBarBounds(request) => {
-                let known = self.server.space_type(request.space).is_some();
+                let known = self.space_type(request.space).is_some();
                 ReplyMessage::encode(&GetRevealedMenuBarBoundsReply {
-                    bounds: known.then(|| self.server.menu_bar().rect),
+                    bounds: known.then(|| self.menu_bar().rect),
                 })
             }
             // There is one display, whose menu bar is always the active one.
@@ -108,23 +107,22 @@ impl<B: Backings> MachWindowServer<B> {
                 );
                 done::<ReassociateWindowsSpacesByGeometry>()
             }
-            SpaceCall::RoleWindow(request) => self.set_role_window(request),
+            SpaceCall::RoleWindow(request) => self.answer_set_role_window(request),
             SpaceCall::Windows(request) => self.windows_of_spaces(request),
             SpaceCall::Create(request) => self.create_space(client, request),
             SpaceCall::Destroy(request) => {
-                if self.server.destroy_connection_space(pid, request.space) {
+                if self.destroy_connection_space(pid, request.space) {
                     done::<SpaceDestroy>()
                 } else {
                     status_reply(SpaceDestroy::ID, ReturnCode::CG_ILLEGAL_ARGUMENT)
                 }
             }
             SpaceCall::Show(request) => {
-                self.server.show_spaces(&request.spaces);
+                self.show_spaces(&request.spaces);
                 done::<ShowSpaces>()
             }
             SpaceCall::AddWindows(request) => {
-                self.server
-                    .add_windows_to_spaces(&request.windows, &request.spaces);
+                self.add_windows_to_spaces(&request.windows, &request.spaces);
                 done::<AddWindowsToSpaces>()
             }
             SpaceCall::ManagedDisplays(_) => self.managed_display_spaces(),
@@ -154,14 +152,14 @@ impl<B: Backings> MachWindowServer<B> {
             identifier,
             pids,
         } = request.new_space();
-        let held = self.server.connection_spaces(client);
+        let held = self.connection_spaces(client);
         let allowed = request.options.contains(SpaceCreateOptions::CONNECTION)
             && held < MAX_SPACES_PER_CONNECTION
             && identifier.len() <= MAX_PROPERTY_BYTES;
         let space = match kind {
-            NewSpaceType::Known(kind) if allowed => self
-                .server
-                .create_connection_space(client, kind, identifier),
+            NewSpaceType::Known(kind) if allowed => {
+                self.create_connection_space(client, kind, identifier)
+            }
             _ => None,
         };
         let Some(space) = space else {
@@ -187,7 +185,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `CopyManagedDisplaySpaces`: the one display, which is always the main one.
     fn managed_display_spaces(&self) -> Vec<u8> {
-        let display = self.server.managed_display();
+        let display = self.managed_display();
         let managed = |space: &SpaceRecord| ManagedSpace {
             id: space.id,
             kind: space.kind,
@@ -201,7 +199,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `ManagedDisplaySetRoleWindow`. The status is 0 for a request that changes nothing too, as on Big Sur.
-    fn set_role_window(&mut self, request: &ManagedDisplaySetRoleWindow) -> Vec<u8> {
+    fn answer_set_role_window(&mut self, request: &ManagedDisplaySetRoleWindow) -> Vec<u8> {
         // An empty text is the display that the window is on, so it names none without a window.
         let display = match &request.display {
             DisplayIdentifier::Other(text) if text.is_empty() => {
@@ -209,10 +207,8 @@ impl<B: Backings> MachWindowServer<B> {
             }
             identifier => identifier.uuid(),
         };
-        let set = display.is_some_and(|display| {
-            self.server
-                .set_role_window(display, request.role, request.wid)
-        });
+        let set =
+            display.is_some_and(|display| self.set_role_window(display, request.role, request.wid));
         tracing::debug!(
             display = %request.display,
             role = u64::from(request.role),
@@ -227,10 +223,10 @@ impl<B: Backings> MachWindowServer<B> {
     /// that are not read: a user Space allows every other one.
     fn space_allows_window(&self, request: ManagedDisplayCurrentSpaceAllowsWindow) -> Vec<u8> {
         let id = ManagedDisplayCurrentSpaceAllowsWindow::ID;
-        if self.server.find_window(request.wid).is_none() {
+        if self.find_window(request.wid).is_none() {
             return status_reply(id, ReturnCode::CG_ILLEGAL_ARGUMENT);
         }
-        if self.server.current_space(request.display).is_none() {
+        if self.current_space(request.display).is_none() {
             return status_reply(id, ReturnCode::CG_FAILURE);
         }
         bool_reply::<ManagedDisplayCurrentSpaceAllowsWindow>(true)
@@ -284,7 +280,7 @@ impl<B: Backings> MachWindowServer<B> {
             .spaces
             .iter()
             .copied()
-            .filter(|&space| self.server.space_type(space).is_some())
+            .filter(|&space| self.space_type(space).is_some())
             .collect();
         if known.is_empty() && !request.spaces.is_empty() {
             return status_reply(
@@ -295,13 +291,11 @@ impl<B: Backings> MachWindowServer<B> {
         let in_spaces = |win: &Window| {
             known.is_empty()
                 || self
-                    .server
                     .spaces_for_windows(SpaceMask::ALL, &[win.wid()])
                     .iter()
                     .any(|space| known.contains(space))
         };
         let ids = self
-            .server
             .windows_front_to_back()
             .into_iter()
             .filter(|win| in_spaces(win) && is_listed(win, request))

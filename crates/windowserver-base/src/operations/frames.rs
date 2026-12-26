@@ -3,13 +3,14 @@
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{BufferGeneration, FrameNumber, PixelScale, PixelSize, Stride};
 
-use crate::{Backings, Effects, WindowKey, WindowServer};
+use crate::mach::Outgoing;
+use crate::{Backings, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Take a frame an app drew into its buffer file: `size` pixels, with `stride` bytes per row or packed for 0. The file is
     /// another one than before if its `generation` is another. `frame` is the app's own number, for the log. Returns whether
     /// the screen changed: nothing does if the frame does not fit the window as it is now.
-    pub fn flush_window(
+    pub(crate) fn flush_window(
         &mut self,
         key: WindowKey,
         size: PixelSize,
@@ -63,7 +64,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Keep whole rows of a window's `size` pixels, from row `first_row` ([`Backings::store`]), and take what is kept as
     /// its next frame. Returns whether the screen changed: not if there is no such window.
-    pub fn store_frame(
+    pub(crate) fn store_frame(
         &mut self,
         key: WindowKey,
         size: PixelSize,
@@ -79,11 +80,11 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Set a window's resolution, which drops pixels of another size.
-    pub fn set_window_resolution(
+    pub(crate) fn set_window_resolution(
         &mut self,
         key: WindowKey,
         resolution: PixelScale,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let display = self.display();
         if resolution.get().is_finite()

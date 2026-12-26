@@ -19,16 +19,15 @@ use sugarplum_skylight_protocol::session::{
 use sugarplum_skylight_protocol::spaces::{SpaceCreate, SpaceCreateOptions, SpaceDestroy};
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_skylight_protocol::window::{GetWindowLevel, OrderWindow, SetWindowLevel};
-use sugarplum_windowserver_base::mach::MachWindowServer;
 use sugarplum_windowserver_base::mach::limits::MAX_SPACES_PER_CONNECTION;
-use sugarplum_windowserver_base::{Input, SurfaceContent};
+use sugarplum_windowserver_base::{Input, SurfaceContent, WindowServer};
 
 use crate::support::{
     NoPixels, ask, client_with_window, connect, fetch, flush, notifications, presenter, recorded,
     reply, retcode, send, server, shaped_client, status, woken, word,
 };
 
-type Server = MachWindowServer<NoPixels>;
+type Server = WindowServer<NoPixels>;
 
 /// Dock's process in the recording, which its `CreateApplication` names.
 const DOCK: u32 = 1225;
@@ -169,12 +168,11 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
         map.insert(word(&line.reply, at), word(&answer, at));
     }
 
-    let state = server.server();
     let wid = |theirs| WindowId(ours.windows[&theirs]);
     let space = |theirs| SpaceId(ours.spaces[&theirs].into());
     // One surface on each of the three windows, over the whole display, bound to a context.
     for theirs in [0x47, 0x48, 0x49] {
-        let [surface] = state.find_window(wid(theirs)).unwrap().surfaces() else {
+        let [surface] = server.find_window(wid(theirs)).unwrap().surfaces() else {
             panic!("window {theirs:#x} has one surface")
         };
         assert_eq!(
@@ -188,40 +186,40 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
             SurfaceContent::LayerContext(_)
         ));
     }
-    let owner = |theirs| state.find_window(wid(theirs)).unwrap().owner();
+    let owner = |theirs| server.find_window(wid(theirs)).unwrap().owner();
     assert_eq!((owner(0x47), owner(0x49)), (pictures, main));
-    let ordered_in = |theirs| state.find_window(wid(theirs)).unwrap().is_ordered_in();
+    let ordered_in = |theirs| server.find_window(wid(theirs)).unwrap().is_ordered_in();
     // Springboard's window is made and not shown.
     assert!(ordered_in(0x47) && !ordered_in(0x48) && ordered_in(0x49));
     // The desktop picture stays in the user Space, and the others are in Dock's own. The app switcher's is destroyed.
-    let spaces_of = |theirs| state.spaces_for_windows(SpaceMask::ALL, &[wid(theirs)]);
+    let spaces_of = |theirs| server.spaces_for_windows(SpaceMask::ALL, &[wid(theirs)]);
     assert_eq!(spaces_of(0x47), [SpaceId::USER]);
     assert_eq!(
         (spaces_of(0x48), spaces_of(0x49)),
         (vec![space(0x10)], vec![space(0x10)])
     );
-    assert_eq!(state.space_name(space(0x10)), Some("dock"));
+    assert_eq!(server.space_name(space(0x10)), Some("dock"));
     // An app that asks for the Spaces it can be in does not hear of them, and neither for a window in one (masks of the
     // recording).
     assert_eq!(
-        state.spaces(SpaceMask::from_bits_retain(0x0008_0007)),
+        server.spaces(SpaceMask::from_bits_retain(0x0008_0007)),
         [SpaceId::USER]
     );
     assert_eq!(
-        state.spaces(SpaceMask::from_bits_retain(0xb)),
+        server.spaces(SpaceMask::from_bits_retain(0xb)),
         [space(0x10), space(0x11)]
     );
     let mask = SpaceMask::from_bits_retain(0x0001_0007);
-    assert_eq!(state.spaces_for_windows(mask, &[wid(0x49)]), []);
-    assert_eq!(state.space_type(space(0x12)), None);
+    assert_eq!(server.spaces_for_windows(mask, &[wid(0x49)]), []);
+    assert_eq!(server.space_type(space(0x12)), None);
     // The main connection ordered the switcher's window in, at the top, although another connection owns it.
-    let window = state.find_window(switcher_window).unwrap();
+    let window = server.find_window(switcher_window).unwrap();
     assert!(window.is_ordered_in());
     assert_eq!(i32::from(window.level()), 498);
     assert_eq!(window.own_level(), WindowLevel::Normal);
     // The Dock's rectangle is what it said, to the last bit.
     let dock = Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0));
-    assert_eq!(state.dock_place().rect, dock);
+    assert_eq!(server.dock_place().rect, dock);
 
     // Finder finds the three broadcasts: Dock started, its rectangle and the switcher's, counted across the session.
     let told = notifications(&mut server, finder, FINDER);
@@ -234,11 +232,10 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
 
     // When Dock goes, so do its Spaces and its rectangle.
     let _ = server.disconnect(main);
-    let state = server.server();
-    assert_eq!(state.spaces(SpaceMask::ALL), [SpaceId::USER]);
-    assert_ne!(state.dock_place().rect, dock);
+    assert_eq!(server.spaces(SpaceMask::ALL), [SpaceId::USER]);
+    assert_ne!(server.dock_place().rect, dock);
     assert!(
-        state.find_window(wid(0x47)).is_some(),
+        server.find_window(wid(0x47)).is_some(),
         "the other connection is there"
     );
 }
@@ -333,7 +330,7 @@ fn the_docks_rectangle_is_returned_as_it_was_set_until_its_connection_closes() {
     };
     assert_eq!(ask_rect(&mut server), expected.encode());
     // Windows snap to it, in whole points.
-    let snaps = server.server().snapping_rects(wid).unwrap();
+    let snaps = server.snapping_rects(wid).unwrap();
     let last = snaps.last().unwrap();
     assert_eq!((last.origin.y, last.size.height), (730, 70));
     // No number a client can send is a problem.
@@ -343,7 +340,7 @@ fn the_docks_rectangle_is_returned_as_it_was_set_until_its_connection_closes() {
             ..set
         };
         assert_eq!(status(&mut server, dock, DOCK, &odd), 0);
-        let _ = server.server().dock_bounds();
+        let _ = server.dock_bounds();
     }
     let _ = server.disconnect(dock);
     assert_eq!(ask_rect(&mut server), before);
@@ -367,16 +364,16 @@ fn a_connections_spaces_are_bounded_and_its_own() {
     let own = create(SpaceCreateOptions::CONNECTION);
     let made = ask(&mut server, dock, DOCK, 5, &own.encode());
     let space = SpaceId(word(&made, 12).into());
-    assert_eq!(server.server().space_name(space), Some("dock"));
+    assert_eq!(server.space_name(space), Some("dock"));
     // The status does not tell another process that nothing happened.
     let destroy = SpaceDestroy { space };
     assert_eq!(status(&mut server, finder, FINDER, &destroy), 0);
-    assert!(server.server().space_type(space).is_some());
+    assert!(server.space_type(space).is_some());
     let user = SpaceDestroy {
         space: SpaceId::USER,
     };
     assert_eq!(status(&mut server, dock, DOCK, &user), 0);
-    assert!(server.server().space_type(SpaceId::USER).is_some());
+    assert!(server.space_type(SpaceId::USER).is_some());
     assert_eq!(status(&mut server, dock, DOCK, &destroy), 0);
     assert_eq!(status(&mut server, dock, DOCK, &destroy), 1001);
 
@@ -387,7 +384,7 @@ fn a_connections_spaces_are_bounded_and_its_own() {
     assert_eq!(status(&mut server, finder, FINDER, &own), 0);
     let _ = server.disconnect(dock);
     // The user Space and Finder's.
-    assert_eq!(server.server().spaces(SpaceMask::ALL).len(), 2);
+    assert_eq!(server.spaces(SpaceMask::ALL).len(), 2);
 }
 
 #[test]
@@ -401,7 +398,7 @@ fn a_system_level_takes_the_place_of_a_windows_own_until_the_window_goes() {
         }]),
     };
     let levels = |server: &Server| {
-        let window = server.server().find_window(wid).unwrap();
+        let window = server.find_window(wid).unwrap();
         (i32::from(window.level()), i32::from(window.own_level()))
     };
     assert_eq!(status(&mut server, client, DOCK, &commit(498)), 0);
@@ -448,7 +445,7 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
 
     // Neither window has a frame, so a press goes through both.
     let click = |server: &mut Server| {
-        let origin = server.server().find_window(above).unwrap().rect().origin;
+        let origin = server.find_window(above).unwrap().rect().origin;
         let inside = DesktopPoint::new(origin.x + 50, origin.y + 50);
         let _ = server.input(Input::Motion(inside), HostTime::default());
         for down in [true, false] {
@@ -482,7 +479,7 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
         })
     };
     assert!(gone(below) && !gone(above));
-    assert!(server.server().find_window(below).is_none());
+    assert!(server.find_window(below).is_none());
     assert!(server.is_presenter(presenting));
     assert_eq!(status(&mut server, second, DOCK, &order(above)), 0);
     let _ = server.disconnect(second);

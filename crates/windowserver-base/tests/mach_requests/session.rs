@@ -3,7 +3,7 @@
 use sugarplum_models::{ConnectionId, Pid, PortKind, ProcessSerialNumber, WindowId};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_windowserver_base::mach::MachWindowServer;
+use sugarplum_windowserver_base::WindowServer;
 
 use crate::support::{NoPixels, ask, client_with_window, connect, reply, retcode, send, server};
 
@@ -16,7 +16,7 @@ fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_tha
     };
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 900);
-    let ask = |server: &mut MachWindowServer<NoPixels>, seed: u64, token: u32| {
+    let ask = |server: &mut WindowServer<NoPixels>, seed: u64, token: u32| {
         let request = RequestMessage::encode(&GetDisplaySystemState {
             seed: DisplayStateSeed(seed),
         });
@@ -37,7 +37,7 @@ fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_tha
     let [display] = &state.displays[..] else {
         panic!("{} displays", state.displays.len());
     };
-    let (config, mode) = (server.server().display(), display.mode().unwrap());
+    let (config, mode) = (server.display(), display.mode().unwrap());
     assert_eq!(display.bounds.size, config.size.to_f64());
     assert_eq!(
         (mode.size, mode.pixel_size),
@@ -108,7 +108,7 @@ fn an_application_psn_must_be_neither_reserved_nor_another_connections() {
 }
 
 /// Register an application for a client, with the process serial number `0:low`.
-fn application(server: &mut MachWindowServer<NoPixels>, client: ConnectionId, pid: u32, low: u32) {
+fn application(server: &mut WindowServer<NoPixels>, client: ConnectionId, pid: u32, low: u32) {
     use sugarplum_skylight_protocol::session::{CreateApplication, Word};
     let create = CreateApplication {
         psn: psn(low),

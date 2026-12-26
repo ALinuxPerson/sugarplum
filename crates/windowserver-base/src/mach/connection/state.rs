@@ -238,24 +238,6 @@ impl Clients {
             .any(|capture| capture.options.contains(EventCaptureOptions::EXCLUSIVE))
     }
 
-    /// The bundle identifier a Mach client named.
-    pub fn bundle_of(&self, id: ConnectionId) -> Option<&str> {
-        self.clients
-            .get(&id)?
-            .mach
-            .as_ref()
-            .map(|mach| mach.bundle.as_str())
-    }
-
-    /// The relay handle of the port a Mach client wants event wakeups on.
-    pub fn event_port_of(&self, id: ConnectionId) -> Option<PortHandle> {
-        self.clients
-            .get(&id)?
-            .mach
-            .as_ref()
-            .map(|mach| mach.event_port)
-    }
-
     /// `true` the first time a connection calls an unhandled Mach routine.
     pub fn first_unhandled(&mut self, id: ConnectionId, msgh_id: MessageId) -> bool {
         self.clients

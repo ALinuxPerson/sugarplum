@@ -8,7 +8,7 @@ use crate::{Backings, SurfaceContent, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Add a surface to a window, which is not ordered in and shows nothing. `None` if there is no such window.
-    pub fn add_surface(&mut self, key: WindowKey) -> Option<SurfaceId> {
+    pub(crate) fn add_surface(&mut self, key: WindowKey) -> Option<SurfaceId> {
         let window = self.windows.get_mut(key)?;
         let id = self.next_surface;
         self.next_surface = SurfaceId(id.0.checked_add(1)?);
@@ -17,21 +17,21 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Remove a surface of a window. Returns whether the window had it.
-    pub fn remove_surface(&mut self, key: WindowKey, surface: SurfaceId) -> bool {
+    pub(crate) fn remove_surface(&mut self, key: WindowKey, surface: SurfaceId) -> bool {
         self.windows
             .get_mut(key)
             .is_some_and(|win| win.surfaces.remove(surface).is_some())
     }
 
     /// Remove every surface of a window.
-    pub fn remove_surfaces(&mut self, key: WindowKey) {
+    pub(crate) fn remove_surfaces(&mut self, key: WindowKey) {
         if let Some(win) = self.windows.get_mut(key) {
             win.surfaces.clear();
         }
     }
 
     /// Set where a surface is in its window. Returns whether the window has it.
-    pub fn set_surface_bounds(
+    pub(crate) fn set_surface_bounds(
         &mut self,
         key: WindowKey,
         surface: SurfaceId,
@@ -42,7 +42,12 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Set whether a surface has no alpha channel. Returns whether the window has it.
-    pub fn set_surface_opaque(&mut self, key: WindowKey, surface: SurfaceId, opaque: bool) -> bool {
+    pub(crate) fn set_surface_opaque(
+        &mut self,
+        key: WindowKey,
+        surface: SurfaceId,
+        opaque: bool,
+    ) -> bool {
         let surface = self.surface_mut(key, surface);
         surface
             .map(|surface| surface.state.opaque = opaque)
@@ -51,7 +56,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Set how many pixels of a surface make a point, where 0 is for 1. Returns whether it was done: nothing changes for a
     /// value that is not from 1 to 16.
-    pub fn set_surface_resolution(
+    pub(crate) fn set_surface_resolution(
         &mut self,
         key: WindowKey,
         surface: SurfaceId,
@@ -72,7 +77,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Set what a surface shows. Returns whether the window has it.
-    pub fn bind_surface(
+    pub(crate) fn bind_surface(
         &mut self,
         key: WindowKey,
         surface: SurfaceId,
@@ -86,7 +91,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Order a surface in above or below `relative`, or all others of its window for [`SurfaceId::NONE`], or out. Returns
     /// whether it was done: nothing changes for a relative surface that is not ordered in, or for [`OrderPlace::Front`].
-    pub fn order_surface(
+    pub(crate) fn order_surface(
         &mut self,
         key: WindowKey,
         surface: SurfaceId,

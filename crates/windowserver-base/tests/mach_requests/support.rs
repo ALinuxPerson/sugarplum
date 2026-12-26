@@ -10,8 +10,8 @@ use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, 
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::window::{OrderWindow, TerminateWindow};
-use sugarplum_windowserver_base::mach::{MachWindowServer, Outgoing};
-use sugarplum_windowserver_base::{Backings, Config, WindowKey};
+use sugarplum_windowserver_base::mach::Outgoing;
+use sugarplum_windowserver_base::{Backings, Config, WindowKey, WindowServer};
 
 use crate::client::new_connection;
 pub(crate) use crate::client::{ask, fetch, reply, retcode, send, woken, word};
@@ -37,20 +37,16 @@ impl Backings for NoPixels {
     }
 }
 
-pub(crate) fn server() -> MachWindowServer<NoPixels> {
+pub(crate) fn server() -> WindowServer<NoPixels> {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
         scale: sugarplum_models::DisplayScale::new(1),
         hotkeys: false,
     };
-    MachWindowServer::new(config, SessionUser::default(), NoPixels::default())
+    WindowServer::new(config, SessionUser::default(), NoPixels::default())
 }
 
-pub(crate) fn connect(
-    server: &mut MachWindowServer<NoPixels>,
-    pid: u32,
-    bundle: &str,
-) -> ConnectionId {
+pub(crate) fn connect(server: &mut WindowServer<NoPixels>, pid: u32, bundle: &str) -> ConnectionId {
     let client = server.connect().unwrap();
     let fx = send(
         server,
@@ -72,7 +68,7 @@ pub(crate) fn connect(
 
 /// A Mach client with one window.
 pub(crate) fn client_with_window(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     pid: u32,
 ) -> (ConnectionId, WindowId) {
     let client = connect(server, pid, "com.apple.calculator");
@@ -81,7 +77,7 @@ pub(crate) fn client_with_window(
 
 /// A new window of a Mach client.
 pub(crate) fn client_window(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
 ) -> WindowId {
@@ -105,14 +101,14 @@ pub(crate) fn client_window(
 }
 
 /// A socket that presents for `pid`, and what the server did with its hello.
-pub(crate) fn presenter(server: &mut MachWindowServer<NoPixels>, pid: u32) -> ConnectionId {
+pub(crate) fn presenter(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
     let socket = server.connect().unwrap();
     let _ = server.handle(socket, ClientMessage::Present { pid: Pid(pid) });
     socket
 }
 
 pub(crate) fn flush<B: Backings>(
-    server: &mut MachWindowServer<B>,
+    server: &mut WindowServer<B>,
     from: ConnectionId,
     wid: WindowId,
     width: u32,
@@ -130,7 +126,7 @@ pub(crate) fn flush<B: Backings>(
 
 /// Release a window, without asking for the reply.
 pub(crate) fn release(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -141,7 +137,7 @@ pub(crate) fn release(
 
 /// Order a window with no other to place it against, without asking for the reply.
 pub(crate) fn order(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -174,7 +170,7 @@ pub(crate) fn window_region(
 
 /// A Mach client of `pid` with a window shaped to `width` x `height`.
 pub(crate) fn shaped_client(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     pid: u32,
     width: i32,
     height: i32,
@@ -185,7 +181,7 @@ pub(crate) fn shaped_client(
 }
 
 pub(crate) fn shape_window(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -242,7 +238,7 @@ pub(crate) fn recorded(fixture: &str) -> Vec<Recorded> {
 
 /// The notifications that a connection finds in its event stream.
 pub(crate) fn notifications(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
 ) -> Vec<NotificationRecord> {
@@ -255,7 +251,7 @@ pub(crate) fn notifications(
 }
 
 pub(crate) fn status(
-    server: &mut MachWindowServer<NoPixels>,
+    server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     request: &impl RequestMessage,

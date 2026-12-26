@@ -6,12 +6,12 @@ use crate::{Backings, ManagedDisplay, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// The display, the Space it shows and those it can switch to, which a connection's own Spaces are not among.
-    pub fn managed_display(&self) -> ManagedDisplay {
+    pub(crate) fn managed_display(&self) -> ManagedDisplay {
         self.spaces.managed_display()
     }
 
     /// Make a Space that goes when `client` disconnects and is called `name`. `None` if the client has no process.
-    pub fn create_connection_space(
+    pub(crate) fn create_connection_space(
         &mut self,
         client: ConnectionId,
         kind: SpaceType,
@@ -24,12 +24,12 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// How many Spaces a connection has made that are still there.
-    pub fn connection_spaces(&self, client: ConnectionId) -> usize {
+    pub(crate) fn connection_spaces(&self, client: ConnectionId) -> usize {
         self.spaces.made_by(client)
     }
 
     /// Destroy a Space that a connection of process `pid` made. Any other stays. Returns whether there is such a Space.
-    pub fn destroy_connection_space(&mut self, pid: Pid, space: SpaceId) -> bool {
+    pub(crate) fn destroy_connection_space(&mut self, pid: Pid, space: SpaceId) -> bool {
         let known = self.spaces.contains(space);
         if self.spaces.maker(space) == Some(pid) {
             self.spaces.destroy(space);
@@ -46,7 +46,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Show Spaces over the current one, passing over those that do not exist. A window is drawn whether its Space is shown
     /// or not.
-    pub fn show_spaces(&mut self, spaces: &[SpaceId]) {
+    pub(crate) fn show_spaces(&mut self, spaces: &[SpaceId]) {
         for &space in spaces {
             let shown = self.spaces.show(space);
             tracing::debug!(space = space.0, shown, "Space shown");
@@ -54,7 +54,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Put every window in every Space, passing over the windows and Spaces that do not exist.
-    pub fn add_windows_to_spaces(&mut self, windows: &[WindowId], spaces: &[SpaceId]) {
+    pub(crate) fn add_windows_to_spaces(&mut self, windows: &[WindowId], spaces: &[SpaceId]) {
         let known = |&wid: &WindowId| self.windows.find(wid).is_some();
         let windows: Vec<WindowId> = windows.iter().copied().filter(known).collect();
         for &space in spaces {
@@ -69,12 +69,13 @@ mod tests {
     use sugarplum_models::{DisplayId, DisplayUuid, SpaceMask};
 
     use super::*;
+    use crate::mach::Outgoing;
     use crate::mach::request::tests::server;
 
     /// A full-screen Space, which no app can ask for as its connection's own.
     #[test]
     fn a_connections_space_is_there_for_all_until_the_connection_closes() {
-        let mut server = server().server;
+        let mut server = server();
         let maker = server.connect().unwrap();
         assert!(server.register(maker, Pid(10)));
         let all = SpaceMask::ALL;
@@ -93,7 +94,7 @@ mod tests {
         ] {
             assert_eq!(server.current_space(named), current, "{named}");
         }
-        let _ = server.disconnect(maker);
+        server.remove_connection(maker, &mut Outgoing::default());
         assert_eq!(server.space_type(space), None);
         assert_eq!(server.spaces(all), [SpaceId::USER]);
     }

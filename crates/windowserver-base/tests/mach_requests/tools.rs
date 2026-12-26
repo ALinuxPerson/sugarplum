@@ -73,9 +73,9 @@ fn a_tool_gets_its_answer_and_is_not_taken_for_an_app() {
     assert_eq!(answer.message, ServerMessage::WindowList(Ok(1)));
 
     // The app's process still has the one connection, and goes with it.
-    assert_eq!(server.server().pid_of(tool), None);
+    assert_eq!(server.pid_of(tool), None);
     let _ = server.disconnect(app);
-    assert!(!server.server().is_connected(Pid(APP)));
+    assert!(!server.is_connected(Pid(APP)));
 }
 
 #[test]

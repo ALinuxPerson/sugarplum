@@ -135,11 +135,11 @@ fn reassociating_windows_with_spaces_changes_nothing() {
     use sugarplum_skylight_protocol::spaces::ReassociateWindowsSpacesByGeometry;
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1200);
-    let before = server.server().spaces_for_windows(SpaceMask::all(), &[wid]);
+    let before = server.spaces_for_windows(SpaceMask::all(), &[wid]);
     let request = ReassociateWindowsSpacesByGeometry {
         windows: vec![wid, WindowId(999)],
     };
     assert_eq!(status(&mut server, client, 1200, &request), 0);
-    let after = server.server().spaces_for_windows(SpaceMask::all(), &[wid]);
+    let after = server.spaces_for_windows(SpaceMask::all(), &[wid]);
     assert_eq!(after, before);
 }

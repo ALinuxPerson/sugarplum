@@ -5,17 +5,18 @@ use sugarplum_models::{
     WindowRole, WindowTags,
 };
 
-use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
+use crate::mach::Outgoing;
+use crate::{Backings, Event, Window, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Create a window for `client` where it asks for it, on screen or not, on top of the windows of the default level. It is
     /// shown once it is ordered in, with the frames it was given before. `None` once window numbers run out.
-    pub fn create_window(
+    pub(crate) fn create_window(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         rect: DesktopRect,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Option<WindowId> {
         let wid = self.windows.allocate()?;
         let key = (pid, wid);
@@ -37,7 +38,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Give a window another size where it is. A new size drops its pixels, and the menu bar is laid out again if the window is
     /// a status item.
-    pub fn resize_window(&mut self, key: WindowKey, size: DesktopSize, fx: &mut Effects) {
+    pub(crate) fn resize_window(&mut self, key: WindowKey, size: DesktopSize, fx: &mut Outgoing) {
         let (pid, wid) = key;
         let Some(win) = self.windows.get_mut(key) else {
             return;
@@ -64,7 +65,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Report a window whose size in pixels is no longer the one it had `before`.
-    pub(super) fn report_new_size(&self, key: WindowKey, before: PixelSize, fx: &mut Effects) {
+    pub(crate) fn report_new_size(&self, key: WindowKey, before: PixelSize, fx: &mut Outgoing) {
         if let Some(size) = self.windows.get(key).map(Window::pixel_size)
             && size != before
         {
@@ -73,7 +74,12 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Move a window. A status item stays in its place in the menu bar.
-    pub fn move_window(&mut self, key: WindowKey, mut origin: DesktopPoint, fx: &mut Effects) {
+    pub(crate) fn move_window(
+        &mut self,
+        key: WindowKey,
+        mut origin: DesktopPoint,
+        fx: &mut Outgoing,
+    ) {
         let (pid, wid) = key;
         let status = self.status_items.contains(key);
         let Some(win) = self.windows.get_mut(key) else {
@@ -93,7 +99,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Title a window. The title is kept whole: whoever takes it from a client bounds its length.
-    pub fn set_window_title(&mut self, key: WindowKey, title: String, fx: &mut Effects) {
+    pub(crate) fn set_window_title(&mut self, key: WindowKey, title: String, fx: &mut Outgoing) {
         let (pid, wid) = key;
         let Some(win) = self.windows.get_mut(key) else {
             return;
@@ -112,7 +118,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Set the bits of `mask` in a window's tags, or clear them.
-    pub fn set_window_tags(&mut self, key: WindowKey, mask: WindowTags, clear: bool) {
+    pub(crate) fn set_window_tags(&mut self, key: WindowKey, mask: WindowTags, clear: bool) {
         let (pid, wid) = key;
         if let Some(win) = self.windows.get_mut(key) {
             if clear {
@@ -134,7 +140,7 @@ impl<B: Backings> WindowServer<B> {
     /// Give a window a role on a display, in place of the window that had it, or give it to none with [`WindowId::NONE`]. It has
     /// the role until it is released. Returns whether it was given: nothing changes for a display, role or window that does not
     /// exist. As on Big Sur, any client may name any window.
-    pub fn set_role_window(
+    pub(crate) fn set_role_window(
         &mut self,
         display: DisplayUuid,
         role: WindowRole,
@@ -147,7 +153,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Remove a window and everything kept about it.
-    pub fn release_window(&mut self, key: WindowKey, fx: &mut Effects) {
+    pub(crate) fn release_window(&mut self, key: WindowKey, fx: &mut Outgoing) {
         let (pid, wid) = key;
         let status = self.status_items.contains(key);
         let front = self.is_active_front(key);
@@ -181,24 +187,24 @@ mod tests {
 
     /// A session with a window of 50 by 40 points.
     fn server_with_window() -> (WindowServer<NoPixels>, WindowKey) {
-        let mut server = server().server;
+        let mut server = server();
         let app = server.connect().unwrap();
         assert!(server.register(app, Pid(10)));
         let bounds = DesktopRect::new(0, 0, 50, 40);
-        let wid = server.create_window(app, Pid(10), bounds, &mut Effects::default());
+        let wid = server.create_window(app, Pid(10), bounds, &mut Outgoing::default());
         (server, (Pid(10), wid.expect("created")))
     }
 
     #[test]
     fn a_new_size_in_pixels_is_reported_and_one_that_stays_is_not() {
-        fn act(call: impl FnOnce(&mut Effects)) -> Effects {
-            let mut fx = Effects::default();
+        fn act(call: impl FnOnce(&mut Outgoing)) -> Outgoing {
+            let mut fx = Outgoing::default();
             call(&mut fx);
             fx
         }
 
         /// The sizes in pixels that windows were reported to have.
-        fn new_sizes(fx: &Effects) -> Vec<(WindowKey, PixelSize)> {
+        fn new_sizes(fx: &Outgoing) -> Vec<(WindowKey, PixelSize)> {
             fx.events
                 .iter()
                 .filter_map(|event| match *event {

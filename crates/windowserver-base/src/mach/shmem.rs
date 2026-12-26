@@ -9,14 +9,14 @@ use sugarplum_skylight_protocol::shmem::{
     Page,
 };
 
-use crate::Backings;
+use crate::mach::Outgoing;
 use crate::mach::memory::Scoreboard;
 use crate::mach::request::{Answer, reply};
-use crate::mach::{MachWindowServer, Outgoing};
+use crate::{Backings, WindowServer};
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// `GetEventShmem`: the scoreboard, and the process's own event source page.
-    pub(super) fn event_pages(
+    pub(crate) fn event_pages(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -39,7 +39,7 @@ impl<B: Backings> MachWindowServer<B> {
             return Some(scoreboard.page);
         }
         let kind = Page::EventScoreboard;
-        let cursor = CursorLocation(self.server.pointer_position());
+        let cursor = CursorLocation(self.pointer_position());
         let page = self.new_memory(client, kind.size(), kind.access(), fx)?;
         self.write_cursor(client, page, cursor, fx);
         let scoreboard = Scoreboard { page, cursor };
@@ -67,8 +67,8 @@ impl<B: Backings> MachWindowServer<B> {
     /// it while it handles the event that moved the pointer. The order is not guaranteed. The write goes to the relay on its
     /// control socket and the wakeup on the app's own, which the relay reads on another thread, and an app that is awake
     /// fetches its events without a wakeup.
-    pub(super) fn write_cursor_location(&mut self, fx: &mut Outgoing) {
-        let cursor = CursorLocation(self.server.pointer_position());
+    pub(crate) fn write_cursor_location(&mut self, fx: &mut Outgoing) {
+        let cursor = CursorLocation(self.pointer_position());
         let mut moved = Vec::new();
         for (&socket, scoreboard) in &mut self.memory.scoreboards {
             if scoreboard.cursor != cursor {
@@ -84,7 +84,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `GetDisplayShmem`: the process's three display pages.
-    pub(super) fn display_pages(
+    pub(crate) fn display_pages(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -106,7 +106,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `GetRealtimeDisplayInfoShmem`: the process's page of realtime display information.
-    pub(super) fn realtime_display_info(
+    pub(crate) fn realtime_display_info(
         &mut self,
         client: ConnectionId,
         pid: Pid,

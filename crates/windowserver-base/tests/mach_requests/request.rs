@@ -3,7 +3,7 @@
 use sugarplum_models::{BackingType, MessageId, PortKind, WindowTags};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_windowserver_base::mach::MachWindowServer;
+use sugarplum_windowserver_base::WindowServer;
 
 use crate::support::{NoPixels, connect, reply, retcode, send, server, window_region};
 
@@ -13,7 +13,7 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
     let mut server = server();
     let client = connect(&mut server, 830, "com.apple.calculator");
     let mut token = 1;
-    let mut ask = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
+    let mut ask = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -52,7 +52,7 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
     let answer = ask(&mut server, resized);
     assert_eq!((answer.len(), retcode(&answer)), (36, -300));
     assert_eq!(
-        server.server().window_list().1,
+        server.window_list().1,
         0,
         "no refused request made a window"
     );

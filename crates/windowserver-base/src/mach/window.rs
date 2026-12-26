@@ -36,17 +36,17 @@ use sugarplum_skylight_protocol::window::{
     WindowSetTrustedForObscuring, WindowTransformReply, done,
 };
 
+use crate::mach::Outgoing;
 use crate::mach::limits::MAX_WINDOWS_PER_CONNECTION;
 use crate::mach::request::{Answer, Outcome, reply, words};
-use crate::mach::{MachWindowServer, Outgoing};
-use crate::{Backings, Window, WindowKey, WindowTransform};
+use crate::{Backings, Window, WindowKey, WindowServer, WindowTransform};
 
 pub use state::MachWindow;
 pub(crate) use state::WindowState;
 
 use state::DEFAULT_COLOR_SPACE;
 
-pub(super) const fn outcome(call: &WindowCall) -> Outcome {
+pub(crate) const fn outcome(call: &WindowCall) -> Outcome {
     use WindowCall as W;
     match call {
         W::Create(_)
@@ -110,9 +110,9 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
 /// The `CreateWindow` flags word of the windows that Big Sur answers have an alpha channel (see the `W::Create` handler).
 const CREATE_FLAGS_WITH_ALPHA: u32 = 0x94;
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// Check a window request and carry it out.
-    pub(super) fn window_call(
+    pub(crate) fn window_call(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -145,11 +145,11 @@ impl<B: Backings> MachWindowServer<B> {
                 return self.set_window_list_tags(client, pid, request, failure);
             }
             W::Terminate(request) => return self.terminate_window(client, pid, request.wid, fx),
-            W::Order(request) => return self.order_window(client, pid, *request, fx),
+            W::Order(request) => return self.answer_order_window(client, pid, *request, fx),
             W::Commit(request) => return self.commit_transaction(client, pid, request, fx),
             W::Find(request) => return self.find_window_at(*request),
             W::RoutingRecords(request) => return self.routing_records_at(*request),
-            W::SnappingRects(request) => return self.snapping_rects(request),
+            W::SnappingRects(request) => return self.answer_snapping_rects(request),
             // Apple's server compares the number with a counter of the orderings it did. There is none here, so nothing is
             // ever held back.
             W::BlockOrdering(request) => {
@@ -176,7 +176,7 @@ impl<B: Backings> MachWindowServer<B> {
         let names_a_window = !matches!(call, W::Create(_) | W::Reorder(_) | W::MenuBars(_));
         let getter = is_getter(&call);
         // A window that does not exist, window 0 included, is answered with 1000 and nothing changes.
-        let existing = self.server.find_window(window).map(|win| win.key());
+        let existing = self.find_window(window).map(|win| win.key());
         if names_a_window && existing.is_none() {
             // The menu bar is no window of the state's, but clients ask about it: a press on the bar and `FindWindow` name it.
             // Only the requests seen for it are answered. Unlike `FindWindow`, `GetWindowOwner` names the connection it really
@@ -188,7 +188,7 @@ impl<B: Backings> MachWindowServer<B> {
                     }
                     // As in `FindWindow`: the front app's, or none.
                     W::RightHolder(request) => {
-                        let owner = self.server.menu_bar_owner().unwrap_or_default();
+                        let owner = self.menu_bar_owner().unwrap_or_default();
                         return right_holder(request.right, Some(owner));
                     }
                     W::GetLevel(_) => {
@@ -216,7 +216,7 @@ impl<B: Backings> MachWindowServer<B> {
         } else {
             (pid, window)
         };
-        if names_a_window && !getter && !self.server.may_change_window(client, pid, window) {
+        if names_a_window && !getter && !self.may_change_window(client, pid, window) {
             tracing::debug!(
                 pid = pid.0,
                 wid = window.0,
@@ -262,19 +262,17 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(done::<SetWindowEventShape>())
             }
             W::ShapeBounds(_) => {
-                let win = self.server.window(key);
+                let win = self.window(key);
                 let rect = win.map(|win| win.rect()).unwrap_or_default();
                 reply(ReplyMessage::encode(&ShapeBoundsReply { rect }))
             }
-            W::GetTransform(request) => window_transform(request, self.server.window(key)),
+            W::GetTransform(request) => window_transform(request, self.window(key)),
             W::SetTransform(request) => {
                 let transform = WindowTransform {
                     options: request.options,
                     transform: request.transform,
                 };
-                let set = self
-                    .server
-                    .set_window_transform(key, request.placement, transform);
+                let set = self.set_window_transform(key, request.placement, transform);
                 match set {
                     Ok(changed) => fx.redraw |= changed,
                     // Big Sur logs it too, and answers nothing.
@@ -295,7 +293,7 @@ impl<B: Backings> MachWindowServer<B> {
             W::SetAlpha(request) => {
                 match request.duration.time() {
                     Some(duration) if !request.alpha.is_nan() => {
-                        fx.redraw |= self.server.set_window_alpha(key, request.alpha, duration);
+                        fx.redraw |= self.set_window_alpha(key, request.alpha, duration);
                     }
                     _ => peer_warn!(
                         self,
@@ -312,16 +310,12 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(done::<SetWindowListAlpha>())
             }
             W::SetLevel(SetWindowLevel { level, .. }) => {
-                self.change(fx, |server, effects| {
-                    server.set_window_level(key, level, effects);
-                });
+                self.set_window_level(key, level, fx);
+                self.tell_clients(fx);
                 reply(done::<SetWindowLevel>())
             }
             W::GetLevel(_) => {
-                let level = self
-                    .server
-                    .window(key)
-                    .map_or(0, |win| i32::from(win.own_level()));
+                let level = self.window(key).map_or(0, |win| i32::from(win.own_level()));
                 words::<GetWindowLevel, _>([level.cast_unsigned()])
             }
             W::SetTags(_)
@@ -334,10 +328,7 @@ impl<B: Backings> MachWindowServer<B> {
             | W::BlockOrdering(_)
             | W::MouseFocus(_) => unreachable!("handled in `window_call`"),
             W::GetTags(_) => {
-                let tags = self
-                    .server
-                    .window(key)
-                    .map_or(0, |win| win.tags().low_u64());
+                let tags = self.window(key).map_or(0, |win| win.tags().low_u64());
                 words::<GetWindowTags, _>([tags as u32, (tags >> 32) as u32])
             }
             W::SetEventMask(request) => {
@@ -345,29 +336,28 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(done::<SetWindowEventMask>())
             }
             W::SetResolution(SetWindowResolution { resolution, .. }) => {
-                self.change(fx, |server, effects| {
-                    server.set_window_resolution(key, resolution, effects);
-                });
+                self.set_window_resolution(key, resolution, fx);
+                self.tell_clients(fx);
                 reply(done::<SetWindowResolution>())
             }
             W::GetResolution(_) => {
-                let win = self.server.window(key);
+                let win = self.window(key);
                 let resolution = win.map_or_else(|| PixelScale::new(1.0), |win| win.resolution());
                 reply(ReplyMessage::encode(&ResolutionReply { resolution }))
             }
             W::SetHasAlpha(SetWindowHasAlpha { has_alpha, .. }) => {
-                self.server.set_window_opaque(key, !has_alpha);
+                self.set_window_opaque(key, !has_alpha);
                 reply(done::<SetWindowHasAlpha>())
             }
             W::GetHasAlpha(_) => {
-                let has_alpha = self.server.window(key).is_some_and(Window::has_alpha);
+                let has_alpha = self.window(key).is_some_and(Window::has_alpha);
                 reply(bool_reply::<GetWindowHasAlpha>(has_alpha))
             }
             // Provisional: 4 in 12 of 12 recorded replies.
             W::GetDepth(_) => words::<GetWindowDepth, _>([4]),
             W::IsOrderedIn(_) => {
                 // The window's ordered state, not whether it is drawn: a window fading out is still drawn and not ordered in.
-                let ordered = self.server.window(key).is_some_and(Window::is_ordered_in);
+                let ordered = self.window(key).is_some_and(Window::is_ordered_in);
                 reply(bool_reply::<WindowIsOrderedIn>(ordered))
             }
             W::SetOneShot(request) => {
@@ -397,28 +387,27 @@ impl<B: Backings> MachWindowServer<B> {
                 windows: Vec::new(),
             })),
             W::OrderingGroup(_) => reply(ReplyMessage::encode(&OrderingGroupReply {
-                windows: self.server.ordering_group(key),
+                windows: self.ordering_group(key),
             })),
-            W::AddToOrderingGroup(request) => self.add_to_ordering_group(pid, request),
+            W::AddToOrderingGroup(request) => self.answer_add_to_ordering_group(pid, request),
             W::RemoveFromOrderingGroup(_) => {
-                self.server.remove_from_ordering_group(key);
+                self.remove_from_ordering_group(key);
                 reply(done::<RemoveWindowFromWindowOrderingGroup>())
             }
             W::SetProperty(request) => self.set_window_property(key, request, fx),
             W::Owner(request) => self.window_owner(request.wid),
             W::RightHolder(request) => {
-                let owner = self.server.find_window(request.wid).map(Window::owner);
+                let owner = self.find_window(request.wid).map(Window::owner);
                 right_holder(request.right, owner)
             }
             // Provisional: all ones in 2 of 2 replies, which reads as "no managed display".
             W::ManagedDisplay(_) => words::<CopyManagedDisplayForWindow, _>([u32::MAX; 4]),
             W::MoveOnSeed(request) => {
                 // A seed that is not the current one is of a display configuration that the client has not caught up with.
-                let seeds = self.display_description.seeds(self.server.display());
+                let seeds = self.display_description.seeds(self.display());
                 if request.seed == seeds.changed {
-                    self.change(fx, |server, effects| {
-                        server.move_window(key, request.point, effects);
-                    });
+                    self.move_window(key, request.point, fx);
+                    self.tell_clients(fx);
                 }
                 reply(done::<MoveWindowOnMatchingDisplayChangedSeed>())
             }
@@ -470,15 +459,13 @@ impl<B: Backings> MachWindowServer<B> {
             // at launch (docs/internals/events-and-menus.md); whether WindowServer skips
             // a stale one is not established.
             W::OrderFront(_) => {
-                self.change(fx, |server, effects| {
-                    server.order_window(key, OrderPlace::Above, WindowId::NONE, effects);
-                });
+                self.order_window(key, OrderPlace::Above, WindowId::NONE, fx);
+                self.tell_clients(fx);
                 reply(done::<OrderFrontConditionally>())
             }
             W::DeferredOrdering(_) => {
-                self.change(fx, |server, effects| {
-                    server.complete_pending_click(key, effects);
-                });
+                self.complete_pending_click(key, fx);
+                self.tell_clients(fx);
                 reply(done::<DoDeferredOrdering>())
             }
             W::Constraints(r) => {
@@ -498,16 +485,16 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `GetWindowSnappingRects2`, for any window of any process. A window that does not exist has the displays and no frame, as
     /// on Big Sur.
-    fn snapping_rects(&self, request: &GetWindowSnappingRects2) -> Answer {
+    fn answer_snapping_rects(&self, request: &GetWindowSnappingRects2) -> Answer {
         let snap = |rect| SnappingRect {
             rect,
             edges: SnappingEdges::all(),
         };
-        let rects = self.server.snapping_rects(request.wid);
+        let rects = self.snapping_rects(request.wid);
         let rects = rects.into_iter().flatten().map(snap).collect();
-        let desktop = self.server.desktop();
+        let desktop = self.desktop();
         let display = DesktopRect::new(0, 0, desktop.width, desktop.height);
-        let bounds = self.server.find_window(request.wid).map(Window::rect);
+        let bounds = self.find_window(request.wid).map(Window::rect);
         let answer = GetWindowSnappingRects2Reply::new(request, rects, vec![display], bounds);
         reply(ReplyMessage::encode(&answer))
     }
@@ -525,14 +512,13 @@ impl<B: Backings> MachWindowServer<B> {
             .windows
             .iter()
             .copied()
-            .filter(|&wid| self.server.may_change_window(client, pid, wid))
+            .filter(|&wid| self.may_change_window(client, pid, wid))
             .collect();
         if owned.is_empty() && !request.windows.is_empty() {
             return reply(failure);
         }
         for wid in owned {
-            self.server
-                .set_window_tags((pid, wid), request.tags, request.clear);
+            self.set_window_tags((pid, wid), request.tags, request.clear);
         }
         reply(done::<SetWindowListTags>())
     }
@@ -546,10 +532,9 @@ impl<B: Backings> MachWindowServer<B> {
         wid: WindowId,
         fx: &mut Outgoing,
     ) -> Answer {
-        if self.server.may_change_window(client, pid, wid) {
-            self.change(fx, |server, effects| {
-                server.release_window((pid, wid), effects);
-            });
+        if self.may_change_window(client, pid, wid) {
+            self.release_window((pid, wid), fx);
+            self.tell_clients(fx);
         } else {
             tracing::debug!(
                 pid = pid.0,
@@ -575,10 +560,10 @@ impl<B: Backings> MachWindowServer<B> {
             .cast_unit::<Desktop>()
             .bounds()
             .map_or_else(DesktopRect::default, DesktopRect::from_box);
-        let created = if self.server.connection_windows(client) < MAX_WINDOWS_PER_CONNECTION {
-            self.change(fx, |server, effects| {
-                server.create_window(client, pid, rect, effects)
-            })
+        let created = if self.connection_windows(client) < MAX_WINDOWS_PER_CONNECTION {
+            let created = self.create_window(client, pid, rect, fx);
+            self.tell_clients(fx);
+            created
         } else {
             None
         };
@@ -590,10 +575,10 @@ impl<B: Backings> MachWindowServer<B> {
         // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
         // two values, so exactly these two are modelled and any other word keeps the default (no alpha).
         if request.flags == CREATE_FLAGS_WITH_ALPHA {
-            self.server.set_window_opaque((pid, wid), false);
+            self.set_window_opaque((pid, wid), false);
         }
         if request.tags != WindowTags::default() {
-            self.server.set_window_tags((pid, wid), request.tags, false);
+            self.set_window_tags((pid, wid), request.tags, false);
         }
         // The window's state page stays read-write: nothing known says the client only reads it (unlike the
         // event and display pages), so it keeps the access the relay always gave.
@@ -625,7 +610,6 @@ impl<B: Backings> MachWindowServer<B> {
     ) -> Answer {
         // The frame the shape would have at the window's current origin: window-local points to desktop points.
         let origin = self
-            .server
             .window(key)
             .map_or_else(DesktopPoint::default, |win| win.rect().origin);
         // A corner that does not fit in desktop points is refused as bad arguments, changing nothing.
@@ -635,9 +619,8 @@ impl<B: Backings> MachWindowServer<B> {
                 DesktopRect::from_window_box(bounds, origin).ok_or(MigError::BadArguments)?
             }
         };
-        self.change(fx, |server, effects| {
-            server.resize_window(key, rect.size, effects);
-        });
+        self.resize_window(key, rect.size, fx);
+        self.tell_clients(fx);
         reply(done::<ShapeWindow>())
     }
 
@@ -651,15 +634,15 @@ impl<B: Backings> MachWindowServer<B> {
         tracing::debug!(wid = request.wid.0, key = %request.key, "SetWindowProperty");
         match (request.key.as_str(), &request.value) {
             ("kCGSWindowTitle", PropertyValue::String(title)) => {
-                self.set_window_title(key, title.clone(), fx);
+                self.change_title(key, title.clone(), fx);
             }
             // HIToolbox sets the two to 0.236 and true before it orders a menu out, and the second back to false after.
             ("FadeOnOrderOut", value) => {
                 let fades = matches!(value, PropertyValue::Bool(true));
-                self.server.set_fade_on_order_out(key, fades);
+                self.set_fade_on_order_out(key, fades);
             }
             ("FadeDuration", PropertyValue::Real(seconds)) => {
-                self.server.set_fade_duration(key, fade_duration(*seconds));
+                self.set_fade_duration(key, fade_duration(*seconds));
             }
             _ => {}
         }
@@ -669,10 +652,9 @@ impl<B: Backings> MachWindowServer<B> {
         reply(done::<SetWindowProperty>())
     }
 
-    fn set_window_title(&mut self, key: WindowKey, title: String, fx: &mut Outgoing) {
-        self.change(fx, |server, effects| {
-            server.set_window_title(key, title, effects);
-        });
+    fn change_title(&mut self, key: WindowKey, title: String, fx: &mut Outgoing) {
+        self.set_window_title(key, title, fx);
+        self.tell_clients(fx);
     }
 
     /// `DeleteWindowProperty`. Deleting a property the server acts on puts that state back to its default through the
@@ -685,9 +667,9 @@ impl<B: Backings> MachWindowServer<B> {
     ) -> Answer {
         tracing::debug!(wid = request.wid.0, key = %request.key, "DeleteWindowProperty");
         match request.key.as_str() {
-            "kCGSWindowTitle" => self.set_window_title(key, String::new(), fx),
-            "FadeOnOrderOut" => self.server.set_fade_on_order_out(key, false),
-            "FadeDuration" => self.server.set_fade_duration(key, Duration::ZERO),
+            "kCGSWindowTitle" => self.change_title(key, String::new(), fx),
+            "FadeOnOrderOut" => self.set_fade_on_order_out(key, false),
+            "FadeDuration" => self.set_fade_duration(key, Duration::ZERO),
             _ => {}
         }
         self.set_on_window(key, |mach| {
@@ -698,7 +680,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `GetWindowOwner`: the connection that owns a window.
     fn window_owner(&self, wid: WindowId) -> Answer {
-        match self.server.find_window(wid) {
+        match self.find_window(wid) {
             Some(win) => words::<GetWindowOwner, _>(owner_words(win.owner())),
             None => reply(status_reply(GetWindowOwner::ID, ReturnCode::CG_FAILURE)),
         }
@@ -730,7 +712,7 @@ impl<B: Backings> MachWindowServer<B> {
                 let held = mach.map_or(0, |mach| mach.properties.len());
                 let new = mach.is_none_or(|mach| !mach.properties.contains_key(&request.key));
                 let on_connection: usize = self
-                    .windows
+                    .window_states
                     .values()
                     .filter(|state| state.owner == client)
                     .map(|state| state.attributes.properties.len())
@@ -783,7 +765,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 }
 
-/// The window a request names, for the requests that [`MachWindowServer::window_call`] looks one up for.
+/// The window a request names, for the requests that [`WindowServer::window_call`] looks one up for.
 const fn named_window(call: &WindowCall) -> WindowId {
     use WindowCall as W;
     match call {

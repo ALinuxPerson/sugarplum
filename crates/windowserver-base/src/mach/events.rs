@@ -7,7 +7,7 @@
 //! the translation of what the session's state machine reports ([`Event`](crate::Event)) into records.
 //! What a key types is worked out here, with the session's keyboard layout ([`sugarplum_keyboard::KeyTranslation`]).
 //!
-//! A record is queued where its event is handled ([`MachWindowServer::change`]), and one [`ServerMessage::MachWake`] is added
+//! A record is queued where its event is handled ([`WindowServer::change`]), and one [`ServerMessage::MachWake`] is added
 //! when the connection has none pending.
 //!
 //! Every record is built from what the server knows and from constants that the recordings of Big Sur's own
@@ -29,8 +29,8 @@ use sugarplum_skylight_protocol::connection::event_stream::{
 };
 
 use crate::mach::limits::{MAX_QUEUED_EVENT_BYTES, MAX_QUEUED_EVENTS};
-use crate::mach::{Delivery, MachWindowServer, Outgoing};
-use crate::{Backings, InputAction, InputEvent, WindowKey};
+use crate::mach::{Delivery, Outgoing};
+use crate::{Backings, InputAction, InputEvent, WindowKey, WindowServer};
 
 /// Field 53, 3 in all 289 events of `goal27-mig-paired-3`.
 const CONSTANT_3: u32 = 3;
@@ -468,13 +468,13 @@ pub(crate) fn warn_dropped(to: ConnectionId, pid: Pid) {
     );
 }
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     fn recipient(&self, connection: ConnectionId, pid: Pid) -> Recipient {
         Recipient {
             connection,
             pid,
             psn: self.clients.psn_of(pid).unwrap_or_default(),
-            display_height: self.server.desktop().height,
+            display_height: self.desktop().height,
             timestamp: self.clock,
         }
     }
@@ -482,11 +482,10 @@ impl<B: Backings> MachWindowServer<B> {
     /// The height of the window an event names, which belongs to the connection `event.owner`, or the bar's.
     fn event_window_height(&self, event: &InputEvent) -> u32 {
         if event.wid == WindowId::MENU_BAR {
-            return self.server.menu_bar().rect.size.height;
+            return self.menu_bar().rect.size.height;
         }
-        self.server
-            .pid_of(event.owner)
-            .and_then(|pid| self.server.window((pid, event.wid)))
+        self.pid_of(event.owner)
+            .and_then(|pid| self.window((pid, event.wid)))
             .map_or(0, |win| win.rect().size.height)
     }
 

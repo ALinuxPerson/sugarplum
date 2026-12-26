@@ -11,14 +11,14 @@ use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::done;
 
 use super::MachConnection;
+use crate::mach::Outgoing;
 use crate::mach::limits::MAX_KEY_FOCUS_PER_CONNECTION;
 use crate::mach::request::{Answer, reply};
-use crate::mach::{MachWindowServer, Outgoing};
-use crate::{Backings, KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
+use crate::{Backings, KeyFocusEvent, KeyFocusHolder, KeyFocusNotice, WindowServer};
 
-impl<B: Backings> MachWindowServer<B> {
+impl<B: Backings> WindowServer<B> {
     /// `StealKeyFocusReturningID`.
-    pub(super) fn steal_key_focus(
+    pub(crate) fn steal_key_focus(
         &mut self,
         client: ConnectionId,
         request: StealKeyFocusReturningID,
@@ -28,7 +28,7 @@ impl<B: Backings> MachWindowServer<B> {
         if self.application_of(client).is_none() {
             return refuse(ReturnCode::PROC_NOT_FOUND);
         }
-        if self.server.key_focus_count(client) >= MAX_KEY_FOCUS_PER_CONNECTION {
+        if self.key_focus_count(client) >= MAX_KEY_FOCUS_PER_CONNECTION {
             peer_warn!(
                 self,
                 client,
@@ -38,9 +38,8 @@ impl<B: Backings> MachWindowServer<B> {
             );
             return refuse(ReturnCode::CG_FAILURE);
         }
-        let taken = self.change(fx, |server, effects| {
-            server.take_key_focus(client, request.options, effects)
-        });
+        let taken = self.take_key_focus(client, request.options, fx);
+        self.tell_clients(fx);
         let Some(id) = taken else {
             return refuse(ReturnCode::CG_INVALID_OPERATION);
         };
@@ -49,7 +48,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `ReleaseKeyFocusWithID`. Unlike Apple's server, which releases any id for anyone, this answers another connection's id
     /// like an unknown one: no client can take the keys away from another.
-    pub(super) fn release_key_focus(
+    pub(crate) fn answer_release_key_focus(
         &mut self,
         client: ConnectionId,
         request: ReleaseKeyFocusWithID,
@@ -62,9 +61,8 @@ impl<B: Backings> MachWindowServer<B> {
         if request.id == KeyFocusId(0) {
             return refuse(ReturnCode::PARAM_ERR);
         }
-        let released = self.change(fx, |server, effects| {
-            server.release_key_focus(client, request.id, effects)
-        });
+        let released = self.release_key_focus(client, request.id, fx);
+        self.tell_clients(fx);
         if !released {
             return refuse(ReturnCode::CG_INVALID_OPERATION);
         }
@@ -72,13 +70,10 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `GetKeyFocusProcess`: the process that took the keys or else the front app, if it registered an application.
-    pub(super) fn key_focus_process(&self) -> Answer {
-        let psn = match self.server.key_focus_taker() {
+    pub(crate) fn key_focus_process(&self) -> Answer {
+        let psn = match self.key_focus_taker() {
             Some(taker) => self.application_of(taker),
-            None => self
-                .server
-                .active_pid()
-                .and_then(|pid| self.clients.psn_of(pid)),
+            None => self.active_pid().and_then(|pid| self.clients.psn_of(pid)),
         };
         reply(key_focus_reply(psn.unwrap_or_default(), psn.is_some()))
     }
@@ -87,7 +82,7 @@ impl<B: Backings> MachWindowServer<B> {
     /// asked to hear of the typing focus is told that instead.
     pub(crate) fn key_focus_changed(&mut self, notice: KeyFocusNotice, fx: &mut Outgoing) {
         let receiver = match notice.to {
-            KeyFocusHolder::Connection(to) => self.server.pid_of(to).map(|pid| (to, pid)),
+            KeyFocusHolder::Connection(to) => self.pid_of(to).map(|pid| (to, pid)),
             KeyFocusHolder::FrontApp(front) => front
                 .and_then(|pid| self.clients.psn_of(pid))
                 .and_then(|psn| self.clients.application(psn)),
@@ -114,7 +109,7 @@ impl<B: Backings> MachWindowServer<B> {
             return;
         };
         let (psn, holder) = match notice.holder {
-            KeyFocusHolder::Connection(cid) => (self.application_of(cid), self.server.pid_of(cid)),
+            KeyFocusHolder::Connection(cid) => (self.application_of(cid), self.pid_of(cid)),
             KeyFocusHolder::FrontApp(pid) => (pid.and_then(|pid| self.clients.psn_of(pid)), pid),
         };
         let subject = (psn.unwrap_or_default(), holder.unwrap_or_default());

@@ -56,15 +56,15 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
      | File | Holds |
      | --- | --- |
-     | `window.rs`, and children such as `window/ordering.rs` | Only what mirrors the protocol: first the dispatchers, free functions which match on the call and `run` its handler (`window_call`), then the handlers, in the order in which the dispatcher names them |
+     | `window.rs`, and children such as `window/ordering.rs` | Only what mirrors the protocol: first the dispatcher, a free function (`window_call`) that names the variants of the call in a `dispatch!`, then the handlers, in the order in which the dispatcher names them |
      | `window/helpers.rs` | Everything else: lookups, limits, conversions, constants, what several handlers use, and what is called when no routine is being answered. The children of a group share it, and a group that needs no helpers has none |
-     | `skylight/handler.rs` | What every handler has in common: the `Handler` trait, the context `Cx`, `Answer`, `Outcome` and `run` |
+     | `skylight/handler.rs` | What every handler has in common: the `Handler` trait, the context `Cx`, `Answer`, `Outcome`, `run` and `dispatch!` |
 
-     - A handler returns `Ok` with the routine's reply, or `Err` with the status that refuses the request; `?` turns a `MigError` into one. `Ok(())` also answers a request that did nothing, if Apple's status for it is 0. Only `run` logs the request and makes bytes of the answer.
+     - A handler returns `Ok` with the routine's reply, or `Err` with the status that refuses the request; `?` turns a `MigError` into one. `Ok(())` also answers a request that did nothing, if Apple's status for it is 0. `run` logs the request, and only `mach_request` (`request.rs`) makes bytes of the answer.
      - A routine about one window implements `WindowHandler` (`window/handler.rs`) instead, which gives it a window that exists and that the sender may read or change, as its `ACCESS` says. If that window is the request's `wid`, start with `on_window!(Change, Answered);`, which states the access, the outcome and the window. Leave `over_limit` and `for_menu_bar` out where they don't apply.
      - A routine that only stores what was sent is an entry in one of the tables at the end of `window.rs` and `connection.rs` (`stored!`, `stored_on_connection!`, `stored_on_region!`). Write out the handler of any other.
      - A `connection` handler starts with `cx.app()?`, before it logs or changes anything. The routines that need no connection of the sender's are the exception, and the dispatcher lists them first.
-     - A dispatcher has one arm for each variant and no wildcard, so that a routine without a handler does not compile.
+     - A dispatcher is a `dispatch!`, for example `dispatch!(call, cx, WindowCall => WindowReply { SetTags, Terminate })`, and returns the group's enum of replies or the status that refuses the request. It names each variant once and has no wildcard, so that a routine without a handler does not compile and no call is answered with another variant's reply.
      - What is not a handler, but needs the server's state, is a method of `WindowServer`: `helpers.rs` has its own `impl` block.
 
      Split a long group by subject (`connection/hot_keys.rs`, `window/ordering.rs`). What the server puts in a data format of one group is in a module named after the format (`session/display_state.rs`).

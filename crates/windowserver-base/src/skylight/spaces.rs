@@ -15,35 +15,38 @@ use sugarplum_skylight_protocol::spaces::{
     NewSpaceType, ReassociateWindowsSpacesByGeometry, SetActiveMenuBarDisplayIdentifier,
     SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
     SpaceCopyManagedShape, SpaceCopyName, SpaceCopyNameReply, SpaceCreate, SpaceCreateOptions,
-    SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, WindowListOptions,
+    SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, SpaceReply, WindowListOptions,
     display_identifier, managed_displays,
 };
 
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
-use crate::skylight::handler::{Answer, Cx, Handler, Outcome, run};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 use crate::{Backings, SpaceRecord, Window};
 
-pub(super) fn space_call<B: Backings>(call: SpaceCall, cx: &mut Cx<'_, B>) -> Option<Vec<u8>> {
-    match call {
-        SpaceCall::Name(request) => run(request, cx),
-        SpaceCall::Type(request) => run(request, cx),
-        SpaceCall::ManagedShape(request) => run(request, cx),
-        SpaceCall::Current(request) => run(request, cx),
-        SpaceCall::AllowsWindow(request) => run(request, cx),
-        SpaceCall::MenuBarBounds(request) => run(request, cx),
-        SpaceCall::ActiveMenuBarDisplay(request) => run(request, cx),
-        SpaceCall::ReassociateWindows(request) => run(request, cx),
-        SpaceCall::RoleWindow(request) => run(request, cx),
-        SpaceCall::Windows(request) => run(request, cx),
-        SpaceCall::Create(request) => run(request, cx),
-        SpaceCall::Destroy(request) => run(request, cx),
-        SpaceCall::Show(request) => run(request, cx),
-        SpaceCall::AddWindows(request) => run(request, cx),
-        SpaceCall::ManagedDisplays(request) => run(request, cx),
-        SpaceCall::MenuBarDisplay(request) => run(request, cx),
-        SpaceCall::Preferences(request) => run(request, cx),
-        SpaceCall::NotificationConnection(request) => run(request, cx),
-    }
+pub(super) fn space_call<B: Backings>(
+    call: SpaceCall,
+    cx: &mut Cx<'_, B>,
+) -> Result<SpaceReply, ReturnCode> {
+    dispatch!(call, cx, SpaceCall => SpaceReply {
+        Name,
+        Type,
+        ManagedShape,
+        Current,
+        AllowsWindow,
+        MenuBarBounds,
+        ActiveMenuBarDisplay,
+        ReassociateWindows,
+        RoleWindow,
+        Windows,
+        Create,
+        Destroy,
+        Show,
+        AddWindows,
+        ManagedDisplays,
+        MenuBarDisplay,
+        Preferences,
+        NotificationConnection,
+    })
 }
 
 impl Handler for SpaceCopyName {

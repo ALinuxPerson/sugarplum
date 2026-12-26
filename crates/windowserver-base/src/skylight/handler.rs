@@ -1,9 +1,9 @@
 //! How a routine is answered: the trait that each routine's request implements, what its handler is given, and what it
-//! gives back. [`run`] is the one place that turns an answer into bytes.
+//! gives back. Answers stay typed up to [`mach_request`](WindowServer::mach_request), the one place that makes bytes of them.
 
 use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, ReturnCode};
-use sugarplum_skylight_protocol::message::{MigError, status_reply};
-use sugarplum_skylight_protocol::routine::{Reply, RequestMessage, routine_by_id};
+use sugarplum_skylight_protocol::message::MigError;
+use sugarplum_skylight_protocol::routine::{RequestMessage, routine_by_id};
 
 use crate::{AppConnection, Backings, Outgoing, WindowServer};
 
@@ -54,14 +54,36 @@ pub(super) enum Outcome {
     Unhandled,
 }
 
-/// Log a request, answer it, and return the payload of the reply, if the routine has one.
-pub(super) fn run<R: Handler, B: Backings>(request: R, cx: &mut Cx<'_, B>) -> Option<Vec<u8>> {
+/// Log a request and answer it.
+pub(super) fn run<R: Handler, B: Backings>(request: R, cx: &mut Cx<'_, B>) -> Answer<R> {
     log_request(R::ID, cx, R::OUTCOME);
-    match request.answer(cx) {
-        Ok(reply) => reply.payload(),
-        Err(code) => Some(status_reply(R::ID, code)),
-    }
+    request.answer(cx)
 }
+
+/// Answer a call: [`run`] the handler of the request it holds, and return the reply in the variant of the same name. Every
+/// variant of the call is named once, so one without a handler does not compile, and none is answered as another.
+///
+/// The top level has `groups` too, each with its own dispatcher, and `otherwise` for the call that has no handler.
+macro_rules! dispatch {
+    ($call:expr, $cx:expr, $calls:ident => $replies:ident {
+        $($variant:ident),+ $(,)?
+    }
+    $(groups {
+        $($group:ident: $dispatcher:path),+ $(,)?
+    }
+    otherwise {
+        $other:ident($held:ident) => $answer:expr $(,)?
+    })?) => {
+        match $call {
+            $($calls::$variant(request) => {
+                $crate::skylight::handler::run(request, $cx).map($replies::$variant)
+            })+
+            $($($calls::$group(call) => $dispatcher(call, $cx).map($replies::$group),)+
+            $calls::$other($held) => $answer,)?
+        }
+    };
+}
+pub(super) use dispatch;
 
 /// One line per request for the exploratory run's summary: first use, counts, and how each was answered.
 pub(super) fn log_request<B>(id: MessageId, cx: &Cx<'_, B>, outcome: Outcome) {

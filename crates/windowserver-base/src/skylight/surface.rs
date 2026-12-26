@@ -10,26 +10,28 @@ use sugarplum_models::{OrderMode, ReturnCode};
 use sugarplum_skylight_protocol::surface::{
     AddSurface, AddSurfaceReply, BindSurface, OrderSurface, RemoveAllSurfaces, RemoveSurface,
     SetSurfaceOpacity, SetSurfaceResolution, ShapeSurfaceInline, SurfaceCall,
-    SurfaceContent as Asked,
+    SurfaceContent as Asked, SurfaceReply,
 };
 
 use crate::limits::MAX_SURFACES_PER_WINDOW;
-use crate::skylight::handler::{Answer, Cx, Handler, Outcome, run};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 use crate::skylight::surface::helpers::changeable;
 use crate::{Backings, SurfaceContent};
 
-pub(super) fn surface_call<B: Backings>(call: SurfaceCall, cx: &mut Cx<'_, B>) -> Option<Vec<u8>> {
-    use SurfaceCall as S;
-    match call {
-        S::Add(request) => run(request, cx),
-        S::Remove(request) => run(request, cx),
-        S::RemoveAll(request) => run(request, cx),
-        S::Bind(request) => run(request, cx),
-        S::Order(request) => run(request, cx),
-        S::Shape(request) => run(request, cx),
-        S::SetOpacity(request) => run(request, cx),
-        S::SetResolution(request) => run(request, cx),
-    }
+pub(super) fn surface_call<B: Backings>(
+    call: SurfaceCall,
+    cx: &mut Cx<'_, B>,
+) -> Result<SurfaceReply, ReturnCode> {
+    dispatch!(call, cx, SurfaceCall => SurfaceReply {
+        Add,
+        Remove,
+        RemoveAll,
+        Bind,
+        Order,
+        Shape,
+        SetOpacity,
+        SetResolution,
+    })
 }
 
 impl Handler for AddSurface {

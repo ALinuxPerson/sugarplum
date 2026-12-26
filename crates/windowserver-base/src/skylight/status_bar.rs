@@ -6,23 +6,23 @@ use sugarplum_models::{AppearanceTheme, DisplayUuid, ReturnCode};
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::status_bar::{
     CopySystemStatusBarMetrics, GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists,
-    MenuBarExistsReply, PreferredPositionReply, StatusBarCall,
+    MenuBarExistsReply, PreferredPositionReply, StatusBarCall, StatusBarReply,
     SystemStatusBarGetWindowPreferredPosition, status_bar_metrics,
 };
 
 use crate::Backings;
-use crate::skylight::handler::{Answer, Cx, Handler, Outcome, run};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 
 pub(super) fn status_bar_call<B: Backings>(
     call: StatusBarCall,
     cx: &mut Cx<'_, B>,
-) -> Option<Vec<u8>> {
-    match call {
-        StatusBarCall::PreferredPosition(request) => run(request, cx),
-        StatusBarCall::MenuBarExists(request) => run(request, cx),
-        StatusBarCall::UsesRtlLayout(request) => run(request, cx),
-        StatusBarCall::Metrics(request) => run(request, cx),
-    }
+) -> Result<StatusBarReply, ReturnCode> {
+    dispatch!(call, cx, StatusBarCall => StatusBarReply {
+        PreferredPosition,
+        MenuBarExists,
+        UsesRtlLayout,
+        Metrics,
+    })
 }
 
 /// As the item was registered with it.

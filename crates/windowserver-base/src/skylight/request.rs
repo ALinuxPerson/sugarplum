@@ -6,13 +6,13 @@
 //! name at `info` the first time each routine reaches each connection, after that at `debug`.
 
 use sugarplum_ipc::ServerMessage;
-use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
+use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, ReturnCode, Seq};
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
-use sugarplum_skylight_protocol::message::{MigError, error_reply};
-use sugarplum_skylight_protocol::request::{self, Call, Rejection};
+use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::request::{self, Call, CallReply, Rejection};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 
-use crate::skylight::handler::{Cx, Outcome, log_request, run};
+use crate::skylight::handler::{Cx, Outcome, dispatch, log_request};
 use crate::skylight::{backing, connection, spaces, status_bar, surface, window};
 use crate::{Backings, Outgoing, WindowServer};
 
@@ -46,24 +46,16 @@ impl<B: Backings> WindowServer<B> {
         }
         let answer = self.mach_answer(client, pid, port, msgh_id, payload, &mut fx);
         let reply = match answer {
-            Ok(Some(reply)) => reply,
-            Ok(None) => return fx,
-            Err(error) => error_reply(msgh_id, error),
+            Ok(reply) => reply.payload(),
+            Err(code) => Some(status_reply(msgh_id, code)),
         };
-        if let Some(token) = token {
-            fx.send(
-                client,
-                ServerMessage::MachReply {
-                    token,
-                    payload: reply,
-                },
-            );
+        if let (Some(token), Some(payload)) = (token, reply) {
+            fx.send(client, ServerMessage::MachReply { token, payload });
         }
         fx
     }
 
-    /// The payload of the reply to a request, or `None` if its routine has none. The error is for a request that reaches no
-    /// handler.
+    /// The reply to a request, or the status that refuses it, whether its handler does or it reaches none.
     fn mach_answer(
         &mut self,
         client: ConnectionId,
@@ -72,7 +64,7 @@ impl<B: Backings> WindowServer<B> {
         msgh_id: MessageId,
         payload: &[u8],
         fx: &mut Outgoing,
-    ) -> Result<Option<Vec<u8>>, MigError> {
+    ) -> Result<CallReply, ReturnCode> {
         let call = request::decode(port, msgh_id, payload).map_err(|rejection| {
             match rejection {
                 Rejection::UnknownId(id) => {
@@ -94,7 +86,7 @@ impl<B: Backings> WindowServer<B> {
                 pid = pid.0,
                 "request on a connection port not bound to this pid"
             );
-            return Err(MigError::BadArguments);
+            return Err(MigError::BadArguments.into());
         }
         let cx = &mut Cx {
             server: self,
@@ -103,45 +95,49 @@ impl<B: Backings> WindowServer<B> {
             port,
             fx,
         };
-        Ok(match call {
-            Call::GetSessionPort(request) => run(request, cx),
-            Call::GetCoreGraphicsServerVersion(request) => run(request, cx),
-            Call::NewConnectionPort(request) => run(request, cx),
-            Call::ConnectionGetPidAndVersion(request) => run(request, cx),
-            Call::GetEventShmem(request) => run(request, cx),
-            Call::GetDisplayShmem(request) => run(request, cx),
-            Call::GetRealtimeDisplayInfoShmem(request) => run(request, cx),
-            Call::SetProcessNotifyInterests(request) => run(request, cx),
-            Call::SetConnectionNotifyInterests(request) => run(request, cx),
-            Call::SetGestureEventSubmask(request) => run(request, cx),
-            Call::EnableWindowModificationNotifications(request) => run(request, cx),
-            Call::EnableOcclusionNotifications(request) => run(request, cx),
-            Call::SetNotifications(request) => run(request, cx),
-            Call::CreateApplication(request) => run(request, cx),
-            Call::SetFrontProcess(request) => run(request, cx),
-            Call::GetDockRectWithReason(request) => run(request, cx),
-            Call::GetSpaceManagementMode(request) => run(request, cx),
-            Call::ServerMightHaveAcceleration(request) => run(request, cx),
-            Call::GetAppearanceTheme(request) => run(request, cx),
-            Call::GetSystemUIHasRTLDirection(request) => run(request, cx),
-            Call::GetWindowServerTimebase(request) => run(request, cx),
-            Call::GetDebugOptions(request) => run(request, cx),
-            Call::SessionDeathWatchPort(request) => run(request, cx),
-            Call::GetDevices(request) => run(request, cx),
-            Call::GetDisplaySystemState(request) => run(request, cx),
-            Call::Window(call) => window::window_call(call, cx),
-            Call::Connection(call) => connection::connection_call(call, cx),
-            Call::Spaces(call) => spaces::space_call(call, cx),
-            Call::Backing(call) => backing::backing_call(call, cx),
-            Call::SetUniversalOwner(request) => run(request, cx),
-            Call::GetMenuBarAutohideEnabled(request) => run(request, cx),
-            Call::EventAppUnresponsiveStatus(request) => run(request, cx),
-            Call::InitialEnableOfDisplayUpdates(request) => run(request, cx),
-            Call::Surface(call) => surface::surface_call(call, cx),
-            Call::SetDockRectWithReason(request) => run(request, cx),
-            Call::PostBroadcastNotification(request) => run(request, cx),
-            Call::StatusBar(call) => status_bar::status_bar_call(call, cx),
-            Call::Unhandled(routine) => {
+        dispatch!(call, cx, Call => CallReply {
+            GetSessionPort,
+            GetCoreGraphicsServerVersion,
+            NewConnectionPort,
+            ConnectionGetPidAndVersion,
+            GetEventShmem,
+            GetDisplayShmem,
+            GetRealtimeDisplayInfoShmem,
+            SetProcessNotifyInterests,
+            SetConnectionNotifyInterests,
+            SetGestureEventSubmask,
+            EnableWindowModificationNotifications,
+            EnableOcclusionNotifications,
+            SetNotifications,
+            CreateApplication,
+            SetFrontProcess,
+            GetDockRectWithReason,
+            GetSpaceManagementMode,
+            ServerMightHaveAcceleration,
+            GetAppearanceTheme,
+            GetSystemUIHasRTLDirection,
+            GetWindowServerTimebase,
+            GetDebugOptions,
+            SessionDeathWatchPort,
+            GetDevices,
+            GetDisplaySystemState,
+            SetUniversalOwner,
+            GetMenuBarAutohideEnabled,
+            EventAppUnresponsiveStatus,
+            InitialEnableOfDisplayUpdates,
+            SetDockRectWithReason,
+            PostBroadcastNotification,
+        }
+        groups {
+            Window: window::window_call,
+            Connection: connection::connection_call,
+            Spaces: spaces::space_call,
+            Backing: backing::backing_call,
+            Surface: surface::surface_call,
+            StatusBar: status_bar::status_bar_call,
+        }
+        otherwise {
+            Unhandled(routine) => {
                 log_request(msgh_id, cx, Outcome::Unhandled);
                 let name = routine.name;
                 if cx.server.connections.first_unhandled(client, msgh_id) {
@@ -151,7 +147,7 @@ impl<B: Backings> WindowServer<B> {
                         "unhandled routine={name} id={msgh_id} port={port:?} pid={pid}"
                     );
                 }
-                return Err(MigError::BadId);
+                Err(MigError::BadId.into())
             }
         })
     }

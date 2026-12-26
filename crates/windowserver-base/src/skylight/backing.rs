@@ -11,7 +11,7 @@ mod helpers;
 
 use sugarplum_models::{MemoryAccess, ReturnCode};
 use sugarplum_skylight_protocol::backing::{
-    BackingCall, FlushRegion, GetWindowBackingInfo, GetWindowBackingInfoReply,
+    BackingCall, BackingReply, FlushRegion, GetWindowBackingInfo, GetWindowBackingInfoReply,
     GetWindowBackingPort, GetWindowBackingPortReply, SynchronizeWindowBackingStore,
 };
 use sugarplum_skylight_protocol::replies::NoReply;
@@ -22,15 +22,18 @@ use crate::limits::{
     MAX_BACKING_READS_PER_CONNECTION,
 };
 use crate::skylight::backing::helpers::{PAGE_SIZE, flushed_rows, object_size};
-use crate::skylight::handler::{Answer, Cx, Handler, Outcome, run};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 
-pub(super) fn backing_call<B: Backings>(call: BackingCall, cx: &mut Cx<'_, B>) -> Option<Vec<u8>> {
-    match call {
-        BackingCall::Synchronize(request) => run(request, cx),
-        BackingCall::Info(request) => run(request, cx),
-        BackingCall::Port(request) => run(request, cx),
-        BackingCall::Flush(request) => run(request, cx),
-    }
+pub(super) fn backing_call<B: Backings>(
+    call: BackingCall,
+    cx: &mut Cx<'_, B>,
+) -> Result<BackingReply, ReturnCode> {
+    dispatch!(call, cx, BackingCall => BackingReply {
+        Synchronize,
+        Info,
+        Port,
+        Flush,
+    })
 }
 
 /// The barrier: the client draws again once it has this reply. The relay copies the bytes of a read before it handles

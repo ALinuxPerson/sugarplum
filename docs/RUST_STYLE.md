@@ -11,7 +11,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 [`scripts/check-cargo-manifests.py`](../scripts/check-cargo-manifests.py) enforces everything in this section and runs in `just check`. It also checks the inherited lints, the `sugarplum-` prefix and that no crate directory is called `core`. It only reports, so fix the manifest by hand.
 
 - **Package fields:** every member uses `version.workspace = true`, `edition.workspace = true` and `license.workspace = true`.
-- **Root:** declare all dependencies in the root [`Cargo.toml`](../Cargo.toml) under `[workspace.dependencies]`, with their versions, paths and features. This includes every workspace crate (`sugarplum-*`) and any build, dev and target-specific dependencies.
+- **Root:** name every crate in `members`, sorted and without a glob: the crates of `crates/skylight-protocol/` are one level deeper than the others, and Cargo takes a folder without a manifest that a glob matches as an error. Declare all dependencies in the root [`Cargo.toml`](../Cargo.toml) under `[workspace.dependencies]`, with their versions, paths and features. This includes every workspace crate (`sugarplum-*`) and any build, dev and target-specific dependencies.
 - **Members:** inherit each dependency with `name.workspace = true` in the appropriate dependency table. Only two settings may be added:
   - `optional = true`, which Cargo doesn't allow in the root: `objc2 = { workspace = true, optional = true }`.
   - `features` on a workspace crate, to select features only that member needs: `sugarplum-sys = { workspace = true, features = ["frameworks"] }`. Members can't remove a feature set in the root, and `sugarplum-mach-relay` must not get `frameworks`.
@@ -19,7 +19,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 ## Naming
 
-- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-skylight-protocol`, and `sugarplum-windowserver-base`. New runtime paths, log file names, and thread names use `sugarplum`.
+- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-skylight-protocol` with the crates of its parts (`sugarplum-skylight-protocol-<folder>`), and `sugarplum-windowserver-base`. New runtime paths, log file names, and thread names use `sugarplum`.
 - **Existing crates keep `sugarplum-`** until the project-wide rename: `sugarplum-sys`, `sugarplum-logging`, and `sugarplum-windowserver`.
 - **Environment variables keep their names:** existing `SUGARPLUM_*` and `DARLING_*` variables are unchanged (see [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md)).
 - **Preserved C ABI names:** the exported `aqua_appkit_*` C symbols stay as they are.
@@ -36,23 +36,23 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 1. **Module layout:** use `src/foo.rs` with children in `src/foo/`; never use `mod.rs` (`clippy::mod_module_files`).
    - **`raw` submodules:** a module whose code mirrors a wire or file layout keeps its `#[repr(C)]` structs in a private `raw` submodule, with everything between a typed value and its raw bytes: the constants of the layout, the size assertions, the conversions, and the encode or decode `impl`s whose body goes through one of the structs. A larger function or `match` that uses them only in part stays in the parent and calls a conversion or a small method: code outside `raw` makes no `zerocopy` call on a raw struct. Code that uses no raw struct stays out of it.
-   - **Routine modules of `sugarplum-skylight-protocol`** (`window`, `session`, `connection`, `spaces`, `surface`, `status_bar`, `handshake`, `shmem` and `backing`) keep declarations apart from the code that implements them. Place an item by what it is part of: a field, a request or a reply. Except for a data format, the children are private and their parents re-export what is public, and a module has only the files it needs:
+   - **The crates of the message groups** in `crates/skylight-protocol/` (`window`, `session`, `connection`, `spaces`, `surface`, `status-bar`, `handshake`, `shmem` and `backing`) keep declarations apart from the code that implements them. Place an item by what it is part of: a field, a request or a reply. Except for a data format, the children are private and their parents re-export what is public, and a crate has only the files it needs:
 
      | File | Holds |
      | --- | --- |
-     | `window.rs` | The module's documentation and the types of fields, with their methods, codecs and constants |
-     | `window/requests.rs` | The `calls!` enum first, then the `request!` blocks and the structs of requests decoded by hand |
-     | `window/requests/base.rs` | The constants of the requests, such as the most items one may list |
-     | `window/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
-     | `window/replies.rs` | The `reply!` blocks, the structs of the other replies, and the types that are part of one |
-     | `window/replies/base.rs` | The helpers of the replies: free functions, constants, recorded data, macros, and the `ArrayRoutine` and `WordsRoutine` traits |
-     | `window/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests |
-     | `connection/event_stream.rs` | A data format that only this module uses, as a public module, with a `raw` submodule if it needs one (also `session/display_state.rs`) |
-     | `window/tests.rs` | The module's unit tests |
+     | `src/lib.rs` | The crate's documentation and the types of fields, with their methods, codecs and constants |
+     | `src/requests.rs` | The `calls!` enum first, then the `request!` blocks and the structs of requests decoded by hand |
+     | `src/requests/base.rs` | The constants of the requests, such as the most items one may list |
+     | `src/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
+     | `src/replies.rs` | The `reply!` blocks, the structs of the other replies, and the types that are part of one |
+     | `src/replies/base.rs` | The helpers of the replies: free functions, constants, macros, and the recorded data, whose files are in `src/recorded/` |
+     | `src/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests |
+     | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a `raw` submodule if it needs one (also `src/display_state.rs` in `session`) |
+     | `src/tests.rs` | The crate's unit tests |
 
      Declare a reply of a fixed size with `reply!`. Build any other with `MessageBuilder`; a raw struct is for a layout that is not a sequence of `Words`.
-   - **`formats/` of `sugarplum-skylight-protocol`** holds the data formats that more than one routine module uses (`plist` and `region`) and depends on no routine module. A format that only one uses is in the module of the message that carries it, and moves to `formats/` when a second one needs it.
-   - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/window/src/lib.rs` or below it is answered in `crates/windowserver-base/src/skylight/window.rs` or below it. The module that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is a method of `WindowServer` that reads its request, checks that the app may, calls an operation and builds the answer, in one function. So the groups have no `requests`, `replies` or `raw` level.
+   - **`sugarplum-skylight-protocol-base`** holds what more than one group uses, and knows no group: `formats/` the data formats (`plist` and `region`), `fields.rs` the types of fields, and `replies.rs` the replies, with the `ArrayRoutine` and `WordsRoutine` traits. What only one group uses is in the crate of that group, and moves here when a second one needs it.
+   - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/window/src/lib.rs` or below it is answered in `crates/windowserver-base/src/skylight/window.rs` or below it. The crate that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is a method of `WindowServer` that reads its request, checks that the app may, calls an operation and builds the answer, in one function. So the groups have no `requests`, `replies` or `raw` level.
 
      | File | Holds |
      | --- | --- |
@@ -82,14 +82,17 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
      Give a kind of property list its own type over `Plist` when it appears in several places or has rules of its own, as `SerializedColorSpace` and `PressureConfiguration` do. When its values are needed, decode it into a struct instead. Otherwise plain `Plist` is right.
 
-   - **Decoded messages count as decoded.** The public request and reply structs of `sugarplum-skylight-protocol` and `sugarplum-ipc` carry typed fields. Only the private structs that mirror the wire bytes, and C ABI signatures, hold raw words.
+   - **Decoded messages count as decoded.** The public request and reply structs of the `sugarplum-skylight-protocol` crates and `sugarplum-ipc` carry typed fields. Only the private structs that mirror the wire bytes, and C ABI signatures, hold raw words.
    - **Keep what you don't recognize.** Decode flags with `from_bits_retain` and give enums a catch-all variant when Apple's software chooses the value, so an unknown one is carried as sent.
    - **Raw is right** for counts, lengths and indexes, and for a value nobody understands yet. Say "not understood" or "as sent" in its comment, and give it a type once its meaning is known.
 5. **Crate boundaries:**
    - `sugarplum-models`: pure shared data, IDs, geometry, and runtime path resolution.
    - `sugarplum-keyboard`: which Mac key a Linux key is, which modifier it holds and what it types: the evdev key map, `uchr` keyboard layouts and the characters of key events (no I/O; builds and tests on macOS and Linux). It depends on `sugarplum-models` only.
    - `sugarplum-ipc`: the messages on WindowServer's socket as plain enums, and their encoding: `encode` and the sans-IO `MessageDecoder`. Declare a payload of bytes with `serde_bytes`, and add no field that a message doesn't use.
-   - `sugarplum-skylight-protocol`: Big Sur WindowServer's Mach (MIG) wire format: message layouts, the generated routine table, request validation and typed routines (no I/O; builds and tests on macOS and Linux).
+   - `sugarplum-skylight-protocol`, in `crates/skylight-protocol/meta`: Big Sur WindowServer's Mach (MIG) wire format (no I/O; builds and tests on macOS and Linux). It adds request validation to the crates it brings together, and has each under the name of a module: `sugarplum_skylight_protocol::window` is `sugarplum-skylight-protocol-window`.
+     - `sugarplum-skylight-protocol-base`: message layouts, the generated routine table, the macros that declare messages, and what several groups share. It depends on `sugarplum-models` only.
+     - One crate for each group of typed routines, in the folder of its name. A group depends on `-base`, and on another group only where its messages carry the other's types: `connection` on `session`, `status-bar` on `transaction`, and `window` on `menu-bar` and `transaction`. Dev-dependencies are no exception.
+     - What needs more than one group, such as the state machine, depends on `sugarplum-skylight-protocol`. What needs few of them, such as the Mach relay, names them.
    - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors. It also tells LaunchServices which app is in front, for WindowServer.
    - `sugarplum-windowserver-base`: all of WindowServer that needs no I/O (no Smithay, no sockets; builds and tests on macOS): the `WindowServer` state machine, which takes what clients send and the user's input, and returns what the clients are sent (`Outgoing`). It takes the modifier of each key and what keys type from `sugarplum-keyboard`.
 6. **Global state:** no new global state outside `sugarplum-layer-readback` (one `static LIBRARY` in `readback.rs`, because its interposed C functions carry no context pointer; the window table, pacing, queue and presenter are plain values it holds). The only exceptions are thread-local reentrancy guards.
@@ -100,15 +103,15 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
    - `unsafe` is for undefined behavior in our own process. A safe function whose misuse breaks another process or an outside contract, such as a raw write to a page that apps map, is not marked `unsafe`. Name it `_unvalidated`, list it under `disallowed-methods` in [`clippy.toml`](../clippy.toml) (`clippy::disallowed_methods`), and wrap it in functions that take typed values. Each use has an `#[expect(clippy::disallowed_methods, reason = "CORRECTNESS: …")]` that says why this call is right.
    - Every `#[allow]` and `#[expect]` has a specific `reason` (`clippy::allow_attributes_without_reason`).
 8. **Darwin bindings:** all Darwin FFI lives in `sugarplum-sys` (one module per framework) behind safe typed functions. Late-bound symbols (HIToolbox and private symbols) remain cached in `OnceLock` behind typed functions returning `Result`. Use generated bindings for public CoreGraphics calls. QuartzCore methods may use generated bindings on objects the app hands over. Keep AppKit and QuartzCore out of the readback library's load commands ([why that works](internals/skylight-windows.md#framework-loading)). In C ABI signatures, preserve Apple's integer widths and convert to Rust types just inside the boundary.
-9. **Documentation:** document public items as if for outside developers (`missing_docs`, `clippy::missing_errors_doc`, `clippy::missing_panics_doc`, `rustdoc::broken_intra_doc_links`). Requests and replies of `sugarplum-skylight-protocol` have [a shape of their own](#documentation-of-requests-and-replies).
+9. **Documentation:** document public items as if for outside developers (`missing_docs`, `clippy::missing_errors_doc`, `clippy::missing_panics_doc`, `rustdoc::broken_intra_doc_links`). Requests and replies of the `sugarplum-skylight-protocol` crates have [a shape of their own](#documentation-of-requests-and-replies).
 10. **Single-use helpers:** place a helper used by only one function inside that function (as a nested `fn` or closure), unless it has its own unit test. In `skylight/` of `sugarplum-windowserver-base`, a helper of one handler goes to the group's `helpers.rs` instead, unless it is a few lines nested in the handler (rule 1).
 11. **`const fn` and `#[inline]`:** mark functions `const fn` where possible (`clippy::missing_const_for_fn`). Use `#[inline]` only on small, non-generic `pub` functions called from other crates.
 12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`: blocking in the readback library, non-blocking in the compositor and the Mach relay) and resolve runtime paths exclusively through `sugarplum_models::paths` (`HostPath` and `DarlingPath`, taking the environment as an argument; only the `sugarplum-windowserver` binary calls `directories`).
-13. **Test layout:** unit tests go in an inline `#[cfg(test)] mod tests { … }` at the bottom of the file they test. Tests that only need a crate's public API may go in the crate's `tests/` directory instead. Never give a test module its own file under `src/`, except in the routine modules of `sugarplum-skylight-protocol` (rule 1).
+13. **Test layout:** unit tests go in an inline `#[cfg(test)] mod tests { … }` at the bottom of the file they test. Tests that only need a crate's public API may go in the crate's `tests/` directory instead. Never give a test module its own file under `src/`, except in the crates of the message groups (rule 1). A test of a message that needs `request::decode`, or a group its crate does not depend on, goes in `crates/skylight-protocol/meta/tests/`, in the file of its group.
 
 ## Documentation of Requests and Replies
 
-Every request and reply of `sugarplum-skylight-protocol` has a one-paragraph summary, a list with fixed labels, and then anything else in ordinary paragraphs. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check`, and in the pre-commit hook (`just install-git-hooks`) for a commit that touches a `crates/skylight-protocol/*/src`.
+Every request and reply of the `sugarplum-skylight-protocol` crates has a one-paragraph summary, a list with fixed labels, and then anything else in ordinary paragraphs. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check`, and in the pre-commit hook (`just install-git-hooks`) for a commit that touches a `crates/skylight-protocol/*/src`.
 
 ```rust
 /// `OrderWindow` (29210): put a window above or below another, or take it off the screen.
@@ -152,7 +155,7 @@ Read every variable through [`sugarplum_models::env`](../crates/models/src/env.r
 
 The lint levels come from the workspace. Each crate root only states whether it may use `unsafe`, because the workspace default is `deny`:
 
-- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-windowserver-base`, `sugarplum-logging`, `sugarplum-skylight-protocol` and `sugarplum-mach-relay`.
+- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-windowserver-base`, `sugarplum-logging`, every `sugarplum-skylight-protocol` crate and `sugarplum-mach-relay`.
 - `#![allow(unsafe_code)]`: `sugarplum-sys` and `sugarplum-windowserver`.
 - `sugarplum-layer-readback` allows it on the items that need it.
 

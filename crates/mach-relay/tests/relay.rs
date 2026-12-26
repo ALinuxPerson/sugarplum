@@ -40,11 +40,11 @@ mod imp {
     use sugarplum_models::{
         MemoryAccess, MessageId, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq,
     };
-    use sugarplum_skylight_protocol::handshake::{GetSessionPort, NewConnectionPort};
-    use sugarplum_skylight_protocol::message::{
+    use sugarplum_skylight_protocol_base::message::{
         self, Descriptor as WireDescriptor, Disposition, Message, MessageBuilder, MigError,
     };
-    use sugarplum_skylight_protocol::routine::RequestMessage;
+    use sugarplum_skylight_protocol_base::routine::RequestMessage;
+    use sugarplum_skylight_protocol_handshake::{GetSessionPort, NewConnectionPort};
     use sugarplum_sys::launch_services;
     use sugarplum_sys::mach::{
         self as kernel, Descriptor, Destination, Mapping, OutgoingMessage, ReceiveRight,

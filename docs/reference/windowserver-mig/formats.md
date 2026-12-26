@@ -130,7 +130,7 @@ Our server: sent, but not the copies. A connection without the bit of the first 
 
 ## Shared pages
 
-Memory that the server hands out as memory entries and the client maps. Few fields are decoded: the ones below, and the two generations under [Window backing](#window-backing). Our server makes each page zeroed and writes only the pointer's position. The code is [`shmem.rs`](../../../crates/skylight-protocol/shmem/src/lib.rs).
+Memory that the server hands out as memory entries and the client maps. Few fields are decoded: the ones below, and the two generations under [Window backing](#window-backing). Our server makes each page zeroed and writes only the pointer's position. The code is [`sugarplum-skylight-protocol-shmem`](../../../crates/skylight-protocol/shmem/src/lib.rs).
 
 | Page | From | Size we make | Bytes the client maps | Client access | Tag |
 | --- | --- | --- | --- | --- | --- |

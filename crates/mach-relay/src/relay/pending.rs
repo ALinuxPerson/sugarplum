@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rustc_hash::FxHashSet;
 use sugarplum_models::{MessageId, PortHandle, Seq};
-use sugarplum_skylight_protocol::message::{self, DecodedReply, Disposition, MigError};
+use sugarplum_skylight_protocol_base::message::{self, DecodedReply, Disposition, MigError};
 use sugarplum_sys::mach::{Destination, OutgoingMessage, ReplyRight};
 
 use super::{ConnectionNumber, HeldRight, Inner, Origin, Pending, Stage, State, lock};

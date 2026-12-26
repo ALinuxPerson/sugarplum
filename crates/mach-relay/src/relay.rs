@@ -48,9 +48,9 @@ use sugarplum_ipc::mach::MAX_PAYLOAD_LEN;
 use sugarplum_ipc::{ClientMessage, encode};
 use sugarplum_models::paths::DarlingPath;
 use sugarplum_models::{MessageId, Pid, PortHandle, PortKind, Seq};
-use sugarplum_skylight_protocol::handshake::NewConnectionPort;
-use sugarplum_skylight_protocol::message::{self, EncodeError, MigError};
-use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol_base::message::{self, EncodeError, MigError};
+use sugarplum_skylight_protocol_base::routine::RequestMessage;
+use sugarplum_skylight_protocol_handshake::NewConnectionPort;
 use sugarplum_sys::mach::{
     self as kernel, Descriptor, DescriptorKind, MachError, NOTIFY_NO_SENDERS, PortName, PortSet,
     ReceiveRight, ReceivedMessage, ReplyRight, RightKind, SendOnceRight, SendRight,

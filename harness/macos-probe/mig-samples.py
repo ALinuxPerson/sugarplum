@@ -11,7 +11,7 @@ RECORDING is a `ws-dtrace.txt` that harness/macos-probe/ws-mig.d wrote (its head
 the session port, or a client's connection port).
 
 --list     every routine with its call count and saved request sizes (and NO-REP n/m: requests without a `rep` record, which is not proof of no reply), in first-use order per port, and whether
-           crates/skylight-protocol already has it typed (a `request!` or a `const ID: MessageId = MessageId(N)` in the source tree).
+           rust/crates/skylight-protocol already has it typed (a `request!` or a `const ID: MessageId = MessageId(N)` in the source tree).
 --routine  for one routine: the distinct request sizes, then the request and the reply as aligned 4-byte words
            across the samples, each word marked `=` if it is the same in every sample and `~` if it varies (the
            first six words are the header: bits, size, remote port, local port, voucher, id), the descriptors of
@@ -116,9 +116,9 @@ def calls(records):
 
 
 def typed_ids():
-    """Message ids that the crates in crates/skylight-protocol have typed: `Name = N` in a `request!`, or `const ID: MessageId = MessageId(N)`."""
+    """Message ids that the crates in rust/crates/skylight-protocol have typed: `Name = N` in a `request!`, or `const ID: MessageId = MessageId(N)`."""
     ids = set()
-    for path in ROOT.glob("crates/skylight-protocol/*/src/**/*.rs"):
+    for path in ROOT.glob("rust/crates/skylight-protocol/*/src/**/*.rs"):
         text = path.read_text()
         for pattern in (TYPED_BY_HAND, TYPED_BY_MACRO):
             ids.update(int(n) for n in pattern.findall(text))

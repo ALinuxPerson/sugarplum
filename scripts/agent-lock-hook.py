@@ -8,8 +8,8 @@ PostToolUse  The call ran, so if the session has no entry the user approved it: 
 SessionEnd   Releases the session's entries in every worktree.
 
 What a shell command changes can only be guessed from its text (`changes_tree`), and its tree from the directory it starts in
-or a leading `cd`: this prevents accidents, it is not a sandbox. Files Git ignores and files outside the repository
-need no lock. The lock itself is scripts/agent-lock.sh. Tested by scripts/test-agent-lock.sh.
+or a leading `cd`: this prevents accidents, it is not a sandbox. A change in a submodule is a change to the working tree the
+submodule is checked out in. Files Git ignores and files outside the repository need no lock. The lock itself is scripts/agent-lock.sh. Tested by scripts/test-agent-lock.sh.
 """
 
 import json
@@ -25,7 +25,7 @@ START = r"(?:^|[;&|(\n]|\b(?:then|do|else|sudo|xargs|env)\s)\s*(?:\S*/)?"
 CHANGES = re.compile(
     START + r"(?:"
     r"git\s+(?:-[Cc]\s+\S+\s+)*(?:add|am|apply|checkout|cherry-pick|clean|commit|merge|mv|pull|rebase|reset|restore"
-    r"|revert|rm|stash|switch)\b"
+    r"|revert|rm|stash|submodule\s+(?:add|deinit|sync|update)|switch)\b"
     r"|(?:cp|dd|install|ln|mkdir|mv|patch|rm|rmdir|rsync|tee|touch|truncate)\s"
     r"|(?:sed|perl)\s[^\n;|&]*-\w*i"
     r"|cargo\s+(?:fmt\b(?![^\n;|&]*--check)|fix|add|remove|update|clippy[^\n;|&]*--fix)"
@@ -52,14 +52,16 @@ def common_dir(directory):
     return git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir")
 
 
-def tree_of(directory):
-    """The working tree `directory` (which may not exist yet) is in, if it is one of this repository."""
+def trees_of(directory):
+    """The innermost working tree `directory` (which may not exist yet) is in, which may be a submodule's, and the working
+    tree of this repository around it. Two Nones if there is none of this repository."""
     directory = Path(directory)
     while not directory.is_dir():
         directory = directory.parent
-    if common_dir(directory) != common_dir(SCRIPT.parent):
-        return None
-    return git(directory, "rev-parse", "--show-toplevel")
+    inner = outer = git(directory, "rev-parse", "--show-toplevel")
+    while outer and common_dir(outer) != common_dir(SCRIPT.parent):
+        outer = git(outer, "rev-parse", "--show-superproject-working-tree")
+    return (inner, outer) if outer else (None, None)
 
 
 def changes_tree(command):
@@ -71,12 +73,12 @@ def changed_tree(event):
     tool, given = event.get("tool_name"), event.get("tool_input", {})
     if tool in FILE_TOOLS:
         path = Path(event["cwd"], given[FILE_TOOLS[tool]])
-        tree = tree_of(path.parent)
-        return tree if tree and git(tree, "check-ignore", "-q", str(path)) is None else None
+        inner, tree = trees_of(path.parent)
+        return tree if tree and git(inner, "check-ignore", "-q", str(path)) is None else None
     if tool == "Bash" and changes_tree(given["command"]):
         moved = re.match(r"\s*cd\s+(\"[^\"$`]+\"|'[^']+'|[^\s;&|\"'$`]+)", given["command"])
         directory = Path(moved[1].strip("\"'")).expanduser() if moved else ""
-        return tree_of(Path(event["cwd"], directory))
+        return trees_of(Path(event["cwd"], directory))[1]
     return None
 
 

@@ -1,6 +1,6 @@
 # Environment variables
 
-The variables Sugarplum reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read theirs through [`sugarplum-env`](../crates/env/src/lib.rs). Update this file when you add, rename or remove a variable.
+The variables Sugarplum reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read theirs through [`sugarplum-env`](https://github.com/SugarplumProject/rust/blob/main/crates/env/src/lib.rs). Update this file when you add, rename or remove a variable.
 
 Update any saved `A4D_*` settings to the corresponding `SUGARPLUM_*` names.
 
@@ -59,7 +59,7 @@ The `SUGARPLUM_HARNESS_*_VM_*` variables below are read by the Mac-side helpers 
 | `SUGARPLUM_HARNESS_DEBIAN_VM_USER`, `SUGARPLUM_HARNESS_BIGSUR_VM_USER` | SSH login of the guest. Required. |
 | `SUGARPLUM_HARNESS_DEBIAN_VM_PASSWORD`, `SUGARPLUM_HARNESS_BIGSUR_VM_PASSWORD` | Guest password for SSH and `sudo`. Required. Never printed or logged; keep it in the gitignored `.env`. `vm-stage.sh` and `vm-bootstrap.sh` write it into a mode 700 askpass script on the Debian VM. |
 | `SUGARPLUM_HARNESS_DEBIAN_VM_PORT`, `SUGARPLUM_HARNESS_BIGSUR_VM_PORT` | Optional host SSH port. Default: `SSH_PORT=` in the VM folder's `vm.conf`, else `2222` (Debian) or `2223` (Big Sur). |
-| `SUGARPLUM_HARNESS_MIG_RECORDINGS` | Read by the Rust test `crates/skylight-protocol/meta/tests/recordings.rs` (through `sugarplum-env`): the directory that holds the four `goal27-mig-*` scenario folders of `ws-dtrace.txt` recordings (`logs/vm/bigsur/scenarios-20261221`). Unset or missing, the test prints why and is skipped. Set, it checks that every recorded request of a typed routine encodes back to the bytes it arrived as. |
+| `SUGARPLUM_HARNESS_MIG_RECORDINGS` | Read by the Rust test `rust/crates/skylight-protocol/meta/tests/recordings.rs` (through `sugarplum-env`), and by `rust/scripts/build-windowserver.sh --test`, which hands it to the test's container: the directory that holds the four `goal27-mig-*` scenario folders of `ws-dtrace.txt` recordings (`logs/vm/bigsur/scenarios-20261221`, which `just test-linux` sets if it is there). Unset or missing, the test prints why and is skipped. Set, it checks that every recorded request of a typed routine encodes back to the bytes it arrived as. |
 | `SUGARPLUM_HARNESS_QEMU_IMG` | `qemu-img` binary for `vm-snapshot.sh`. Default: `qemu-img` on `PATH`. |
 | `SUGARPLUM_HARNESS_ASKPASS_PASSWORD` | Internal: `vm-ssh.sh` and `vm-scp.sh` set it for the ssh child only so [`vm-askpass.sh`](../harness/vm/vm-askpass.sh) can print it. Do not set it yourself. |
 
@@ -179,4 +179,4 @@ Used by [`harness/macos-probe/`](../harness/macos-probe/README.md) inside the Bi
 | `LS_DATABASE_DIR` | Big Sur LaunchServices user container override. The isolated `apple-db` job sets it to `/var/db/aqua-lsd` for `lsd` to bypass a failed `_dirhelper` lookup. |
 | `DYLD_SHARED_REGION`, `DYLD_SHARED_CACHE_DIR`, `DYLD_INSERT_LIBRARIES`, `OBJC_DISABLE_PREOPTIMIZATION` | [Required for Big Sur AppKit](VM_TESTING.md). |
 | `AR` | Set to Apple's `ar` for Mac tests if GNU binutils comes first in `PATH`. |
-| `OS_ACTIVITY_MODE` | The variable macOS uses for os_log's debug level. [`crash_trace.c`](../compat/src/crash_trace.c), inserted into the apps, `launchservicesd` and the icon services, reads it once: debug-level os_log messages are dropped unless it is `debug`. The VM runners set it for a run with `SUGARPLUM_HARNESS_OS_LOG_DEBUG=1`, and always for the few processes whose debug messages a check reads. See [Darling gaps](https://github.com/SugarplumProject/macos-internals/blob/main/darling-gaps.md#debug-level-os_log). |
+| `OS_ACTIVITY_MODE` | The variable macOS uses for os_log's debug level. [`crash_trace.c`](https://github.com/SugarplumProject/compat/blob/main/src/crash_trace.c), inserted into the apps, `launchservicesd` and the icon services, reads it once: debug-level os_log messages are dropped unless it is `debug`. The VM runners set it for a run with `SUGARPLUM_HARNESS_OS_LOG_DEBUG=1`, and always for the few processes whose debug messages a check reads. See [Darling gaps](https://github.com/SugarplumProject/macos-internals/blob/main/darling-gaps.md#debug-level-os_log). |

@@ -17,21 +17,23 @@ unset "${!SUGARPLUM_@}"
 
 # --- the fake repository --------------------------------------------------------------------------------------------
 r=$T/repo
-mkdir -p "$r"/{harness/{vm,tools,tests,probes,macos-probe},session/sddm,compat/{src,shims},crates/ws/src,scripts,config/cache-allowlists,patches/{darling,dyld},docs}
+mkdir -p "$r"/{harness/{vm,tools,tests,probes,macos-probe},session/sddm,compat/{src,shims},rust/{crates/ws/src,scripts},scripts,config/cache-allowlists,patches/{darling,dyld},docs}
 cp "$repo"/harness/vm/*.sh "$r/harness/vm/"
 cp "$repo/harness/tools/tree-sig.py" "$r/harness/tools/"
+cp "$repo/scripts/in-submodule.sh" "$r/scripts/"
 cp "$here/sugarplum-vm-binaries.sh" "$r/harness/tests/"
 printf '%s\n' SUGARPLUM_HARNESS_DEBIAN_VM_USER=tester "SUGARPLUM_HARNESS_DEBIAN_VM_PASSWORD=\"a pass'word\"" SUGARPLUM_HARNESS_DEBIAN_VM_PORT=1 > "$r/.env"
-echo 'one' > "$r/crates/ws/src/main.rs"
-for f in Cargo.toml Cargo.lock compat/build-lib.sh compat/src/a.c compat/shims/a.c harness/probes/a.c patches/dyld/a.patch \
+echo 'one' > "$r/rust/crates/ws/src/main.rs"
+for f in rust/{Cargo.toml,Cargo.lock,flake.nix,flake.lock} compat/build-lib.sh compat/src/a.c compat/shims/a.c harness/probes/a.c patches/dyld/a.patch \
     harness/tests/sugarplum-vm-a.gdb harness/tests/sugarplum-vm-a.py session/sugarplum-session.sh \
     session/sddm/sugarplum.desktop session/sddm/sugarplum-sddm.conf harness/macos-probe/a.c \
     config/cache-allowlists/{dock-images,calculator-boundary-selection}.txt patches/darling/a.patch docs/a.md; do echo "$f" > "$r/$f"; done
 # Each build logs its name, does what the file $T/hook says, and writes what it was built from.
 cat > "$T/build-lib.sh" <<'SH'
 set -e
+cd "$T/repo" # rust's builds start in its folder
 echo "$1" >> "$T/builds"
-put() { mkdir -p "$(dirname "$1")"; { echo "$1"; cat crates/ws/src/*.rs compat/*/*.c harness/probes/*.c; } > "$1"; chmod 755 "$1"; }
+put() { mkdir -p "$(dirname "$1")"; { echo "$1"; cat rust/crates/ws/src/*.rs compat/*/*.c harness/probes/*.c; } > "$1"; chmod 755 "$1"; }
 if [[ $1 == "$(cat "$T/hook-build" 2>/dev/null)" ]]; then eval "$(cat "$T/hook")"; fi
 SH
 builder() { # SCRIPT NAME OUTPUT...
@@ -40,10 +42,10 @@ builder() { # SCRIPT NAME OUTPUT...
     { echo '#!/usr/bin/env bash'; echo "source $T/build-lib.sh $name"; for f in "$@"; do echo "put $f"; done; } > "$script"
     chmod 755 "$script"
 }
-builder scripts/build-windowserver.sh windowserver dist/windowserver/sugarplum-windowserver
+builder rust/scripts/build-windowserver.sh windowserver dist/windowserver/sugarplum-windowserver
 builder compat/build-overlays.sh overlays dist/overlays/System/Library/CoreServices/SystemVersion.plist \
     dist/overlays/usr/lib/lib{aqua-app-metadata-test,sugarplum-preference-access}.dylib
-builder scripts/build-mach-o.sh mach-o dist/mach-o/{libsugarplum-layer-readback.dylib,sugarplum-mach-relay}
+builder rust/scripts/build-mach-o.sh mach-o dist/mach-o/{libsugarplum-layer-readback.dylib,sugarplum-mach-relay}
 builder harness/probes/build.sh probes dist/probes/{memory-entry-probe,skylight-client-probe,freadlink-probe,finder-services-probe}
 # The overlay build first removes what an earlier one left, by the real script's own line.
 clean=$(grep '^rm -rf "${overlay_dir:?}"/' "$repo/compat/build-overlays.sh")
@@ -65,6 +67,12 @@ for f in usr/local/bin/darling usr/local/bin/darlingserver usr/local/libexec/dar
     echo "$f" > "$T/vmroot/$f"
 done
 mkdir "$r/dist"
+# rust and compat are Git repositories of their own; here they need not be registered as submodules.
+for d in "$r/rust" "$r/compat"; do
+    git init -q "$d"
+    git -C "$d" add .
+    git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm one
+done
 tar --zstd -C "$T/vmroot" -cf "$r/dist/$darling.tar.zst" usr
 echo "patch: $(shasum -a 256 < "$r/patches/darling/a.patch" | cut -d' ' -f1) a.patch" > "$r/dist/$darling.manifest.txt"
 
@@ -91,6 +99,8 @@ SH
 # Docker's answer is the images' layers; vm-test.sh samples no thermal state off macOS.
 printf '#!/bin/sh\ncat "$T/layers"\n' > "$T/bin/docker"
 printf '#!/bin/sh\necho Linux\n' > "$T/bin/uname"
+# in-submodule.sh runs `nix develop . -c COMMAND...`.
+printf '#!/bin/sh\nshift 3\nexec "$@"\n' > "$T/bin/nix"
 echo layers1 > "$T/layers"
 chmod 755 "$T"/bin/* "$T"/vmbin/* "$r"/harness/vm/*.sh
 export PATH=$T/bin:$PATH
@@ -135,6 +145,9 @@ said "BINARIES CURRENT manifest $(shasum -a 256 < "$vm/sugarplum-work/stage/mani
 said "BINARY OK $(shasum -a 256 < "$ws" | cut -d' ' -f1) $ws (running, pid 7)" || fail 'the compositor hash is not printed'
 [[ $(grep -c '^BINARY OK' "$vm/logs/binaries.txt") == 3 ]] || fail 'the log directory lacks the compositor and the prefix files'
 cmp -s "$vm/logs/manifest.sha256" "$vm/sugarplum-work/stage/manifest.sha256" || fail 'the log directory lacks the manifest'
+for d in rust compat; do
+    grep -qx "# submodule $d $(git -C "$r/$d" rev-parse HEAD)" "$vm/logs/manifest.sha256" || fail "the manifest does not name the commit of $d"
+done
 if grep -rq "pass'word\|vm-askpass" "$vm/logs"; then fail 'the logs mention the askpass script'; fi
 [[ $(sh "$vm/sugarplum-work/stage/vm-askpass.sh") == "a pass'word" ]] || fail 'the askpass script'
 [[ -z $(find "$vm" -name '.incoming*') && ! -e $r/target/vm-stage/manifest.sha256.files ]] || fail 'temporary files are left'
@@ -151,15 +164,24 @@ ran && [[ -z $(builds) && $(staged) == 'manifest.sha256 sugarplum-vm-a.py' ]] ||
 
 # --- sources and builds ---------------------------------------------------------------------------------------------
 # Content decides, not the time: the changed source is as old as before.
-touch -r "$r/crates/ws/src/main.rs" "$T/time"
-echo two > "$r/crates/ws/src/main.rs"
-touch -r "$T/time" "$r/crates/ws/src/main.rs"
+touch -r "$r/rust/crates/ws/src/main.rs" "$T/time"
+echo two > "$r/rust/crates/ws/src/main.rs"
+touch -r "$T/time" "$r/rust/crates/ws/src/main.rs"
 vm_test
 ran && [[ $(builds) == 'mach-o windowserver' && $(cat "$ws") == *two* ]] || fail "a changed source: built '$(builds)'"
-echo untracked > "$r/crates/ws/src/new.rs"
+echo untracked > "$r/rust/crates/ws/src/new.rs"
 vm_test
 ran && [[ $(builds) == 'mach-o windowserver' && $(cat "$ws") == *untracked* ]] || fail "an untracked source: built '$(builds)'"
-echo 'channel' > "$r/rust-toolchain.toml"
+grep -qx "# submodule rust $(git -C "$r/rust" rev-parse HEAD)-dirty" "$vm/logs/manifest.sha256" || fail 'the manifest does not say that rust has changes'
+# rustc is the one that rust/flake.lock pins, and only the Mac build uses it.
+echo pin >> "$r/rust/flake.lock"
+vm_test
+ran && [[ $(builds) == mach-o ]] || fail "another Rust toolchain: built '$(builds)'"
+mkdir -p "$r/rust/target/debug"
+echo x > "$r/rust/target/debug/x.rs"
+vm_test
+ran && [[ -z $(builds) ]] || fail "Cargo's own output: built '$(builds)'"
+echo 'channel' > "$r/rust/rust-toolchain.toml"
 vm_test
 ran && [[ $(builds) == 'mach-o windowserver' ]] || fail "a source that appeared: built '$(builds)'"
 echo layers2 > "$T/layers"
@@ -198,7 +220,7 @@ vm_test
 ran && [[ $(builds) == apple-lsd ]] || fail "launchservicesd is back: built '$(builds)'"
 
 hook() { echo "$1" > "$T/hook-build"; echo "$2" > "$T/hook"; } # NAME COMMANDS: what the build NAME does first
-echo three > "$r/crates/ws/src/main.rs"
+echo three > "$r/rust/crates/ws/src/main.rs"
 hook windowserver 'exit 3'
 vm_test
 stopped && said 'the build of windowserver failed' || fail 'a failed build did not stop the test'
@@ -208,15 +230,15 @@ hook mach-o 'put() { [[ $1 == *relay* ]] || { mkdir -p "$(dirname "$1")"; echo x
 vm_test
 stopped && said 'wrote no dist/mach-o/sugarplum-mach-relay' || fail 'a build without its output did not stop the test'
 # The source changes while it is built, with its old content put back by the end: it is built once more.
-echo again > "$r/crates/ws/src/main.rs"
-hook windowserver 'if [[ ! -e $T/once ]]; then touch "$T/once"; echo x > crates/ws/src/main.rs; echo again > crates/ws/src/main.rs; fi'
+echo again > "$r/rust/crates/ws/src/main.rs"
+hook windowserver 'if [[ ! -e $T/once ]]; then touch "$T/once"; echo x > rust/crates/ws/src/main.rs; echo again > rust/crates/ws/src/main.rs; fi'
 vm_test
 ran && [[ $(builds) == 'mach-o windowserver windowserver' && $(cat "$ws") == *again* ]] || fail "a source written during its build: built '$(builds)'"
-hook windowserver 'date +%s%N >> crates/ws/src/new.rs'
-echo four > "$r/crates/ws/src/main.rs"
+hook windowserver 'date +%s%N >> rust/crates/ws/src/new.rs'
+echo four > "$r/rust/crates/ws/src/main.rs"
 vm_test
 stopped && said 'the sources keep changing' || fail 'sources that never rest did not stop the test'
-rm "$T/hook"* "$r/crates/ws/src/new.rs"
+rm "$T/hook"* "$r/rust/crates/ws/src/new.rs"
 vm_test
 ran && [[ $(cat "$ws") == *four* && $(cat "$ws") != *again* ]] || fail 'the run after a failure'
 
@@ -241,6 +263,10 @@ echo other > "$T/vmroot/usr/local/bin/darlingserver"
 vm_test
 stopped && said 'just vm-bootstrap installs it): /usr/local/bin/darlingserver' || fail "another Darling on the VM did not stop the test"
 echo usr/local/bin/darlingserver > "$T/vmroot/usr/local/bin/darlingserver"
+mv "$r/compat/.git" "$T/compat.git"
+vm_test
+stopped && said 'compat is not checked out; run git submodule update --init' || fail 'a submodule without its files did not stop the test'
+mv "$T/compat.git" "$r/compat/.git"
 touch "$T/vm-down"
 vm_test
 stopped && said 'could not check the files on the VM' || fail 'an unreachable VM'
@@ -272,7 +298,7 @@ run env HOME="$vm" PATH="$T/vmbin:$PATH" bash "$vm/sugarplum-work/stage/sugarplu
 
 # --- another compositor on purpose ----------------------------------------------------------------------------------
 before=$(cat "$ws")
-echo five > "$r/crates/ws/src/main.rs"
+echo five > "$r/rust/crates/ws/src/main.rs"
 export SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$T/old
 vm_test
 ran && [[ $(builds) == mach-o && $(cat "$ws") == "$before" ]] || fail "the override: built '$(builds)'"

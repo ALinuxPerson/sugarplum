@@ -3,7 +3,7 @@
 
 Usage:
   event-stream.py RECORDING... [--timeline] [--client BUNDLE|--connection 0x..] [--limit N]
-  event-stream.py RECORDING --fixture > crates/skylight-protocol/connection/src/recorded/event-streams-paired-3.txt
+  event-stream.py RECORDING --fixture > rust/crates/skylight-protocol/connection/src/recorded/event-streams-paired-3.txt
   event-stream.py --self-test
 
 RECORDING is a `ws-dtrace.txt` that harness/macos-probe/ws-mig.d wrote. Every `GetPortStreamOutofline` reply carries
@@ -23,7 +23,7 @@ Output, in order:
               (the value) or varies (the range and the number of distinct values)
   notifications per notification type: records, payload sizes and the first payload words
   --fixture   instead of the report, one stream per line as hex, with `#` header lines: the fixture of
-              crates/skylight-protocol/connection/src/event_stream.rs (a stream that the recording cut short is left out and named)
+              rust/crates/skylight-protocol/connection/src/event_stream.rs (a stream that the recording cut short is left out and named)
   --timeline  the order of everything on one client's connection: its requests (those `--calls` matches; by default
               activation, focus and window order), the wakeups sent to its event port, and each stream record, with
               the milliseconds since the first line. `--client` takes a bundle identifier (the last match wins when
@@ -173,7 +173,7 @@ def connections(calls):
     """Every NewConnectionPort the recording completed: connection id, bundle and the event port's name.
 
     The request has the event port's descriptor at offset 28 and the NDR record, the array offset and its count at 40,
-    48 and 52; the reply repeats the connection id at 48 (see crates/skylight-protocol/handshake/src/)."""
+    48 and 52; the reply repeats the connection id at 48 (see rust/crates/skylight-protocol/handshake/src/)."""
     clients = {}
     for call in calls:
         if call.name != "NewConnectionPort" or call.reply is None:

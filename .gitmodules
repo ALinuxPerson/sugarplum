@@ -6,3 +6,11 @@
 	path = macos-internals
 	url = https://github.com/SugarplumProject/macos-internals.git
 	branch = main
+[submodule "compat"]
+	path = compat
+	url = https://github.com/SugarplumProject/compat.git
+	branch = main
+[submodule "rust"]
+	path = rust
+	url = https://github.com/SugarplumProject/rust.git
+	branch = main

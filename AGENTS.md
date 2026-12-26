@@ -11,7 +11,7 @@ Guidance for coding agents working on Sugarplum.
 ## Agent Roles (Orchestrator / Coder)
 
 - **Orchestrator**: does research, writes the spec, runs VM tests, and reviews results against [`HANDOFF.md`](HANDOFF.md). It owns evidence and handoff updates.
-- **Coder**: writes the project code (Rust crates, overlays, harness scripts) to the orchestrator's spec. It follows every build, verification, dependency, and harness convention in this file and [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md).
+- **Coder**: writes the project code (Rust crates, overlays, harness scripts) to the orchestrator's spec. It follows every build, verification, dependency, and harness convention in this file and [`docs/RUST_STYLE.md`](https://github.com/SugarplumProject/rust/blob/main/docs/RUST_STYLE.md).
 - **Pick the roles by the model running the session**:
   - **Claude models**: see [`CLAUDE.md`](CLAUDE.md).
   - **GPT 6.3 Astra** is the main session: it acts as orchestrator, and **GPT 6.2 Sol** acts as coder.
@@ -43,34 +43,37 @@ Guidance for coding agents working on Sugarplum.
 
 ## Repository Layout
 
-- Rust crates live in `crates/`. Read [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) before writing Rust or editing a `Cargo.toml`: it sets crate boundaries, naming, lints, dependencies, logging and where `unsafe` is allowed.
-- [`flake.nix`](flake.nix) — Nix dev shell (`nix develop`, macOS keeps Apple's clang/`ar`/`otool`) and the Linux `sugarplum-windowserver` package; `.envrc` runs `use flake`.
-- [`crates/layer-readback/`](crates/layer-readback/src/lib.rs), inserted into every app (they run on Apple's SkyLight), interposes only the symbols in [`interposed.txt`](crates/layer-readback/interposed.txt).
+- [`rust/`](https://github.com/SugarplumProject/rust) holds all Rust code: the compositor, the Mach relay, the readback library and the protocol crates, in `rust/crates/`. Read [`RUST_STYLE.md`](https://github.com/SugarplumProject/rust/blob/main/docs/RUST_STYLE.md) before writing Rust or editing a `Cargo.toml`: it sets crate boundaries, naming, lints, dependencies, logging and where `unsafe` is allowed. Run Cargo in `rust/`, through its own dev shell: `cd rust && nix develop -c cargo …`.
+- [`flake.nix`](flake.nix) — Nix dev shell of the harness and the Darling builds (`nix develop`, macOS keeps Apple's clang/`ar`/`otool`); `.envrc` runs `use flake`. Rust and its tools are in `rust/`'s flake, and the `just` recipes here call it.
+- [`rust/crates/layer-readback/`](https://github.com/SugarplumProject/rust/blob/main/crates/layer-readback/src/lib.rs), inserted into every app (they run on Apple's SkyLight), interposes only the symbols in [`interposed.txt`](https://github.com/SugarplumProject/rust/blob/main/crates/layer-readback/interposed.txt).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
-- [`compat/`](compat/README.md) holds the small libraries (`src/`) and the stand-ins and shims (`shims/`) that get Big Sur's binaries running on Darling. Nothing in it refers to a path outside it, because it will be its own repository. The SDDM session's files are in [`session/`](session/sugarplum-session.sh), and the test programs in `harness/probes/`.
-- **Submodules**: [`skylight-protocol/`](https://github.com/SugarplumProject/skylight-protocol) (WindowServer's Mach messages, documentation only) and [`macos-internals/`](https://github.com/SugarplumProject/macos-internals) are repositories of their own, pinned here. Get them with `git submodule update --init`, also in a new worktree.
-  - To change one, work on its `main` branch in the submodule folder, run `just check` there, and commit and push it **before** the commit here that moves the pin. The rules on consent and the agent lock cover them too, but the hooks do not see edits inside a submodule, so take the lock yourself.
+- [`compat/`](https://github.com/SugarplumProject/compat/blob/main/README.md) holds the small libraries (`src/`) and the stand-ins and shims (`shims/`) that get Big Sur's binaries running on Darling. The SDDM session's files are in [`session/`](session/sugarplum-session.sh), and the test programs in `harness/probes/`.
+- **Submodules**: `rust/`, `compat/`, [`skylight-protocol/`](https://github.com/SugarplumProject/skylight-protocol) (WindowServer's Mach messages, documentation only) and [`macos-internals/`](https://github.com/SugarplumProject/macos-internals) are repositories of their own, pinned here. Each builds and checks without the others. Get them with `git submodule update --init`, also in a new worktree.
+  - To change one, work on its `main` branch in the submodule folder, run `just check` there, and commit and push it **before** the commit here that moves the pin. The rules on consent and the agent lock cover them too: the lock of this working tree covers its submodules, and the hooks take it for changes inside them. Run `just install-git-hooks` once per clone.
+  - A change to several repositories is one commit in each, with the same `Refs SugarplumProject/sugarplum#N`. If a push to a submodule fails, don't push the pin.
   - Name issues in full in their files and commit messages (`SugarplumProject/sugarplum#128`). Issues exist only in this repository.
   - Link to their files with web links, because GitHub does not follow relative links into a submodule.
 - **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/mach-o/`, `dist/probes/`, `dist/apple-lsd/`, `dist/darling/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/logs/`, `dist/*.tar.zst`, `__pycache__/`.
 
 ## Build & Verification Workflows
 
-**After modifying Rust code, run Clippy** with warnings as errors before reporting the work done: `just check` for the macOS-buildable crates, and `just build-windowserver --check` for the compositor or a crate it builds with (`sugarplum-windowserver`, `sugarplum-windowserver-base`, `sugarplum-keyboard`, the `sugarplum-skylight-protocol` crates, `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-ipc`, `sugarplum-logging`).
+**After modifying Rust code, run Clippy** with warnings as errors before reporting the work done: `just check` in `rust/` for the macOS-buildable crates, and `just build-windowserver --check` for the compositor or a crate it builds with (`sugarplum-windowserver`, `sugarplum-windowserver-base`, `sugarplum-keyboard`, the `sugarplum-skylight-protocol` crates, `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-ipc`, `sugarplum-logging`).
 
 1. **Offline Checks (run locally on macOS)**:
    ```bash
    just check
    ```
-   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, the Mach relay's `relay` test again as a native build (the run that counts leaked port names), `python3 scripts/check-cargo-manifests.py`, `python3 scripts/check-mig-docs.py`, `just check-links` (local Markdown links and heading anchors, with [lychee](https://github.com/lycheeverse/lychee) from the dev shell), and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py`, `symbolize-frames.py` and `sugarplum-vm-input-latency.py`, and `test-relay-harness.sh`, `test-sddm-session.sh`, `test-readiness.sh`, `test-icons.sh`, `test-vm-forward.sh` and `test-vm-current.sh`; they need Bash 5), and `test-agent-lock.sh`.
+   - Runs each submodule's own `just check` and this repository's checks. `just check-quick` leaves out Clippy, the Cargo tests and rustdoc, for changes that touch no Rust code.
+   - `rust/`: `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, the Mach relay's `relay` test again as a native build (the run that counts leaked port names), `check-cargo-manifests.py` and `check-mig-docs.py`. `compat/`: shellcheck and a build. All: `just check-links` (local Markdown links and heading anchors, with [lychee](https://github.com/lycheeverse/lychee) from the dev shell).
+   - Here: the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py`, `symbolize-frames.py` and `sugarplum-vm-input-latency.py`, and `test-relay-harness.sh`, `test-sddm-session.sh`, `test-readiness.sh`, `test-icons.sh`, `test-vm-forward.sh` and `test-vm-current.sh`; they need Bash 5), and `test-agent-lock.sh`.
 
 2. **Mach-O Files (run locally on macOS)**:
    ```bash
    just build-overlays
-   cargo test --target x86_64-apple-darwin -p sugarplum-layer-readback -p sugarplum-sys
+   cd rust && nix develop -c cargo test --target x86_64-apple-darwin -p sugarplum-layer-readback -p sugarplum-sys
    ```
    - The tests run under Rosetta. If GNU binutils precedes Apple's tools in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`.
-   - It runs one script for each part, and each writes its own directory: [`compat/build-overlays.sh`](compat/build-overlays.sh) and [`build-finder-compat.sh`](compat/shims/build-finder-compat.sh) (`dist/overlays/`), [`scripts/build-mach-o.sh`](scripts/build-mach-o.sh) (the readback library and the Mach relay, `dist/mach-o/`) and [`harness/probes/build.sh`](harness/probes/build.sh) (the test programs, `dist/probes/`). The other shims go with Apple's files, so only `just vm-stage` and `just vm-test` build them ([how](compat/README.md)).
+   - It runs one script for each part, and each writes its own directory: [`compat/build-overlays.sh`](https://github.com/SugarplumProject/compat/blob/main/build-overlays.sh) and [`build-finder-compat.sh`](https://github.com/SugarplumProject/compat/blob/main/shims/build-finder-compat.sh) (`dist/overlays/`), [`rust/scripts/build-mach-o.sh`](https://github.com/SugarplumProject/rust/blob/main/scripts/build-mach-o.sh) (the readback library and the Mach relay, `dist/mach-o/`) and [`harness/probes/build.sh`](harness/probes/build.sh) (the test programs, `dist/probes/`). The other shims go with Apple's files, so only `just vm-stage` and `just vm-test` build them ([how](https://github.com/SugarplumProject/compat/blob/main/README.md)).
    - All compile with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
    - **Verify every rebuild**:
      - `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` is **absent** (`otool -l`) in every library and program they build; the scripts fail otherwise. Darling's pinned `dyld` fails on chained fixups.
@@ -78,7 +81,7 @@ Guidance for coding agents working on Sugarplum.
 
 3. **Smithay Nested Wayland Compositor (`sugarplum-windowserver`)**:
    ```bash
-   bash scripts/build-windowserver.sh
+   just build-windowserver
    ```
    - After changing the compositor, also run it with `--check` (Linux Clippy, rustdoc and test binaries) or `--test` (`just test-linux`: the same, then every test binary in a `linux/amd64` container, nonzero exit on a failure); `just check` does not build that crate.
 
@@ -89,7 +92,7 @@ Guidance for coding agents working on Sugarplum.
 ## Wayland & IPC / SHM Contract
 
 - **State ownership**: state that more than one process can see or change (window list and geometry, stacking, Spaces, pointer, modifiers, display configuration, menu bar layout) belongs in WindowServer (`sugarplum-windowserver-base`). SkyLight may cache it but not decide it. If the protocol can't carry it yet, extend the protocol; if that is too big for the task, say so and record the shortcut in an issue instead of adding it silently.
-- **Wire format, paths and pixels**: read [`docs/IPC_CONTRACT.md`](docs/IPC_CONTRACT.md) before changing frames, sockets, shared memory, runtime paths, pixel formats or layer readback. Resolve every runtime path through [`sugarplum-paths`](crates/paths/src/lib.rs).
+- **Wire format, paths and pixels**: read [`docs/IPC_CONTRACT.md`](https://github.com/SugarplumProject/rust/blob/main/docs/IPC_CONTRACT.md) before changing frames, sockets, shared memory, runtime paths, pixel formats or layer readback. Resolve every runtime path through [`sugarplum-paths`](https://github.com/SugarplumProject/rust/blob/main/crates/paths/src/lib.rs).
 
 ## VM Test Constraints
 
@@ -130,7 +133,7 @@ Sugarplum runs Apple's own frameworks and apps on Darling's runtime. Darling wor
 
 ## Runtime Logging
 
-- Components send the same events to stderr and an append-only file. `SUGARPLUM_LOG` filters both, with `info` as the default. The code conventions are in [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md#logging).
+- Components send the same events to stderr and an append-only file. `SUGARPLUM_LOG` filters both, with `info` as the default. The code conventions are in [`RUST_STYLE.md`](https://github.com/SugarplumProject/rust/blob/main/docs/RUST_STYLE.md#logging).
 - WindowServer logs to `$XDG_STATE_HOME/sugarplum/windowserver.log`, and the Mach relay and the readback library to `mach-relay.log` and a per-process `layer-readback-<pid>.log` in the host's `/tmp/sugarplum/logs/`. Override them with `SUGARPLUM_WINDOWSERVER_LOG_FILE`, `SUGARPLUM_MACH_RELAY_LOG_FILE` and `SUGARPLUM_LAYER_READBACK_LOG_FILE`; use the VM harness run directory for explicit overrides.
 
 ## GitHub Issues & Project
@@ -154,7 +157,7 @@ The public [Sugarplum project](https://github.com/orgs/SugarplumProject/projects
   - `ipsw dyld symaddr <cache> <symbol>` resolves **one** symbol per invocation (extra symbol arguments are silently ignored).
   - `ipsw dyld disass` only supports `arm64` caches; for `x86_64`, read raw bytes using the `dyld_shared_cache_x86_64` mapping table and disassemble with `/opt/homebrew/opt/binutils/bin/objdump -D -b binary -m i386:x86-64 -M intel --adjust-vma=<vma>`.
 - **Harness scripts**: When you write a script during your work that would help automate the workflow later (a VM runner, a sampler, a deploy or log-collection helper), put it in [`harness/`](harness/README.md) rather than leaving it in a scratch directory or only on the VM. Give it a header comment and add a line for it to [`harness/README.md`](harness/README.md), which describes the harness's purpose and every script in it. Do not put VM credentials in committed docs; they belong in `DEVELOPMENT_VM.md`.
-- **Documentation integrity**: Save VM probe logs and screenshots locally under gitignored `logs/vm/` (never commit logs or evidence to Git; the owner's one exception is the recorded data in `crates/skylight-protocol/session/src/recorded/`, `crates/skylight-protocol/displays/src/recorded/` and `crates/skylight-protocol/connection/src/recorded/` and the replay fixtures in `crates/windowserver-base/tests/fixtures/`, tracked in #108), record only observed facts, and verify **0 broken local Markdown links** (`just check-links`) before committing.
+- **Documentation integrity**: Save VM probe logs and screenshots locally under gitignored `logs/vm/` (never commit logs or evidence to Git; the owner's one exception is the recorded data in `rust/crates/skylight-protocol/{session,displays,connection}/src/recorded/` and the replay fixtures in `rust/crates/windowserver-base/tests/fixtures/`, tracked in #108), record only observed facts, and verify **0 broken local Markdown links** (`just check-links`) before committing.
 - **macOS internals notes**: when you learn something about how macOS works that is interesting or likely to help later development, write it up in [`macos-internals/`](https://github.com/SugarplumProject/macos-internals/blob/main/README.md) in the same task, following its README and the [submodule](#repository-layout) rules. This applies to every role; a coder that only reports back passes the finding to the orchestrator.
 - **WindowServer protocol reference**: [`skylight-protocol/windowserver-mig.md`](https://github.com/SugarplumProject/skylight-protocol/blob/main/windowserver-mig.md) describes Big Sur WindowServer's Mach (MIG) messages as we understand them. Update it in the same task, and commit the new pin together with the code, whenever we learn more about a message or change how the server handles one. A reply copied from a recording gets a sub-issue under #109, closed once the server generates it and we understand its fields.
 - **Are We Desktop Yet?**: when a change to the [`ROADMAP.md`](ROADMAP.md) status affects what a user can do, update [`docs/ARE_WE_DESKTOP_YET.md`](docs/ARE_WE_DESKTOP_YET.md) and its date in the same change. Keep it in plain language and claim only verified behavior. Its headline and "But" line are repeated in [`README.md`](README.md), so change both together. The headline stays "No" until 1.0.

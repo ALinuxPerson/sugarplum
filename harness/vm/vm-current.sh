@@ -32,23 +32,33 @@ die() { printf '[%s] ERROR: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
 # shellcheck source=vm-trees.sh
 . "$here/vm-trees.sh"
 
+# The submodules that the VM's files are built from.
+vm_submodules=(rust compat)
+vm_check_submodules() {
+    local name
+    for name in "${vm_submodules[@]}"; do
+        [[ -e $name/.git ]] || die "$name is not checked out; run git submodule update --init"
+    done
+}
+vm_check_submodules
+
 # ---------------------------------------------------------------- builds
 vm_darling=darling-24865bfc2675-x86_64-debian13
 # The files of the Darling archive that are compared with the Darling installed on the VM.
 vm_darling_files=(usr/local/bin/darling usr/local/bin/darlingserver usr/local/libexec/darling/usr/libexec/darling/mldr
     usr/local/libexec/darling/usr/lib/dyld usr/local/libexec/darling/usr/sbin/iokitd)
 
-# "name|toolchain|outputs|sources|command", from the repository root. The toolchain is `mac` (Apple's clang and SDK, and
-# rustc), `none`, or container images. A source that does not exist counts too: once it appears, the build is out of date. No
+# "name|toolchain|outputs|sources|command", from the repository root. The toolchain is `mac` (Apple's clang and
+# SDK; rustc is the one rust/flake.lock pins, a source of the build that uses it), `none`, or container images. A source that does not exist counts too: once it appears, the build is out of date. No
 # two builds may have an output in common, because each signs its own.
 vm_build_table() {
-    local rust='crates Cargo.toml Cargo.lock .cargo rust-toolchain rust-toolchain.toml'
+    local rust='rust/crates rust/Cargo.toml rust/Cargo.lock rust/.cargo rust/rust-toolchain rust/rust-toolchain.toml'
     local cross=sugarplum/cross-build:debian13
     if [[ -z $vm_override ]]; then
-        echo "windowserver|sugarplum/windowserver-build:debian13 $cross|dist/windowserver/sugarplum-windowserver|$rust scripts/build-windowserver.sh|bash scripts/build-windowserver.sh"
+        echo "windowserver|sugarplum/windowserver-build:debian13|dist/windowserver/sugarplum-windowserver|$rust rust/scripts/build-windowserver.sh|rust/scripts/build-windowserver.sh dist/windowserver"
     fi
     cat <<EOF
-mach-o|mac|dist/mach-o/libsugarplum-layer-readback.dylib dist/mach-o/sugarplum-mach-relay|$rust scripts/build-mach-o.sh|scripts/build-mach-o.sh dist/mach-o
+mach-o|mac|dist/mach-o/libsugarplum-layer-readback.dylib dist/mach-o/sugarplum-mach-relay|$rust rust/flake.nix rust/flake.lock rust/scripts/build-mach-o.sh|scripts/in-submodule.sh rust scripts/build-mach-o.sh "\$PWD/dist/mach-o"
 overlays|mac|dist/overlays/System dist/overlays/usr|compat/src compat/build-lib.sh compat/build-overlays.sh|compat/build-overlays.sh dist/overlays
 finder|mac|dist/overlays/finder|compat/src compat/build-lib.sh compat/shims/build-finder-compat.sh|compat/shims/build-finder-compat.sh dist/overlays
 apple-lsd|mac|dist/apple-lsd/lsd|compat/shims compat/build-lib.sh harness/tools/launchservicesd-root.sh|root=\$(harness/tools/launchservicesd-root.sh) && compat/shims/build-apple-lsd.sh "\$root" dist/apple-lsd
@@ -76,7 +86,7 @@ vm_sha() { shasum -a 256 | cut -d' ' -f1; }
 vm_sig() { python3 -I "$root/harness/tools/tree-sig.py" --paths "$root" "$@"; }
 
 vm_clt=/Library/Developer/CommandLineTools
-vm_mac_toolchain=$({ rustc -vV; clang --version; $vm_clt/usr/bin/clang --version; cat $vm_clt/SDKs/MacOSX.sdk/SDKSettings.json; } 2>&1 | vm_sha)
+vm_mac_toolchain=$({ clang --version; $vm_clt/usr/bin/clang --version; cat $vm_clt/SDKs/MacOSX.sdk/SDKSettings.json; } 2>&1 | vm_sha)
 vm_toolchain() { # TOOLCHAIN COMMAND
     # shellcheck disable=SC2086 # $1 can be a list of images
     {
@@ -222,6 +232,9 @@ vm_manifest() { # OUT
     done < "$1.table"
     {
         echo "# commit $(git describe --always --dirty 2>/dev/null || echo unknown)"
+        for name in "${vm_submodules[@]}"; do
+            echo "# submodule $name $(git -C "$name" rev-parse HEAD)$([[ -z $(git -C "$name" status --porcelain) ]] || echo -dirty)"
+        done
         for name in $(vm_build_names); do
             echo "# build $name $(head -1 "target/vm-builds/$name" 2>/dev/null)"
         done

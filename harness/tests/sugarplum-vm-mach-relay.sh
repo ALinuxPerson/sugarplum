@@ -6,7 +6,7 @@
 #    the Calculator runners (private shared region, the Calculator image list, the crash tracer) plus $apple_skylight of
 #    sugarplum-vm-apple-skylight.sh in the image list: SkyLight and what it needs that list lacks;
 #  - a LaunchDaemon plist runs stage/sugarplum-mach-relay with MachServices com.apple.windowserver.active (the names in
-#    SERVICE_NAMES of crates/mach-relay/src/relay.rs; add com.apple.windowserver to both if a run shows the client looks it up);
+#    SERVICE_NAMES of rust/crates/mach-relay/src/relay.rs; add com.apple.windowserver to both if a run shows the client looks it up);
 #  - sugarplum-windowserver starts as in the other runners (SUGARPLUM_HARNESS_BACKEND=drm: vt8 under seatd, with the VT
 #    restored by sugarplum-vm-vt.sh on every exit path);
 #  - stage/skylight-client-probe runs under Darling and prints `PROBE cid=` / `PROBE pid` / `RESULT PASS|FAIL`.

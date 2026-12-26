@@ -1,7 +1,0 @@
-disallowed-methods = [
-    { path = "sugarplum_windowserver_base::server::WindowServer::memory_write_unvalidated", reason = "nothing checks the bytes, and Apple's code in the apps trusts them: use a function that takes the page's typed value, or justify the call (docs/RUST_STYLE.md, rule 7)" },
-]
-disallowed-types = [
-    { path = "std::collections::HashMap", reason = "use rustc_hash::FxHashMap, BTreeMap where the order matters, or ahash::AHashMap where a client chooses the keys" },
-    { path = "std::collections::HashSet", reason = "use rustc_hash::FxHashSet, BTreeSet where the order matters, or ahash::AHashSet where a client chooses the keys" },
-]

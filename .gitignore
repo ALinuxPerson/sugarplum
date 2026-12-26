@@ -6,7 +6,7 @@ media/
 *.xwd
 *.shm
 *.sock
-**/target/
+/target/
 dist/windowserver/
 dist/overlays/
 dist/mach-o/

@@ -13,13 +13,18 @@
 # The process only tells whether an agent is gone: --pid, else Claude Code's own process. An entry is stale when that process
 # (with that start time, as pids are reused) is gone: check reports it, take removes it. An entry that cannot be judged
 # (no known process, another host, unreadable, no ps) counts as live until it is released or cleared.
+# In a submodule it uses the lock of the working tree that the submodule is checked out in.
 # One line per agent, fields separated by tabs. Works with macOS's Bash 3.2. Claude Code runs it through agent-lock-hook.py.
 set -euo pipefail
 
 die() { echo "agent-lock: $*" >&2; exit 2; }
 usage() { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
+# Git sets these for a hook, and they would name the submodule's repository when the one around it is asked.
+# shellcheck disable=SC2046 # a list of names
+unset $(git rev-parse --local-env-vars)
 root=$(git rev-parse --show-toplevel) || die "not in a Git working tree"
+while outer=$(git -C "$root" rev-parse --show-superproject-working-tree) && [[ -n $outer ]]; do root=$outer; done
 lock=$root/.agent-lock
 mutex=$lock.busy
 host=$(hostname)
@@ -107,7 +112,7 @@ describe() {
     [[ -n $pid ]] || pid=$(claude_pid)
     [[ -z $pid ]] || start=$(born "$pid")
     [[ -n $start ]] || pid=unknown
-    branch=$(git branch --show-current)
+    branch=$(git -C "$root" branch --show-current)
     mine=$(printf 'agent=%s\tid=%s\tpid=%s\thost=%s\tborn=%s\tbranch=%s\tstarted=%s\ttask=%s' \
         "$agent" "$id" "$pid" "$host" "$start" "${branch:-detached}" "$1" "$task")
 }

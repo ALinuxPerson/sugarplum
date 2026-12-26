@@ -54,7 +54,16 @@ Captured on the development VM. Apple's apps and interface are shown as they cur
 git clone --recurse-submodules https://github.com/SugarplumProject/sugarplum.git
 ```
 
-Two parts are repositories of their own: the [SkyLight protocol](https://github.com/SugarplumProject/skylight-protocol), which describes the messages between Mac apps and WindowServer, and the [macOS internals notes](https://github.com/SugarplumProject/macos-internals). All issues are in [this repository](https://github.com/SugarplumProject/sugarplum/issues).
+This repository has the plans, the test harness and the scripts that build Darling. The other parts are repositories of their own, in folders here:
+
+| Repository | Holds |
+| --- | --- |
+| [`rust`](https://github.com/SugarplumProject/rust) | The compositor and the rest of our Rust code |
+| [`compat`](https://github.com/SugarplumProject/compat) | The small libraries that get Big Sur's programs running on Darling |
+| [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol) | What Mac apps and WindowServer say to each other |
+| [`macos-internals`](https://github.com/SugarplumProject/macos-internals) | Notes on how macOS works |
+
+All issues are in [this repository](https://github.com/SugarplumProject/sugarplum/issues).
 
 ## License
 

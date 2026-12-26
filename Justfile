@@ -4,21 +4,25 @@ set positional-arguments
 default:
     @just --list
 
-# Run offline checks: formatting, clippy, macOS tests, rustdoc, Cargo manifests, the docs of the MIG messages, Markdown links, and the harness tools' self-tests
-check: check-links
-    cargo fmt --all -- --check
-    AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo clippy --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --all-targets -- -D warnings
-    AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver
-    # Natively, to count the relay's port names: under Rosetta some appear that are not its own (#126).
-    AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test -p sugarplum-mach-relay --test relay
-    RUSTDOCFLAGS="-D warnings" AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo doc --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --no-deps
-    python3 scripts/check-cargo-manifests.py --self-test
-    python3 scripts/check-cargo-manifests.py
-    python3 scripts/check-mig-docs.py --self-test
-    python3 scripts/check-mig-docs.py
+# Run every offline check: this repository's, and each submodule's in its own development shell
+check: check-here
+    scripts/in-submodule.sh rust just check
+    scripts/in-submodule.sh compat just check
+    scripts/in-submodule.sh skylight-protocol just check
+    scripts/in-submodule.sh macos-internals just check
+
+# The same without Clippy, the Cargo tests and rustdoc, which take minutes
+check-quick: check-here
+    scripts/in-submodule.sh rust just check-quick
+    scripts/in-submodule.sh compat just check
+    scripts/in-submodule.sh skylight-protocol just check
+    scripts/in-submodule.sh macos-internals just check
+
+# This repository's own checks: Markdown links and the harness tools' offline tests
+check-here: check-links (_checked-out "rust" "skylight-protocol")
     python3 harness/tools/skylight-mig-table.py --self-test
     python3 harness/tools/skylight-mig-table.py --check skylight-protocol/20G1443.tsv
-    python3 harness/tools/skylight-mig-table.py --check-rust crates/skylight-protocol/base/src/table.rs
+    python3 harness/tools/skylight-mig-table.py --check-rust rust/crates/skylight-protocol/base/src/table.rs
     python3 harness/macos-probe/mig-samples.py --self-test
     python3 harness/macos-probe/event-stream.py --self-test
     python3 harness/macos-probe/mig-fixture.py --self-test
@@ -45,23 +49,31 @@ check-links:
     if ((${#files[@]} == 0)); then echo 'check-links: git listed no Markdown files' >&2; exit 1; fi
     lychee --offline --include-fragments --no-progress -- "${files[@]}"
 
-# Cross-compile the compositor for Debian x86_64 using OrbStack
-build-windowserver *args:
-    bash scripts/build-windowserver.sh "$@"
+# Stops with a hint if one of these submodules has no files
+_checked-out +names:
+    @for name in "$@"; do [ -e "$name/.git" ] || { echo "$name is not checked out; run git submodule update --init" >&2; exit 1; }; done
 
-# The Linux tests of the compositor and its crates, run in a linux/amd64 container.
-test-linux:
-    bash scripts/build-windowserver.sh --test
+# Cross-compile the compositor for Debian x86_64 into dist/windowserver using OrbStack: [--rebuild-image | --check | --test]
+build-windowserver *args: (_checked-out "rust")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    recordings=logs/vm/bigsur/scenarios-20261221
+    # The recordings test of --test runs if the Big Sur recordings are here.
+    if [[ -z ${SUGARPLUM_HARNESS_MIG_RECORDINGS:-} && -d $recordings ]]; then export SUGARPLUM_HARNESS_MIG_RECORDINGS=$recordings; fi
+    bash rust/scripts/build-windowserver.sh "$@" dist/windowserver
+
+# The Linux tests of the compositor and its crates, run in a linux/amd64 container
+test-linux: (build-windowserver "--test")
 
 # Cross-build Darling using OrbStack
 build-darling *args:
     bash scripts/cross-build-darling.sh "$@"
 
 # Build and check the overlay libraries, the readback library, the Mach relay and the test programs on macOS (the builds that need no Apple files)
-build-overlays:
+build-overlays: (_checked-out "rust" "compat")
     bash compat/build-overlays.sh dist/overlays
     bash compat/shims/build-finder-compat.sh dist/overlays
-    bash scripts/build-mach-o.sh dist/mach-o
+    scripts/in-submodule.sh rust scripts/build-mach-o.sh "$PWD/dist/mach-o"
     bash harness/probes/build.sh dist/probes
 
 # Extract Big Sur media with --media PKG or --ota-zip ZIP
@@ -104,6 +116,7 @@ vm-bootstrap *args:
 build-dyld-probe *args:
     bash scripts/build-dyld-probe.sh "$@"
 
-# Use the Git hooks in scripts/git-hooks (once per clone; covers its worktrees): no commit while another AI agent holds the tree, or with MIG message docs out of shape
+# Use the Git hooks, here and in the submodules (once per clone, and again in a new worktree, whose submodules are clones of their own): no commit while another AI agent holds the tree, and in rust none with MIG message docs out of shape
 install-git-hooks:
     git config core.hooksPath scripts/git-hooks
+    git submodule foreach --quiet 'if [ -d scripts/git-hooks ]; then hooks=scripts/git-hooks; else hooks=../scripts/git-hooks; fi; git config core.hooksPath "$hooks"; echo "$sm_path: $hooks"'

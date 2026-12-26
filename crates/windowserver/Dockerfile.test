@@ -1,9 +1,0 @@
-# The runtime image for the Linux test binaries of `scripts/build-windowserver.sh --test`: x86_64 Debian 13 with the shared
-# libraries the compositor links (seat sessions, libinput, GBM, xkbcommon, Wayland). The binaries are built in the cross-build
-# image; this one only runs them, emulated on an arm64 host.
-FROM debian:13-slim
-
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        libseat1 libinput10 libgbm1 libxkbcommon0 libwayland-client0 libwayland-server0 libudev1 libdrm2 libegl1 \
-    && rm -rf /var/lib/apt/lists/*

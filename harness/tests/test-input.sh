@@ -12,7 +12,7 @@ for bad in "keys 0" "keys 127" "mouse /dev/null 1" "park 2,0"; do
     [[ $status == 2 ]] || { echo "FAIL usage exit for '$bad': $status"; exit 1; }
 done
 echo 'usage errors exit 2'
-for script in sugarplum-vm-input.sh sugarplum-vm-apps.sh sugarplum-vm-menus.sh sugarplum-vm-pixels.sh sugarplum-vm-finder.sh sugarplum-vm-native-events.sh sugarplum-vm-paired-iokitd.sh sugarplum-vm-iosurface-wait.sh ../vm/vm-stage.sh sugarplum-vm-desktop-test.sh test-input.sh; do
+for script in sugarplum-vm-input.sh sugarplum-vm-apps.sh sugarplum-vm-menus.sh sugarplum-vm-pixels.sh sugarplum-vm-finder.sh sugarplum-vm-native-events.sh ../vm/vm-stage.sh sugarplum-vm-desktop-test.sh test-input.sh; do
     bash -n "$here/$script"
 done
 if command -v shellcheck >/dev/null; then

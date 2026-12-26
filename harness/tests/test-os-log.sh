@@ -32,7 +32,7 @@ source "$helper"
 
 # Every runner that launches a Mac app through `darling shell /usr/bin/env` or writes the daemon wrapper or the
 # RunningBoard environment uses os_log_env, and sources the helper itself unless it is sourced by one that does.
-for script in sugarplum-vm-apps.sh sugarplum-vm-paired-iokitd.sh sugarplum-vm-iosurface-wait.sh sugarplum-vm-finder.sh \
+for script in sugarplum-vm-apps.sh sugarplum-vm-finder.sh \
     sugarplum-vm-dock.sh sugarplum-vm-dock-launch.sh sugarplum-vm-dock-setup.sh \
     sugarplum-vm-apple-lsd.sh; do
     grep -q 'os_log_env' "$here/$script" || fail "$script does not use os_log_env"

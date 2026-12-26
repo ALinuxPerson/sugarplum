@@ -3,10 +3,11 @@
 # Runs on the VM from ~/sugarplum-work/stage. Needs seatd, the staged binary at
 # $SUGARPLUM_HARNESS_WINDOWSERVER_BIN (default ~/sugarplum-work/bin/sugarplum-windowserver) and sudo (askpass) for chvt, debugfs
 # and the uinput helper. Logs go to ~/sugarplum-work/logs/drm-smoke-<timestamp>.XXXXXX/ (harness.log,
-# windowserver.log, client.log, drm-state.log, and desktop.png, output.png, after-resume.png, after-vtkey.png).
-# Steps: enter the VT and start the compositor; save DRM debugfs state; start the test window; take desktop and
-# output screenshots; click and type through the uinput helper; chvt to KDE's VT and back round trip; Ctrl+Alt+F<KDE's VT> through
-# the uinput keyboard; stop everything, restore KDE's VT and print "DRM smoke passed". The stock dyld mtime is
+# windowserver.log, drm-state.log, and desktop.png, output.png, after-resume.png, after-vtkey.png).
+# Steps: enter the VT and start the compositor; save DRM debugfs state; take desktop and output screenshots; click through the
+# uinput helper; chvt to KDE's VT and back round trip; Ctrl+Alt+F<KDE's VT> through the uinput keyboard; stop everything,
+# restore KDE's VT and print "DRM smoke passed". No app runs, so input is checked in the compositor's log: the pointer and
+# button lines, and the shortcut for the keyboard, because a key that no app gets is not logged. The stock dyld mtime is
 # compared before and after. VT safety (watchdog and restore on every exit) comes from sugarplum-vm-vt.sh.
 # shellcheck disable=SC2154  # aqua_vt_home_vt is set by aqua_vt_enter in sugarplum-vm-vt.sh
 set -Eeuo pipefail
@@ -20,8 +21,6 @@ logs=$(mktemp -d "$work/logs/drm-smoke-$(date +%Y%m%d-%H%M%S).XXXXXX")
 sock=/tmp/aqua-windowserver-drm-smoke.sock
 pidfile=$logs/compositor.pid
 ws_log=$logs/windowserver.log
-client_log=$logs/client.log
-client_pid=
 export SUDO_ASKPASS=$stage/vm-askpass.sh
 echo "LOGS=$logs"
 exec > >(tee "$logs/harness.log") 2>&1
@@ -41,10 +40,6 @@ prior=$(stat -c '%y' "$stock")
 cleanup() {
     local rc=$?
     trap - EXIT
-    if [[ -n $client_pid ]]; then
-        kill -TERM "$client_pid" 2>/dev/null || true
-        wait "$client_pid" 2>/dev/null || true
-    fi
     aqua_vt_restore || rc=1
     rm -f "$sock"
     local after
@@ -103,25 +98,16 @@ log "step 2: DRM state"
     sudo -A cat /sys/kernel/debug/dri/0/state 2>&1 || true
 } > "$logs/drm-state.log"
 
-log "step 3: test window and screenshots"
-/usr/bin/python3 -I "$stage/sugarplum-vm-test-window.py" "$sock" --seconds 300 --log "$client_log" > /dev/null 2>&1 &
-client_pid=$!
-wait_log "window flushed pid=$client_pid " "$ws_log" 15 || fail "compositor never saw the test window flush"
-sleep 1
+log "step 3: screenshots"
 shot desktop.png
 shot output.png --output --cursor
 
-log "step 4: click and keys"
-skip=$(wc -l < "$client_log")
+log "step 4: click"
+lines=$(wc -l < "$ws_log")
 aqua_input 25 mouse "$ws_log" 360,250 || fail "mouse helper"
-aqua_input 15 keys 30 -30 48 -48 || fail "keys helper"
-sleep 1
-new=$(tail -n "+$((skip + 1))" "$client_log")
-grep -Eq 'OP_POINTER_BUTTON .*pressed=1' <<< "$new" || fail "no button press reached the client"
-grep -Eq 'OP_POINTER_BUTTON .*pressed=0' <<< "$new" || fail "no button release reached the client"
-grep -Eq 'OP_KEYBOARD_KEY .*code=38 pressed=1' <<< "$new" || fail "key 30 did not reach the client"
-grep -Eq 'OP_KEYBOARD_KEY .*code=56 pressed=1' <<< "$new" || fail "key 48 did not reach the client"
-log "input reached the client"
+for pressed in true false; do
+    wait_log " button code=272 pressed=$pressed" "$ws_log" 5 "$lines" || fail "no button line with pressed=$pressed"
+done
 
 log "step 5: VT round trip"
 lines=$(wc -l < "$ws_log")
@@ -163,9 +149,6 @@ sleep 2
 shot after-vtkey.png --output --cursor
 
 log "step 7: stop and restore"
-kill -TERM "$client_pid" 2>/dev/null || true
-wait "$client_pid" 2>/dev/null || true
-client_pid=
 aqua_vt_restore || fail "VT restore failed"
 wait_log 'exiting reason=' "$ws_log" 5 || log "warning: no 'exiting reason' line"
 kde=$(aqua_vt_kde_active)

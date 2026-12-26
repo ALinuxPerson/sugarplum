@@ -6,8 +6,8 @@ use sugarplum_skylight_protocol::replies::{WordsReply, WordsRoutine};
 use sugarplum_skylight_protocol::request::Call;
 use sugarplum_skylight_protocol::routine::ReplyMessage;
 
+use crate::skylight::connection;
 use crate::skylight::handler::Outcome;
-use crate::skylight::{connection, window};
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
 /// carries.
@@ -17,7 +17,6 @@ impl Outcome {
     /// The outcome of a call that is not logged by [`run`](crate::skylight::handler::run), which its handler states.
     pub(super) const fn of(call: &Call) -> Option<Self> {
         match call {
-            Call::Window(call) => Some(window::helpers::outcome(call)),
             Call::Connection(call) => Some(connection::helpers::outcome(call)),
             _ => None,
         }

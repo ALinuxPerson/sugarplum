@@ -1,29 +1,24 @@
 //! Apple's transactions: several operations on windows applied as one.
 
-use sugarplum_models::{ConnectionId, OrderMode, Pid};
-use sugarplum_skylight_protocol::replies::done;
+use sugarplum_models::OrderMode;
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 
+use crate::Backings;
 use crate::limits::MAX_OPERATIONS;
-use crate::skylight::helpers::{Answer, reply};
-use crate::{Backings, Outgoing, WindowServer};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 
-impl<B: Backings> WindowServer<B> {
-    /// `TransactionCommitAsync`: apply the operations in order, as one step: nothing is drawn in between. An operation on a
-    /// window the sender may not change is skipped, as is one with an order mode that does not exist.
-    pub(crate) fn commit_transaction(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        request: &TransactionCommitAsync,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let list = OperationList::read(&request.list);
+/// Apply the operations in order, as one step: nothing is drawn in between. An operation on a window the sender may not change
+/// is skipped, as is one with an order mode that does not exist.
+impl Handler for TransactionCommitAsync {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let list = OperationList::read(&self.list);
         if let Some(opcode) = list.unread_opcode
-            && self.unread_opcodes.insert(opcode)
+            && cx.server.unread_opcodes.insert(opcode)
         {
             tracing::warn!(
-                pid = pid.0,
+                pid = cx.pid.0,
                 opcode = opcode.0,
                 applied = list.operations.len(),
                 "transaction operation not read: it and what follows it are dropped"
@@ -31,10 +26,10 @@ impl<B: Backings> WindowServer<B> {
         }
         for operation in list.operations.into_iter().take(MAX_OPERATIONS) {
             let wid = operation.wid();
-            let key = (pid, wid);
-            if !self.may_change_window(client, pid, wid) {
+            let key = (cx.pid, wid);
+            if !cx.server.may_change_window(cx.client, cx.pid, wid) {
                 tracing::debug!(
-                    pid = pid.0,
+                    pid = cx.pid.0,
                     wid = wid.0,
                     ?operation,
                     "transaction operation skipped"
@@ -46,26 +41,27 @@ impl<B: Backings> WindowServer<B> {
                     mode: OrderMode::Place(place),
                     relative,
                     ..
-                } => self.order_window(key, place, relative, fx),
+                } => cx.server.order_window(key, place, relative, cx.fx),
                 Operation::OrderGroup {
                     mode: OrderMode::Place(place),
                     relative,
                     ..
-                } => self.order_group(key, place, relative, fx),
+                } => cx.server.order_group(key, place, relative, cx.fx),
                 Operation::SetLevel { level, .. } => {
-                    self.set_window_level(key, level, fx);
+                    cx.server.set_window_level(key, level, cx.fx);
                 }
                 Operation::SetSystemLevel { level, .. } => {
-                    self.set_system_level(key, level, fx);
+                    cx.server.set_system_level(key, level, cx.fx);
                 }
                 // Big Sur's effect is unknown: this takes the window out of its group.
-                Operation::Reset { .. } => self.leave_ordering_group(key),
+                Operation::Reset { .. } => cx.server.leave_ordering_group(key),
                 // There is one display, so the one that the item is for does not matter.
                 Operation::RegisterStatusItem { registration, .. } => {
-                    self.register_status_item(client, key, registration, fx);
+                    cx.server
+                        .register_status_item(cx.client, key, registration, cx.fx);
                 }
                 Operation::UnregisterStatusItem { .. } => {
-                    self.unregister_status_item(client, key, fx);
+                    cx.server.unregister_status_item(cx.client, key, cx.fx);
                 }
                 // An order mode that does not exist, and the part of a status item that is highlighted while its menu is
                 // open: this server draws no highlight there.
@@ -80,7 +76,7 @@ impl<B: Backings> WindowServer<B> {
                 | Operation::SetSelectedContentFrame { .. } => {}
             }
         }
-        self.tell_clients(fx);
-        reply(done::<TransactionCommitAsync>())
+        cx.server.tell_clients(cx.fx);
+        Ok(())
     }
 }

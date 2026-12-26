@@ -4,7 +4,7 @@
 //! [`WindowServer`] that does it, or reads the window's state. What nothing acts on is
 //! stored in the window's [`WindowAttributes`], so a getter returns what was set.
 
-pub(super) mod helpers;
+mod helpers;
 mod ordering;
 
 use std::time::Duration;
@@ -15,7 +15,7 @@ use sugarplum_models::{
 };
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::message::status_reply;
-use sugarplum_skylight_protocol::replies::{bool_reply, done};
+use sugarplum_skylight_protocol::replies::{WordsReply, bool_reply, done};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply,
@@ -35,23 +35,46 @@ use sugarplum_skylight_protocol::window::{
 };
 
 use crate::limits::MAX_WINDOWS_PER_CONNECTION;
-use crate::skylight::helpers::{Answer, reply, words};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome, log_request, run};
+use crate::skylight::helpers::{Answer as OldAnswer, reply, words};
 use crate::skylight::window::helpers::{
-    CREATE_FLAGS_WITH_ALPHA, fade_duration, is_getter, named_window, owner_words, request_id,
-    right_holder, window_transform,
+    CREATE_FLAGS_WITH_ALPHA, fade_duration, is_getter, named_window, outcome, owner_words,
+    request_id, right_holder, window_transform,
 };
 use crate::window::DEFAULT_COLOR_SPACE;
 use crate::{Backings, Outgoing, Window, WindowKey, WindowServer, WindowTransform};
 
+pub(super) fn window_call<B: Backings>(call: WindowCall, cx: &mut Cx<'_, B>) -> OldAnswer {
+    use WindowCall as W;
+    Ok(match call {
+        W::SetTags(request) => run(request, cx),
+        W::Terminate(request) => run(request, cx),
+        W::Order(request) => run(request, cx),
+        W::Commit(request) => run(request, cx),
+        W::Find(request) => run(request, cx),
+        W::RoutingRecords(request) => run(request, cx),
+        W::SnappingRects(request) => run(request, cx),
+        W::BlockOrdering(request) => run(request, cx),
+        W::MouseFocus(request) => run(request, cx),
+        W::Create(request) => run(request, cx),
+        W::MenuBars(request) => run(request, cx),
+        W::Reorder(request) => run(request, cx),
+        call => {
+            log_request(request_id(&call), cx, outcome(&call));
+            return cx.server.one_window_call(cx.client, cx.pid, call, cx.fx);
+        }
+    })
+}
+
 impl<B: Backings> WindowServer<B> {
-    /// Check a window request and carry it out.
-    pub(crate) fn window_call(
+    /// Check a request that names one window and carry it out.
+    fn one_window_call(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         call: WindowCall,
         fx: &mut Outgoing,
-    ) -> Answer {
+    ) -> OldAnswer {
         use WindowCall as W;
         let id = request_id(&call);
         if let W::DeferredOrdering(request) = &call {
@@ -70,47 +93,11 @@ impl<B: Backings> WindowServer<B> {
                 "deferred ordering"
             );
         }
-        // The status of a request that names no window of this server: nothing changes.
-        let failure = status_reply(id, ReturnCode::CG_FAILURE);
-        // The requests that name no window, or that have an answer of their own for one the sender may not change.
-        match &call {
-            W::SetTags(request) => {
-                return self.set_window_list_tags(client, pid, request, failure);
-            }
-            W::Terminate(request) => return self.terminate_window(client, pid, request.wid, fx),
-            W::Order(request) => return self.answer_order_window(client, pid, *request, fx),
-            W::Commit(request) => return self.commit_transaction(client, pid, request, fx),
-            W::Find(request) => return self.find_window_at(*request),
-            W::RoutingRecords(request) => return self.routing_records_at(*request),
-            W::SnappingRects(request) => return self.answer_snapping_rects(request),
-            // Apple's server compares the number with a counter of the orderings it did. There is none here, so nothing is
-            // ever held back.
-            W::BlockOrdering(request) => {
-                if request.number != 0 {
-                    tracing::debug!(
-                        pid = pid.0,
-                        number = request.number,
-                        "BlockWindowOrdering: not acted on"
-                    );
-                }
-                return words::<BlockWindowOrdering, _>([0]);
-            }
-            W::MouseFocus(request) => {
-                tracing::debug!(
-                    pid = pid.0,
-                    wid = request.wid.0,
-                    "SetMouseFocusWindow: not acted on"
-                );
-                return reply(done::<SetMouseFocusWindow>());
-            }
-            _ => {}
-        }
         let window = named_window(&call);
-        let names_a_window = !matches!(call, W::Create(_) | W::Reorder(_) | W::MenuBars(_));
         let getter = is_getter(&call);
         // A window that does not exist, window 0 included, is answered with 1000 and nothing changes.
         let existing = self.find_window(window).map(|win| win.key());
-        if names_a_window && existing.is_none() {
+        if existing.is_none() {
             // The menu bar is no window of the state's, but clients ask about it: a press on the bar and `FindWindow` name it.
             // Only the requests seen for it are answered. Unlike `FindWindow`, `GetWindowOwner` names the connection it really
             // belongs to, WindowServer's own 0, and not the front app's.
@@ -141,7 +128,7 @@ impl<B: Backings> WindowServer<B> {
                 id = id.0,
                 "Mach window request for no window"
             );
-            return reply(failure);
+            return reply(status_reply(id, ReturnCode::CG_FAILURE));
         }
         // A getter on another process's window reads it by its number, whoever owns it.
         let key = if getter {
@@ -149,7 +136,7 @@ impl<B: Backings> WindowServer<B> {
         } else {
             (pid, window)
         };
-        if names_a_window && !getter && !self.may_change_window(client, pid, window) {
+        if !getter && !self.may_change_window(client, pid, window) {
             tracing::debug!(
                 pid = pid.0,
                 wid = window.0,
@@ -168,12 +155,12 @@ impl<B: Backings> WindowServer<B> {
                 limit,
                 "window request refused: over a limit"
             );
-            return reply(failure);
+            return reply(status_reply(id, ReturnCode::CG_FAILURE));
         }
         self.checked_window_call(client, key, pid, call, fx)
     }
 
-    /// Carry out a window request that passed the checks of [`Self::window_call`]. `key` is the window it names.
+    /// Carry out a window request that passed the checks of [`Self::one_window_call`]. `key` is the window it names.
     fn checked_window_call(
         &mut self,
         client: ConnectionId,
@@ -181,10 +168,9 @@ impl<B: Backings> WindowServer<B> {
         pid: Pid,
         call: WindowCall,
         fx: &mut Outgoing,
-    ) -> Answer {
+    ) -> OldAnswer {
         use WindowCall as W;
         match call {
-            W::Create(request) => self.create_client_window(client, pid, request, fx),
             W::Shape(request) => self.shape_from_region(key, &request, fx),
             W::OpaqueShape(request) => {
                 self.set_on_window(key, |attributes| attributes.opaque_shape = request.shape);
@@ -251,15 +237,6 @@ impl<B: Backings> WindowServer<B> {
                 let level = self.window(key).map_or(0, |win| i32::from(win.own_level()));
                 words::<GetWindowLevel, _>([level.cast_unsigned()])
             }
-            W::SetTags(_)
-            | W::Terminate(_)
-            | W::Order(_)
-            | W::Commit(_)
-            | W::Find(_)
-            | W::RoutingRecords(_)
-            | W::SnappingRects(_)
-            | W::BlockOrdering(_)
-            | W::MouseFocus(_) => unreachable!("handled in `window_call`"),
             W::GetTags(_) => {
                 let tags = self.window(key).map_or(0, |win| win.tags().low_u64());
                 words::<GetWindowTags, _>([tags as u32, (tags >> 32) as u32])
@@ -417,128 +394,9 @@ impl<B: Backings> WindowServer<B> {
                 });
                 reply(done::<PackagesSetWindowConstraints>())
             }
-            W::MenuBars(request) => self.set_menu_bars(client, pid, &request, fx),
-            // Provisional: nothing says what it reorders.
-            W::Reorder(_) => reply(done::<ReorderWindows>()),
             W::DeleteProperty(request) => self.delete_window_property(key, &request, fx),
+            _ => unreachable!("answered by its own handler"),
         }
-    }
-
-    /// `SetWindowListTags`, on a list of windows: each one the sender owns is changed; if it owns none the request fails
-    /// with `failure`, as an unknown window does. An empty list changes nothing and succeeds, as in the stub.
-    fn set_window_list_tags(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        request: &SetWindowListTags,
-        failure: Vec<u8>,
-    ) -> Answer {
-        let owned: Vec<WindowId> = request
-            .windows
-            .iter()
-            .copied()
-            .filter(|&wid| self.may_change_window(client, pid, wid))
-            .collect();
-        if owned.is_empty() && !request.windows.is_empty() {
-            return reply(failure);
-        }
-        for wid in owned {
-            self.set_window_tags((pid, wid), request.tags, request.clear);
-        }
-        reply(done::<SetWindowListTags>())
-    }
-
-    /// `TerminateWindow`. It succeeds and does nothing for a window that is not the
-    /// sender's or does not exist.
-    fn terminate_window(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        wid: WindowId,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        if self.may_change_window(client, pid, wid) {
-            self.release_window((pid, wid), fx);
-            self.tell_clients(fx);
-        } else {
-            tracing::debug!(
-                pid = pid.0,
-                wid = wid.0,
-                "TerminateWindow for no window of the sender's"
-            );
-        }
-        reply(done::<TerminateWindow>())
-    }
-
-    /// `GetWindowSnappingRects2`, for any window of any process. A window that does not exist has the displays and no frame, as
-    /// on Big Sur.
-    fn answer_snapping_rects(&self, request: &GetWindowSnappingRects2) -> Answer {
-        let snap = |rect| SnappingRect {
-            rect,
-            edges: SnappingEdges::all(),
-        };
-        let rects = self.snapping_rects(request.wid);
-        let rects = rects.into_iter().flatten().map(snap).collect();
-        let desktop = self.desktop();
-        let display = DesktopRect::new(0, 0, desktop.width, desktop.height);
-        let bounds = self.find_window(request.wid).map(Window::rect);
-        let answer = GetWindowSnappingRects2Reply::new(request, rects, vec![display], bounds);
-        reply(ReplyMessage::encode(&answer))
-    }
-
-    /// `CreateWindow`: a window of the sender's, with the page its state goes in.
-    fn create_client_window(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        request: CreateWindow,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        // The initial shape's unit is not established by the recordings (empty, 1x1 or 1280x24, at 0 0). Its bounds are read as
-        // the frame in desktop points.
-        let rect = request
-            .shape
-            .cast_unit::<Desktop>()
-            .bounds()
-            .map_or_else(DesktopRect::default, DesktopRect::from_box);
-        let created = if self.connection_windows(client) < MAX_WINDOWS_PER_CONNECTION {
-            let created = self.create_window(client, pid, rect, fx);
-            self.tell_clients(fx);
-            created
-        } else {
-            None
-        };
-        let Some(wid) = created else {
-            return reply(status_reply(CreateWindow::ID, ReturnCode::CG_FAILURE));
-        };
-        // Whether a new window has an alpha channel depends on `CreateWindow`'s flags word. The four recordings hold 80
-        // windows: 40 made with 0x94 (has alpha, every one), 8 with 0x20d (no alpha, every one; each app then calls
-        // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
-        // two values, so exactly these two are modelled and any other word keeps the default (no alpha).
-        if request.flags == CREATE_FLAGS_WITH_ALPHA {
-            self.set_window_opaque((pid, wid), false);
-        }
-        if request.tags != WindowTags::default() {
-            self.set_window_tags((pid, wid), request.tags, false);
-        }
-        // The window's state page stays read-write: nothing known says the client only reads it (unlike the
-        // event and display pages), so it keeps the access the relay always gave.
-        let Some(state) =
-            self.new_memory(client, WINDOW_STATE_PAGE_SIZE, MemoryAccess::ReadWrite, fx)
-        else {
-            return Err(MigError::BadArguments);
-        };
-        if let Some(win) = self.windows.get_mut((pid, wid)) {
-            win.state_page = Some(state);
-        }
-        reply(ReplyMessage::encode(&CreateWindowReply {
-            state,
-            wid,
-            connection: client,
-            unknown: 0x3_0007,
-            one: 1,
-            color_space: DEFAULT_COLOR_SPACE,
-        }))
     }
 
     /// `ShapeWindow`. The region is in window coordinates (every recorded Calculator region starts at 0 0): a shape sets the
@@ -548,7 +406,7 @@ impl<B: Backings> WindowServer<B> {
         key: WindowKey,
         request: &ShapeWindow,
         fx: &mut Outgoing,
-    ) -> Answer {
+    ) -> OldAnswer {
         // The frame the shape would have at the window's current origin: window-local points to desktop points.
         let origin = self
             .window(key)
@@ -571,7 +429,7 @@ impl<B: Backings> WindowServer<B> {
         key: WindowKey,
         request: SetWindowProperty,
         fx: &mut Outgoing,
-    ) -> Answer {
+    ) -> OldAnswer {
         tracing::debug!(wid = request.wid.0, key = %request.key, "SetWindowProperty");
         match (request.key.as_str(), &request.value) {
             ("kCGSWindowTitle", PropertyValue::String(title)) => {
@@ -594,7 +452,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// `GetWindowOwner`: the connection that owns a window.
-    fn window_owner(&self, wid: WindowId) -> Answer {
+    fn window_owner(&self, wid: WindowId) -> OldAnswer {
         match self.find_window(wid) {
             Some(win) => words::<GetWindowOwner, _>(owner_words(win.owner())),
             None => reply(status_reply(GetWindowOwner::ID, ReturnCode::CG_FAILURE)),
@@ -608,7 +466,7 @@ impl<B: Backings> WindowServer<B> {
         key: WindowKey,
         request: &DeleteWindowProperty,
         fx: &mut Outgoing,
-    ) -> Answer {
+    ) -> OldAnswer {
         tracing::debug!(wid = request.wid.0, key = %request.key, "DeleteWindowProperty");
         match request.key.as_str() {
             "kCGSWindowTitle" => self.change_title(key, String::new(), fx),
@@ -620,5 +478,164 @@ impl<B: Backings> WindowServer<B> {
             attributes.properties.remove(&request.key);
         });
         reply(done::<DeleteWindowProperty>())
+    }
+}
+
+/// On a list of windows: each one the sender may change is changed; if there is none the request fails, as for an unknown
+/// window. An empty list changes nothing and succeeds, as in the stub.
+impl Handler for SetWindowListTags {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let owned: Vec<WindowId> = self
+            .windows
+            .iter()
+            .copied()
+            .filter(|&wid| cx.server.may_change_window(cx.client, cx.pid, wid))
+            .collect();
+        if owned.is_empty() && !self.windows.is_empty() {
+            return Err(ReturnCode::CG_FAILURE);
+        }
+        for wid in owned {
+            cx.server
+                .set_window_tags((cx.pid, wid), self.tags, self.clear);
+        }
+        Ok(())
+    }
+}
+
+/// It succeeds and does nothing for a window that is not the sender's or does not exist.
+impl Handler for TerminateWindow {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if cx.server.may_change_window(cx.client, cx.pid, self.wid) {
+            cx.server.release_window((cx.pid, self.wid), cx.fx);
+            cx.server.tell_clients(cx.fx);
+        } else {
+            tracing::debug!(
+                pid = cx.pid.0,
+                wid = self.wid.0,
+                "TerminateWindow for no window of the sender's"
+            );
+        }
+        Ok(())
+    }
+}
+
+/// For any window of any process. A window that does not exist has the displays and no frame, as on Big Sur.
+impl Handler for GetWindowSnappingRects2 {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let snap = |rect| SnappingRect {
+            rect,
+            edges: SnappingEdges::all(),
+        };
+        let rects = cx.server.snapping_rects(self.wid);
+        let rects = rects.into_iter().flatten().map(snap).collect();
+        let desktop = cx.server.desktop();
+        let display = DesktopRect::new(0, 0, desktop.width, desktop.height);
+        let bounds = cx.server.find_window(self.wid).map(Window::rect);
+        Ok(GetWindowSnappingRects2Reply::new(
+            &self,
+            rects,
+            vec![display],
+            bounds,
+        ))
+    }
+}
+
+/// Apple's server compares the number with a counter of the orderings it did. There is none here, so nothing is ever held
+/// back.
+impl Handler for BlockWindowOrdering {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if self.number != 0 {
+            tracing::debug!(
+                pid = cx.pid.0,
+                number = self.number,
+                "BlockWindowOrdering: not acted on"
+            );
+        }
+        Ok(WordsReply::new([0]))
+    }
+}
+
+impl Handler for SetMouseFocusWindow {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        tracing::debug!(
+            pid = cx.pid.0,
+            wid = self.wid.0,
+            "SetMouseFocusWindow: not acted on"
+        );
+        Ok(())
+    }
+}
+
+/// A window of the sender's, with the page its state goes in.
+impl Handler for CreateWindow {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        // The initial shape's unit is not established by the recordings (empty, 1x1 or 1280x24, at 0 0). Its bounds are read as
+        // the frame in desktop points.
+        let rect = self
+            .shape
+            .cast_unit::<Desktop>()
+            .bounds()
+            .map_or_else(DesktopRect::default, DesktopRect::from_box);
+        let created = if cx.server.connection_windows(cx.client) < MAX_WINDOWS_PER_CONNECTION {
+            let created = cx.server.create_window(cx.client, cx.pid, rect, cx.fx);
+            cx.server.tell_clients(cx.fx);
+            created
+        } else {
+            None
+        };
+        let wid = created.ok_or(ReturnCode::CG_FAILURE)?;
+        // Whether a new window has an alpha channel depends on `CreateWindow`'s flags word. The four recordings hold 80
+        // windows: 40 made with 0x94 (has alpha, every one), 8 with 0x20d (no alpha, every one; each app then calls
+        // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
+        // two values, so exactly these two are modelled and any other word keeps the default (no alpha).
+        if self.flags == CREATE_FLAGS_WITH_ALPHA {
+            cx.server.set_window_opaque((cx.pid, wid), false);
+        }
+        if self.tags != WindowTags::default() {
+            cx.server.set_window_tags((cx.pid, wid), self.tags, false);
+        }
+        // The window's state page stays read-write: nothing known says the client only reads it (unlike the
+        // event and display pages), so it keeps the access the relay always gave.
+        let state = cx
+            .server
+            .new_memory(
+                cx.client,
+                WINDOW_STATE_PAGE_SIZE,
+                MemoryAccess::ReadWrite,
+                cx.fx,
+            )
+            .ok_or(MigError::BadArguments)?;
+        if let Some(win) = cx.server.windows.get_mut((cx.pid, wid)) {
+            win.state_page = Some(state);
+        }
+        Ok(CreateWindowReply {
+            state,
+            wid,
+            connection: cx.client,
+            unknown: 0x3_0007,
+            one: 1,
+            color_space: DEFAULT_COLOR_SPACE,
+        })
+    }
+}
+
+/// Provisional: nothing says what it reorders.
+impl Handler for ReorderWindows {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(())
     }
 }

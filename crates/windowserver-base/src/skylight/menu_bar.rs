@@ -1,23 +1,17 @@
 //! Apple's routine for an app's menu bar.
 
-use sugarplum_models::{ConnectionId, Pid};
 use sugarplum_skylight_protocol::menu_bar::SetMenuBars;
-use sugarplum_skylight_protocol::replies::done;
 
-use crate::skylight::helpers::{Answer, reply};
-use crate::{Backings, Outgoing, WindowServer};
+use crate::Backings;
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 
-impl<B: Backings> WindowServer<B> {
-    /// `SetMenuBars`.
-    pub(crate) fn set_menu_bars(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        request: &SetMenuBars,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        self.set_menu_bar(client, pid, request.record(), fx);
-        self.tell_clients(fx);
-        reply(done::<SetMenuBars>())
+impl Handler for SetMenuBars {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server
+            .set_menu_bar(cx.client, cx.pid, self.record(), cx.fx);
+        cx.server.tell_clients(cx.fx);
+        Ok(())
     }
 }

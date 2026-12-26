@@ -16,7 +16,7 @@ use crate::skylight::helpers::{Answer, reply, words};
 use crate::window::WindowAttributes;
 use crate::{Backings, HitStart, Outgoing, Window, WindowKey, WindowServer};
 
-/// The `CreateWindow` flags word of the windows that Big Sur answers have an alpha channel (see the `W::Create` handler).
+/// The `CreateWindow` flags word of the windows that Big Sur answers have an alpha channel (see its handler).
 pub(super) const CREATE_FLAGS_WITH_ALPHA: u32 = 0x94;
 
 impl<B: Backings> WindowServer<B> {
@@ -119,7 +119,7 @@ impl<B: Backings> WindowServer<B> {
     }
 }
 
-pub(in crate::skylight) const fn outcome(call: &WindowCall) -> Outcome {
+pub(super) const fn outcome(call: &WindowCall) -> Outcome {
     use WindowCall as W;
     match call {
         W::Create(_)
@@ -187,7 +187,7 @@ pub(super) fn request_id(call: &WindowCall) -> sugarplum_models::MessageId {
         .map_or(sugarplum_models::MessageId(0), |message| message.header.id)
 }
 
-/// The window a request names, for the requests that [`WindowServer::window_call`] looks one up for.
+/// The window a request names, for the requests that [`WindowServer::one_window_call`] looks one up for.
 pub(super) const fn named_window(call: &WindowCall) -> WindowId {
     use WindowCall as W;
     match call {

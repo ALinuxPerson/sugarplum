@@ -337,7 +337,7 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn owns_window(&self, client: ConnectionId, pid: Pid, wid: WindowId) -> bool {
         self.scene
             .get((pid, wid))
-            .is_some_and(|win| win.owner == client)
+            .is_some_and(|win| win.owner() == client)
     }
 
     /// Whether `client` may change the window `wid` of process `pid`: its owner, or the universal owner
@@ -453,7 +453,7 @@ impl<B: Backings> WindowServer<B> {
     /// Whether the window only holds menu bar pixels for the server to draw: one that its own
     /// connection named in `SLSSetMenuBars`. It is on no screen and takes no events.
     pub(crate) fn is_bar_image(&self, win: &Window) -> bool {
-        self.menu_bars.names_image(win.owner, win.wid())
+        self.menu_bars.names_image(win.owner(), win.wid())
     }
 
     /// The connection that owns the menu bar and gets its events: the front app's, if it is connected.
@@ -481,7 +481,7 @@ impl<B: Backings> WindowServer<B> {
             .map(|pid| (pid, record.image_window));
         let image = image.filter(|&key| {
             record.image_window != WindowId::NONE
-                && self.scene.get(key).is_some_and(|win| win.owner == client)
+                && self.scene.get(key).is_some_and(|win| win.owner() == client)
         });
         // A record that is only kept until the owner sends its own is dropped with its window.
         if image.is_none() && self.menu_bars.owner() != Some(client) {

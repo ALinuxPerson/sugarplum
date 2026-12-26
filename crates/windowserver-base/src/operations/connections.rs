@@ -28,13 +28,9 @@ impl<B: Backings> WindowServer<B> {
         );
         let any_released = !released.is_empty();
         for win in released {
-            let key = win.key();
-            self.spaces.forget_window(key.1);
-            self.backings.discard(key);
-            fx.events.push(Event::WindowReleased(Box::new(win)));
+            self.forget_window(win, fx);
         }
         if any_released {
-            self.status_items.retain(|key| self.scene.contains(key));
             fx.redraw = true;
         }
         if any_released || bar_changed {
@@ -51,6 +47,51 @@ impl<B: Backings> WindowServer<B> {
                 }
                 fx.redraw = true;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_models::{DesktopRect, DisplayUuid, Pid, StatusItemRegistration, WindowRole};
+
+    use super::*;
+    use crate::WindowKey;
+    use crate::skylight::request::tests::{NoPixels, server};
+
+    #[test]
+    fn a_window_that_is_released_or_loses_its_connection_is_forgotten_everywhere() {
+        type Go = fn(&mut WindowServer<NoPixels>, ConnectionId, WindowKey, &mut Outgoing);
+        let ways: [Go; 2] = [
+            |server, _, key, fx| server.release_window(key, fx),
+            |server, client, _, fx| server.remove_connection(client, fx),
+        ];
+        for go in ways {
+            let mut server = server();
+            let client = server.connect().unwrap();
+            let pid = Pid(10);
+            assert!(server.register(client, pid));
+            let mut fx = Outgoing::default();
+            let bounds = DesktopRect::new(0, 0, 60, 24);
+            let wid = server.create_window(client, pid, bounds, &mut fx).unwrap();
+            let key = (pid, wid);
+            server.register_status_item(client, key, StatusItemRegistration::default(), &mut fx);
+            assert!(server.set_role_window(DisplayUuid::MAIN, WindowRole::Desktop, wid));
+            server.connections.key_focus = Some(key);
+            server.connections.pending_click = Some(key);
+
+            let mut fx = Outgoing::default();
+            go(&mut server, client, key, &mut fx);
+            assert!(server.window(key).is_none());
+            assert!(server.status_item(key).is_none());
+            assert_eq!(
+                server.role_window(DisplayUuid::MAIN, WindowRole::Desktop),
+                None
+            );
+            assert_eq!(server.connections.key_focus, None);
+            assert_eq!(server.connections.pending_click, None);
+            let is_release = |event: &&Event| matches!(event, Event::WindowReleased(_));
+            assert_eq!(fx.events.iter().filter(is_release).count(), 1);
         }
     }
 }

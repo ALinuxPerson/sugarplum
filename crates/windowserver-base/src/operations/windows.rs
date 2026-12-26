@@ -5,7 +5,7 @@ use sugarplum_models::{
     WindowTags,
 };
 
-use crate::{Backings, Event, Outgoing, WindowKey, WindowServer};
+use crate::{Backings, Event, Outgoing, Window, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Create a window for `client` where it asks for it, on screen or not, on top of the windows of the default level. It is
@@ -90,7 +90,10 @@ impl<B: Backings> WindowServer<B> {
 
     /// How many windows a connection has.
     pub fn connection_windows(&self, client: ConnectionId) -> usize {
-        self.scene.iter().filter(|win| win.owner == client).count()
+        self.scene
+            .iter()
+            .filter(|win| win.owner() == client)
+            .count()
     }
 
     /// Set the bits of `mask` in a window's tags, or clear them.
@@ -134,24 +137,32 @@ impl<B: Backings> WindowServer<B> {
         let status = self.status_items.contains(key);
         let front = self.is_active_front(key);
         if let Some(win) = self.scene.remove(key) {
-            fx.events.push(Event::WindowReleased(Box::new(win)));
-            self.spaces.forget_window(wid);
-            self.backings.discard(key);
+            self.forget_window(win, fx);
         }
         if status {
-            self.status_items.remove(key);
             self.layout_status(None, fx);
         }
-        self.forget_input_focus(key);
         tracing::info!(pid = pid.0, wid = wid.0, "window released");
         self.pass_focus_on(front, fx);
         fx.redraw = true;
+    }
+
+    /// A window left the scene: forget its Space, pixels, status item and input focus. Laying out the menu bar and passing the
+    /// focus on are up to the caller. Its memory objects and structural regions go later, when [`Event::WindowReleased`] is
+    /// handled (`window_released` in `server.rs`).
+    pub(crate) fn forget_window(&mut self, win: Window, fx: &mut Outgoing) {
+        let key = win.key();
+        self.spaces.forget_window(key.1);
+        self.backings.discard(key);
+        self.status_items.remove(key);
+        self.forget_input_focus(key);
+        fx.events.push(Event::WindowReleased(Box::new(win)));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::{PixelScale, PixelSize};
+    use sugarplum_models::{PixelScale, PixelSize, StatusItemRegistration};
 
     use super::*;
     use crate::skylight::request::tests::{NoPixels, server};
@@ -196,6 +207,24 @@ mod tests {
         assert!(!fx.redraw);
         let moved = act(|fx| server.move_window(window, DesktopPoint::new(5, 5), fx));
         assert!(moved.redraw && moved.events.is_empty());
+    }
+
+    #[test]
+    fn a_status_item_that_is_resized_gets_its_place_before_its_new_size_is_reported() {
+        let (mut server, item) = server_with_window();
+        let owner = server.window(item).unwrap().owner();
+        let registration = StatusItemRegistration::default();
+        server.register_status_item(owner, item, registration, &mut Outgoing::default());
+        let mut fx = Outgoing::default();
+        server.resize_window(item, DesktopSize::new(60, 40), &mut fx);
+        assert!(
+            matches!(
+                fx.events[..],
+                [Event::StatusItemPlaced { .. }, Event::WindowResized { .. }]
+            ),
+            "{:?}",
+            fx.events
+        );
     }
 
     /// Those past the 64th are in no message.

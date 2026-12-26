@@ -126,11 +126,6 @@ impl StatusItems {
         self.0.retain(|item| item.key != key);
         self.0.len() != before
     }
-
-    /// Forget the items whose window `keep` does not keep.
-    pub fn retain(&mut self, keep: impl Fn(WindowKey) -> bool) {
-        self.0.retain(|item| keep(item.key));
-    }
 }
 
 #[cfg(test)]

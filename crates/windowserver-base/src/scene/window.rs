@@ -30,17 +30,17 @@ pub type WindowKey = (Pid, WindowId);
 pub struct Window {
     pid: Pid,
     wid: WindowId,
-    pub(crate) owner: ConnectionId,
-    pub(crate) rect: DesktopRect,
+    pub(super) owner: ConnectionId,
+    pub(super) rect: DesktopRect,
     pub(crate) backing_size: PixelSize,
     pub(crate) generation: BufferGeneration,
     pub(crate) stride: Stride,
     /// Written only by `Scene::change_level`, which keeps the stack sorted by it.
-    pub(crate) level: WindowLevel,
+    pub(super) level: WindowLevel,
     /// Whether the window is ordered in, and so on screen once it has a frame.
-    pub(crate) ordered: bool,
-    pub(crate) opaque: bool,
-    pub(crate) resolution: PixelScale,
+    pub(super) ordered: bool,
+    pub(super) opaque: bool,
+    pub(super) resolution: PixelScale,
     pub(crate) tags: WindowTags,
     pub(crate) title: String,
     pub(crate) dirty: bool,
@@ -49,15 +49,15 @@ pub struct Window {
     /// A status item the bar has no room for: it is neither drawn nor hit.
     pub(crate) status_hidden: bool,
     /// `FadeOnOrderOut`: ordering the window out fades it instead of removing it at once.
-    pub(crate) fade_on_order_out: bool,
+    pub(super) fade_on_order_out: bool,
     /// `FadeDuration`.
-    pub(crate) fade_duration: Duration,
+    pub(super) fade_duration: Duration,
     /// The transforms it is drawn with.
-    pub(crate) transforms: Transforms,
-    pub(crate) surfaces: Surfaces,
+    pub(super) transforms: Transforms,
+    pub(super) surfaces: Surfaces,
     /// Its own level, while a system level is in its place
     /// ([`WindowServer::set_system_level`](crate::WindowServer::set_system_level)).
-    pub(crate) own_level: Option<WindowLevel>,
+    pub(super) own_level: Option<WindowLevel>,
     /// A fade in progress.
     fade: Option<Fade>,
     /// The opacity the app set, which a fade to it is on the way to.
@@ -106,7 +106,7 @@ fn fade_alpha(elapsed: Duration, duration: Duration) -> f32 {
 }
 
 impl Window {
-    pub(crate) fn new(pid: Pid, wid: WindowId) -> Self {
+    fn new(pid: Pid, wid: WindowId) -> Self {
         Self {
             pid,
             wid,
@@ -195,7 +195,7 @@ impl Window {
     }
 
     /// Whether the window's opacity is changing over time, whatever for.
-    pub(crate) const fn has_fade(&self) -> bool {
+    pub(super) const fn has_fade(&self) -> bool {
         self.fade.is_some()
     }
 
@@ -204,7 +204,7 @@ impl Window {
     ///
     /// Setting it at once ends any fade, and with it an ordered-out window that is still drawn. A window that is not on screen
     /// has nothing to fade, and one fading out goes on doing so: it has the new opacity when it is ordered in again.
-    pub(crate) const fn set_alpha(&mut self, alpha: f32, duration: Duration) -> bool {
+    pub(super) const fn set_alpha(&mut self, alpha: f32, duration: Duration) -> bool {
         self.set_alpha = alpha.clamp(0.0, 1.0);
         if duration.is_zero() {
             let before = self.alpha;
@@ -222,7 +222,7 @@ impl Window {
     }
 
     /// Start fading out from the present opacity, if it is told to and is on screen to fade. Returns whether it did.
-    pub(crate) const fn start_fade(&mut self) -> bool {
+    pub(super) const fn start_fade(&mut self) -> bool {
         if !self.fade_on_order_out || self.fade_duration.is_zero() || !self.ordered {
             return false;
         }
@@ -240,13 +240,13 @@ impl Window {
     }
 
     /// End a fade at once, at the opacity the app set. Returns whether there was one.
-    pub(crate) const fn end_fade(&mut self) -> bool {
+    pub(super) const fn end_fade(&mut self) -> bool {
         self.alpha = self.set_alpha;
         self.fade.take().is_some()
     }
 
     /// Move a fade to `now`. Returns whether it ended.
-    pub(crate) fn advance_fade(&mut self, now: HostTime) -> bool {
+    pub(super) fn advance_fade(&mut self, now: HostTime) -> bool {
         let Some(fade) = &mut self.fade else {
             return false;
         };

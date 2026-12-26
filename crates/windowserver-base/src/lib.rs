@@ -5,7 +5,8 @@
 //! of a client and each input, and carries out the [`Outgoing`] that comes back.
 //!
 //! A request is answered by a handler, which changes the session with operations: typed methods that note what happened as
-//! `Event`s. Once an operation is over, `WindowServer::tell_clients` turns its events into messages.
+//! `Event`s. Some changes of a window that nobody is told of, such as of its surfaces, it makes on the `Scene` directly. Once
+//! an operation is over, `WindowServer::tell_clients` turns its events into messages.
 
 #![forbid(unsafe_code)]
 

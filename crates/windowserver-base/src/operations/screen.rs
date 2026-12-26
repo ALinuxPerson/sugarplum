@@ -75,12 +75,12 @@ impl<B: Backings> WindowServer<B> {
         /// The Dock's rectangle counts if both of its sides are longer than this, as on Big Sur.
         const MIN_DOCK_SIDE: u32 = 4;
 
-        let level = self.find_window(wid)?.level;
+        let level = self.find_window(wid)?.level();
         let mut rects: Vec<DesktopRect> = Vec::new();
         for win in self.visible_windows().rev() {
             let rect = win.rect();
             if win.wid() != wid
-                && (WindowLevel::Normal..=level).contains(&win.level)
+                && (WindowLevel::Normal..=level).contains(&win.level())
                 && win.alpha() >= MIN_ALPHA
                 && !rect.size.is_empty()
                 && !rects

@@ -28,7 +28,7 @@ pub struct SurfaceState {
 
 impl SurfaceState {
     /// The resolutions a surface can have.
-    pub(crate) const RESOLUTIONS: std::ops::RangeInclusive<f64> = 1.0..=16.0;
+    const RESOLUTIONS: std::ops::RangeInclusive<f64> = 1.0..=16.0;
 }
 
 impl Default for SurfaceState {

@@ -223,7 +223,8 @@ impl Stacking {
             .filter(|win| win.level <= WindowLevel::Dock)
     }
 
-    /// The windows to draw above the menu bar, bottom first: those above the Dock's level.
+    /// The windows to draw above the menu bar, bottom first, with those fading out: those above the
+    /// Dock's level.
     pub fn drawn_above_menu_bar<'a>(
         &'a self,
         windows: &'a Windows,

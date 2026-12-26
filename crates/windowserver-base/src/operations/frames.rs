@@ -25,11 +25,11 @@ impl<B: Backings> WindowServer<B> {
         // Geometry comes from create, move and shape requests. A
         // frame produced before a resize or resolution switch cannot
         // replace the backing with the wrong dimensions.
-        if win.rect.size.is_empty() || size.is_empty() {
+        if win.rect().size.is_empty() || size.is_empty() {
             return false;
         }
-        let window_scale = display.window_scale(win.resolution);
-        let expected = backing_size(win.rect.size, window_scale);
+        let window_scale = display.window_scale(win.resolution());
+        let expected = backing_size(win.rect().size, window_scale);
         if size != expected {
             return false;
         }
@@ -51,8 +51,8 @@ impl<B: Backings> WindowServer<B> {
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
-            pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
-            size = %format_args!("{}x{}", win.rect.size.width, win.rect.size.height),
+            pos = %format_args!("({},{})", win.rect().origin.x, win.rect().origin.y),
+            size = %format_args!("{}x{}", win.rect().size.width, win.rect().size.height),
             backing = %format_args!("{}x{}", size.width, size.height),
             stride = %win.stride,
             seq = frame.0,

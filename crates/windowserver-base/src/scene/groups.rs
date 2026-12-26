@@ -1,5 +1,6 @@
 //! Ordering groups: windows of one connection attached to a parent window, which move with it
-//! (`SLSAddWindowToWindowOrderingGroup`). WindowServer owns them, as it owns the stacking.
+//! (`SLSAddWindowToWindowOrderingGroup`). The server owns them, not the client, as it owns the
+//! stacking.
 
 use rustc_hash::FxHashMap;
 use sugarplum_models::GroupOrdering;

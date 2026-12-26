@@ -342,10 +342,10 @@ impl<B: Backings> WindowServer<B> {
         Some(match hit {
             Layer::Window(win) => WindowHit {
                 wid: win.wid(),
-                owner: Some(win.owner),
+                owner: Some(win.owner()),
                 point: WindowPoint::new(
-                    point.x.saturating_sub(win.rect.origin.x),
-                    point.y.saturating_sub(win.rect.origin.y),
+                    point.x.saturating_sub(win.rect().origin.x),
+                    point.y.saturating_sub(win.rect().origin.y),
                 ),
             },
             Layer::Bar => WindowHit {
@@ -365,7 +365,7 @@ impl<B: Backings> WindowServer<B> {
         std::iter::from_fn(move || {
             let above_bar = windows
                 .peek()
-                .is_some_and(|win| win.level > WindowLevel::Dock);
+                .is_some_and(|win| win.level() > WindowLevel::Dock);
             if !above_bar && let Some(bar) = bar.take() {
                 return Some(bar);
             }
@@ -398,7 +398,7 @@ impl<B: Backings> WindowServer<B> {
     /// The connection that gets events for a target, if it is connected.
     pub(crate) fn target_owner(&self, target: Target) -> Option<ConnectionId> {
         let owner = match target {
-            Target::Window(key) => self.scene.get(key)?.owner,
+            Target::Window(key) => self.scene.get(key)?.owner(),
             Target::Bar(owner) => owner?,
             Target::KeyTaker(taker) => taker,
         };
@@ -449,7 +449,7 @@ impl<B: Backings> WindowServer<B> {
     /// panel's does, while the front app keeps the front and the menu bar. Returns whether the
     /// screen may have changed.
     pub(crate) fn complete_click(&mut self, key: WindowKey, fx: &mut Outgoing) -> bool {
-        let Some(win) = self.scene.get(key).filter(|win| win.ordered) else {
+        let Some(win) = self.scene.get(key).filter(|win| win.is_ordered_in()) else {
             return false;
         };
         let prevents = win.tags.contains(WindowTags::PREVENTS_ACTIVATION);
@@ -468,7 +468,7 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn key_focus_window(&self) -> Option<WindowKey> {
         self.connections
             .key_focus
-            .filter(|&key| self.scene.get(key).is_some_and(|win| win.ordered))
+            .filter(|&key| self.scene.get(key).is_some_and(Window::is_ordered_in))
     }
 
     fn key(&mut self, code: XkbKeycode, pressed: bool, timestamp: HostTime, fx: &mut Outgoing) {
@@ -630,8 +630,8 @@ impl<B: Backings> WindowServer<B> {
                 event.wid = key.1;
                 if let Some(win) = self.scene.get(key) {
                     event.window_position = WindowPoint::new(
-                        event.position.x.saturating_sub(win.rect.origin.x),
-                        event.position.y.saturating_sub(win.rect.origin.y),
+                        event.position.x.saturating_sub(win.rect().origin.x),
+                        event.position.y.saturating_sub(win.rect().origin.y),
                     );
                 }
             }

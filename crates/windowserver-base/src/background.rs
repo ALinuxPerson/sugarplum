@@ -71,7 +71,7 @@ fn open_menu_window(scene: &Scene, client: ConnectionId) -> Option<WindowKey> {
     scene
         .visible()
         .rev()
-        .find(|win| win.owner == client && win.level == WindowLevel::PopUpMenu)
+        .find(|win| win.owner() == client && win.level() == WindowLevel::PopUpMenu)
         .map(Window::key)
 }
 

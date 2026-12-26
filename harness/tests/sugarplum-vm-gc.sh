@@ -21,7 +21,7 @@ keep_runs=${SUGARPLUM_HARNESS_GC_KEEP_RUNS:-5}
 age_hours=${SUGARPLUM_HARNESS_GC_AGE_HOURS:-24}
 [[ $keep_runs =~ ^[0-9]+$ && $age_hours =~ ^[0-9]+$ ]] || { echo 'KEEP_RUNS and AGE_HOURS must be whole numbers' >&2; exit 2; }
 # Prefixes the runners reuse. Add a runner's new prefix here.
-keep_prefixes=' calculator-vm finder-diag apple-session apple-lsd-finder apple-db apple-icons apple-dock-launch apple-desktop '
+keep_prefixes=' calculator-vm finder-diag apple-session apple-lsd-finder apple-db apple-icons apple-dock-launch apple-desktop memory-entry mach-relay apple-skylight '
 [[ -d $work/logs ]] || { echo "No run logs in $work" >&2; exit 1; }
 
 processes=$(ps -A -o args=)
@@ -123,7 +123,7 @@ for file in "$work"/stage/*.tar.zst "$work"/stage/*.tgz "$work"/stage/*.pre[0-9]
 done
 drop 'Stale staged files' ${staged[@]+"${staged[@]}"} "$work"/stage/._*
 
-# Window backing files, pixel dumps, SkyLight logs and run directories in /tmp have no owner once nothing is running.
+# Window backing files, pixel dumps, logs of apps and run directories in /tmp have no owner once nothing is running.
 if [[ -z $busy ]]; then
     leftovers=()
     for file in "$tmp"/sugarplum/{surfaces,dumps,logs}/* "$tmp"/aqua-paired-vm.* "$tmp"/aqua-vt-watchdog.* "$tmp"/sugarplum-cursor-*; do

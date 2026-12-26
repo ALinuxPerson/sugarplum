@@ -29,20 +29,11 @@ ready_window() {
 }
 # The guest cannot measure the Mac CPU. Consume the latest queued host sample
 # and only extend an in-flight deadline, even if the Mac cools during startup.
-thermal_state=unknown
+# shellcheck source=harness/tests/sugarplum-vm-thermal.sh
+source "$(dirname "${BASH_SOURCE[0]}")/sugarplum-vm-thermal.sh"
 startup_budget() {
-    local name=$1 attempt=$2 sample seconds
-    if [[ ${SUGARPLUM_HARNESS_THERMAL_STREAM:-0} == 1 ]]; then
-        while IFS= read -r -t 0.01 -u 3 sample; do
-            case $sample in
-                0) thermal_state=nominal ;;
-                1) thermal_state=fair ;;
-                2) thermal_state=serious ;;
-                3) thermal_state=critical ;;
-                *) thermal_state=unknown ;;
-            esac
-        done
-    fi
+    local name=$1 attempt=$2 seconds
+    thermal_drain
     case $thermal_state in
         fair) seconds=45 ;;
         serious) seconds=60 ;;

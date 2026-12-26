@@ -13,6 +13,7 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 ## Picking images
 
 - Selection matches exact install paths. Some callers ask for an unversioned path and others for the `Versions/A` path of the same framework (QuickLookUI does both), and loading both gives duplicate Objective-C classes. **[run]**
+- SkyLight itself opens `/System/Library/PrivateFrameworks/login.framework/login`, the unversioned path. **[binary]** In the cache's image trie that name and the `Versions/A` one are the same image. **[binary]** With only the versioned path selected, the open gets Darling's stub from disk, and SystemAdministration then binds to it too. The stub has no `LFVolume` class, so TimeMachine.menu did not load in SystemUIServer. Dock loads the stub as well, without a visible failure. Select both names. **[run]**
 - Calculator's 12 direct libraries close over about 265 cache images. Finder and Dock add more, mostly the Swift runtime under `/usr/lib/swift` for Dock. **[run]**
 - Big Sur's `libobjc` must come from the cache. With Darling's, `objc_opt_*` and `objc_msgSend` crashed on Big Sur's tagged pointers. **[run]**
 - `OBJC_DISABLE_PREOPTIMIZATION=YES` is needed. Disabling tagged pointers is not a fix. **[run]**

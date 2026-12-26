@@ -123,10 +123,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "base64"
+version = "0.23.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+dependencies = [
+ "serde_core",
+]
 
 [[package]]
 name = "bitvec"
@@ -290,6 +299,21 @@ name = "clap_lex"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
+
+[[package]]
+name = "cobs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "color"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 
 [[package]]
 name = "colorchoice"
@@ -494,6 +518,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "embedded-io"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef1a6892d9eef45c8fa6b9e0086428a2cca8491aca8f787c534a3d6d0bcb3ced"
+
+[[package]]
+name = "embedded-io"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
+
+[[package]]
 name = "enumflags2"
 version = "0.7.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -536,6 +572,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1a05365e3b1c6d1650318537c7460c6923f1abdd272ad6842baa2b509957a06"
 dependencies = [
  "num-traits",
+ "serde",
 ]
 
 [[package]]
@@ -1130,7 +1167,6 @@ dependencies = [
  "bitflags",
  "block2",
  "dispatch2",
- "libc",
  "objc2",
 ]
 
@@ -1285,6 +1321,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "plist"
+version = "1.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24b7d8d5181a0c291c2d97c98490da4bc3bd8968c4826523d80f6f5b04e60a0e"
+dependencies = [
+ "base64",
+ "indexmap",
+ "quick-xml 0.42.0",
+ "time",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1316,6 +1364,18 @@ name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "postcard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5431b3dcfdf6d1985c87d11f267a171c0dec0a8cd544c6727b747d36365f1fca"
+dependencies = [
+ "cobs",
+ "embedded-io 0.4.0",
+ "embedded-io 0.6.1",
+ "serde",
+]
 
 [[package]]
 name = "powerfmt"
@@ -1365,6 +1425,15 @@ name = "quick-xml"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
 dependencies = [
  "memchr",
 ]
@@ -1472,6 +1541,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustc-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1541,6 +1616,16 @@ checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
+]
+
+[[package]]
+name = "serde_bytes"
+version = "0.11.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5d440709e79d88e51ac01c4b72fc6cb7314017bb7da9eeff678aa94c10e3ea8"
+dependencies = [
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -1729,6 +1814,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "sugarplum-ipc"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "serde",
+ "serde_bytes",
+ "sugarplum-models",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sugarplum-keyboard"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "evdev",
+ "sugarplum-models",
+ "sugarplum-sys",
+ "thiserror 2.0.21",
+ "tracing",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-layer-readback"
+version = "0.1.0"
+dependencies = [
+ "euclid",
+ "rustc-hash",
+ "rustix 1.1.6",
+ "sugarplum-ipc",
+ "sugarplum-logging",
+ "sugarplum-models",
+ "sugarplum-sys",
+ "tracing",
+]
+
+[[package]]
 name = "sugarplum-logging"
 version = "0.1.0"
 dependencies = [
@@ -1739,10 +1862,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sugarplum-mach-relay"
+version = "0.1.0"
+dependencies = [
+ "derive_more",
+ "rustc-hash",
+ "sugarplum-ipc",
+ "sugarplum-logging",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-handshake",
+ "sugarplum-sys",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "sugarplum-models"
 version = "0.1.0"
 dependencies = [
  "bitflags",
+ "color",
  "derive_more",
  "euclid",
  "evdev",
@@ -1752,40 +1892,163 @@ dependencies = [
 ]
 
 [[package]]
-name = "sugarplum-protocol"
+name = "sugarplum-skylight-protocol"
 version = "0.1.0"
 dependencies = [
- "bitflags",
- "num_enum",
- "serde",
- "serde_json",
+ "color",
+ "euclid",
+ "rustc-hash",
  "sugarplum-models",
+ "sugarplum-skylight-protocol-backing",
+ "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-connection",
+ "sugarplum-skylight-protocol-displays",
+ "sugarplum-skylight-protocol-handshake",
+ "sugarplum-skylight-protocol-menu-bar",
+ "sugarplum-skylight-protocol-session",
+ "sugarplum-skylight-protocol-shmem",
+ "sugarplum-skylight-protocol-spaces",
+ "sugarplum-skylight-protocol-status-bar",
+ "sugarplum-skylight-protocol-surface",
+ "sugarplum-skylight-protocol-transaction",
+ "sugarplum-skylight-protocol-window",
  "thiserror 2.0.21",
- "uuid",
  "zerocopy",
 ]
 
 [[package]]
-name = "sugarplum-skylight"
+name = "sugarplum-skylight-protocol-backing"
 version = "0.1.0"
 dependencies = [
- "evdev",
  "sugarplum-models",
- "sugarplum-protocol",
- "sugarplum-sys",
- "tracing",
+ "sugarplum-skylight-protocol-base",
 ]
 
 [[package]]
-name = "sugarplum-skylight-ffi"
+name = "sugarplum-skylight-protocol-base"
 version = "0.1.0"
 dependencies = [
- "sugarplum-logging",
+ "bitflags",
+ "euclid",
+ "num_enum",
+ "plist",
  "sugarplum-models",
- "sugarplum-protocol",
- "sugarplum-skylight",
- "sugarplum-sys",
- "tracing",
+ "thiserror 2.0.21",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-connection"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "derive_more",
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-session",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-displays"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "derive_more",
+ "euclid",
+ "num_enum",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "thiserror 2.0.21",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-handshake"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-menu-bar"
+version = "0.1.0"
+dependencies = [
+ "color",
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-session"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-shmem"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-spaces"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-status-bar"
+version = "0.1.0"
+dependencies = [
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-surface"
+version = "0.1.0"
+dependencies = [
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-transaction"
+version = "0.1.0"
+dependencies = [
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-window"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-transaction",
+ "zerocopy",
 ]
 
 [[package]]
@@ -1793,20 +2056,19 @@ name = "sugarplum-sys"
 version = "0.1.0"
 dependencies = [
  "block2",
- "cc",
  "dispatch2",
+ "euclid",
  "libc",
  "mach2",
  "memmap2",
- "num_enum",
  "objc2",
- "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-quartz-core",
  "sugarplum-models",
  "thiserror 2.0.21",
+ "zerocopy",
 ]
 
 [[package]]
@@ -1817,13 +2079,16 @@ dependencies = [
  "calloop",
  "clap",
  "directories",
+ "euclid",
  "memmap2",
  "png",
+ "rustc-hash",
  "rustix 1.1.6",
  "smithay",
+ "sugarplum-ipc",
  "sugarplum-logging",
  "sugarplum-models",
- "sugarplum-protocol",
+ "sugarplum-skylight-protocol",
  "sugarplum-windowserver-base",
  "tracing",
 ]
@@ -1832,12 +2097,20 @@ dependencies = [
 name = "sugarplum-windowserver-base"
 version = "0.1.0"
 dependencies = [
+ "color",
+ "derive_more",
  "euclid",
  "evdev",
+ "rustc-hash",
+ "serde_json",
+ "sugarplum-ipc",
+ "sugarplum-keyboard",
  "sugarplum-models",
- "sugarplum-protocol",
+ "sugarplum-skylight-protocol",
+ "sugarplum-sys",
+ "thiserror 2.0.21",
  "tracing",
- "uuid",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2124,7 +2397,6 @@ checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
  "getrandom",
  "js-sys",
- "serde_core",
  "wasm-bindgen",
 ]
 
@@ -2337,7 +2609,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "338e30461b3a2b67d70eb30a6d89f8e0c93a833e07d2ae89085cd070c4a00ac0"
 dependencies = [
  "proc-macro2",
- "quick-xml",
+ "quick-xml 0.41.0",
  "quote",
 ]
 

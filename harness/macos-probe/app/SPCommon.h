@@ -23,6 +23,16 @@ void SPRegisterCoreCommands(SPServer *server);
 void SPRegisterQueryCommands(SPServer *server);
 void SPRegisterInputCommands(SPServer *server);
 void SPRegisterScenarioCommands(SPServer *server);
+void SPRegisterResetCommands(SPServer *server);   // close_windows, input_reset, input_source
+void SPRegisterStateCommands(SPServer *server);   // also installs the mouse-down and activation logs (main thread)
+void SPRegisterOrderingCommands(SPServer *server); // raw SkyLight ordering and transaction tests (also installs the all-events monitor)
+// CGWindowListCopyWindowInfo entries in stacking order: the on-screen windows front to back (the order of
+// kCGWindowListOptionOnScreenOnly; kCGWindowListOptionAll is NOT in stacking order), each with "sp_z" (0 = frontmost),
+// then, when `all`, the windows only the All list has (off screen) with "sp_z" NSNull, in the order reported.
+// pid > 0 keeps only that process's windows (z still counts every on-screen window).
+NSArray<NSDictionary *> *SPWindowListOrdered(BOOL all, int pid);
+extern NSString *const SPWindowOrderNote;
+void SPStatusItemActionBump(void);                // the status item button's action counts itself here
 
 NSDictionary *SPError(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 // Converts an NS/CF object graph into something NSJSONSerialization accepts (data -> hex string,

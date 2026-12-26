@@ -1,6 +1,6 @@
 // SugarplumProbe: `test` scenarios the probe stages on itself so a tracer or screenshot can observe
 // how AppKit/HIToolbox talk to WindowServer. Request: {"cmd":"test","scenario":NAME,...}.
-//   activate, window, menubar_titles, sheet, modal, popup_menu, close
+//   activate, window, panel, tooltip, status_item, close_key, menubar_titles, sheet, modal, popup_menu, close
 // Every reply carries `windows` (this process's CGWindows after the step) and `new_windows` (the
 // ones that appeared during it). Coordinates are global points, origin top-left.
 #import "SPCommon.h"
@@ -13,6 +13,17 @@ static NSAlert *gSheetAlert;
 static NSWindow *gSheetParent;
 static NSMenu *gPopupMenu;
 static BOOL gModalActive;
+static NSStatusItem *gStatusItem;
+
+@interface SPStatusTarget : NSObject
+- (void)statusAction:(id)sender;
+@end
+@implementation SPStatusTarget
+- (void)statusAction:(id)sender {
+    SPStatusItemActionBump();
+}
+@end
+static SPStatusTarget *gStatusTarget;
 
 static NSArray *ownWindows(void) {
     NSArray *src = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID));
@@ -92,6 +103,39 @@ static NSMenu *buildMenu(NSArray<NSString *> *titles) {
     return main;
 }
 
+// A rect in global top-left points from an AppKit screen rect (bottom-left origin).
+static NSDictionary *topLeftRect(NSRect r) {
+    return @{@"x": @(r.origin.x), @"y": @(primaryHeight() - NSMaxY(r)), @"w": @(r.size.width), @"h": @(r.size.height)};
+}
+
+static NSPanel *makePanel(NSDictionary *req) {
+    if (!gTestWindows) gTestWindows = [NSMutableArray array];
+    NSUInteger mask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable;
+    if (SPBool(req, @"nonactivating", NO)) mask |= NSWindowStyleMaskNonactivatingPanel;
+    NSPanel *p = [[NSPanel alloc] initWithContentRect:frameFrom(req, NSMakeRect(780, 160, 300, 160))
+                                            styleMask:mask backing:NSBackingStoreBuffered defer:NO];
+    p.title = SPStr(req, @"title") ?: @"Sugarplum Test Panel";
+    p.releasedWhenClosed = NO;
+    p.floatingPanel = SPBool(req, @"floating", YES);
+    p.becomesKeyOnlyIfNeeded = SPBool(req, @"becomes_key_only_if_needed", NO);
+    p.hidesOnDeactivate = SPBool(req, @"hides_on_deactivate", NO);
+    NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(20, 100, 240, 24)];
+    field.editable = YES;
+    field.bezeled = YES;
+    [p.contentView addSubview:field];
+    NSButton *button = [NSButton buttonWithTitle:@"Button" target:nil action:nil];
+    button.frame = NSMakeRect(20, 50, 120, 28);
+    [p.contentView addSubview:button];
+    [p makeKeyAndOrderFront:nil];
+    [gTestWindows addObject:p];
+    return p;
+}
+
+static void removeStatusItem(void) {
+    if (gStatusItem) [NSStatusBar.systemStatusBar removeStatusItem:gStatusItem];
+    gStatusItem = nil;
+}
+
 static void closeAll(void) {
     if (gModalActive) [NSApp abortModal];
     [gPopupMenu cancelTracking];
@@ -100,6 +144,7 @@ static void closeAll(void) {
     gSheetParent = nil;
     for (NSWindow *w in gTestWindows) [w close];
     [gTestWindows removeAllObjects];
+    removeStatusItem();
 }
 
 static void replyLater(double delay, SPReply reply, NSSet *before, NSDictionary *(^base)(void)) {
@@ -136,6 +181,54 @@ static void runScenario(NSDictionary *req, SPReply reply) {
         NSWindow *w = makeTestWindow(req);
         if (SPBool(req, @"activate", YES)) [NSApp activateIgnoringOtherApps:YES];
         replyLater(settle, reply, before, ^{ return @{@"scenario": name, @"window_number": @(w.windowNumber)}; });
+    } else if ([name isEqual:@"panel"]) {
+        NSPanel *p = makePanel(req);
+        if (SPBool(req, @"activate", YES)) [NSApp activateIgnoringOtherApps:YES];
+        replyLater(settle, reply, before, ^{
+            return @{@"scenario": name, @"panel_window_number": @(p.windowNumber), @"level": @(p.level)};
+        });
+    } else if ([name isEqual:@"tooltip"]) {
+        NSWindow *w = makeTestWindow(req);
+        NSButton *button = [NSButton buttonWithTitle:@"Hover me" target:nil action:nil];
+        NSSize cs = [w.contentView bounds].size;
+        button.frame = NSMakeRect(MAX(0, (cs.width - 200) / 2), MAX(0, (cs.height - 60) / 2), 200, 60);
+        button.toolTip = @"Sugarplum tooltip";
+        [w.contentView addSubview:button];
+        if (SPBool(req, @"activate", YES)) [NSApp activateIgnoringOtherApps:YES];
+        replyLater(settle, reply, before, ^{
+            NSRect r = [w convertRectToScreen:[button convertRect:button.bounds toView:nil]];
+            return @{@"scenario": name, @"window_number": @(w.windowNumber),
+                     @"tooltip_target": @{@"x": @(NSMidX(r)), @"y": @(primaryHeight() - NSMidY(r))}};
+        });
+    } else if ([name isEqual:@"status_item"]) {
+        removeStatusItem();
+        gStatusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+        gStatusItem.button.title = @"SP";
+        if (SPBool(req, @"menu", NO)) {
+            NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Status"];
+            for (NSString *t in @[@"One", @"Two"]) [menu addItemWithTitle:t action:@selector(noop:) keyEquivalent:@""];
+            gStatusItem.menu = menu;
+        } else {
+            if (!gStatusTarget) gStatusTarget = [[SPStatusTarget alloc] init];
+            gStatusItem.button.target = gStatusTarget;
+            gStatusItem.button.action = @selector(statusAction:);
+        }
+        if (SPBool(req, @"activate", NO)) [NSApp activateIgnoringOtherApps:YES];
+        replyLater(settle, reply, before, ^{
+            NSWindow *sw = gStatusItem.button.window;
+            return @{@"scenario": name, @"status_window_number": sw ? @(sw.windowNumber) : (id)[NSNull null],
+                     @"status_frame": sw ? topLeftRect(sw.frame) : (id)[NSNull null]};
+        });
+    } else if ([name isEqual:@"close_key"]) {
+        NSWindow *k = NSApp.keyWindow;
+        NSInteger closed = k ? k.windowNumber : 0;
+        [k close];
+        if (k) [gTestWindows removeObject:k];
+        replyLater(settle, reply, before, ^{
+            return @{@"scenario": name, @"closed_window_number": closed ? @(closed) : (id)[NSNull null],
+                     @"key_window": NSApp.keyWindow ? @(NSApp.keyWindow.windowNumber) : (id)[NSNull null],
+                     @"main_window": NSApp.mainWindow ? @(NSApp.mainWindow.windowNumber) : (id)[NSNull null]};
+        });
     } else if ([name isEqual:@"menubar_titles"]) {
         NSArray *titles = [req[@"titles"] isKindOfClass:[NSArray class]] ? req[@"titles"] : @[@"Alpha", @"Beta", @"Gamma"];
         NSApp.mainMenu = buildMenu(titles);
@@ -168,6 +261,7 @@ static void runScenario(NSDictionary *req, SPReply reply) {
         gModalActive = NO;
     } else if ([name isEqual:@"popup_menu"]) {
         double seconds = SPNum(req, @"menu_seconds", 6);
+        if (SPBool(req, @"activate", NO)) [NSApp activateIgnoringOtherApps:YES];
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Popup"];
         for (NSString *t in @[@"First", @"Second", @"Third"]) [menu addItemWithTitle:t action:@selector(noop:) keyEquivalent:@""];
         gPopupMenu = menu;
@@ -180,7 +274,7 @@ static void runScenario(NSDictionary *req, SPReply reply) {
         closeAll();
         replyLater(0.2, reply, before, ^{ return @{@"scenario": name}; });
     } else {
-        reply(SPError(@"unknown scenario %@ (activate window menubar_titles sheet modal popup_menu close)", name ?: @"(none)"));
+        reply(SPError(@"unknown scenario %@ (activate window panel tooltip status_item close_key menubar_titles sheet modal popup_menu close)", name ?: @"(none)"));
     }
 }
 

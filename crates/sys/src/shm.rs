@@ -3,6 +3,7 @@
 use memmap2::{MmapMut, MmapOptions};
 use std::cell::UnsafeCell;
 use std::fs::OpenOptions;
+use std::hash::Hasher;
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
@@ -129,6 +130,11 @@ impl Pixels {
         let map = unsafe { &*mapping.get() };
         let length = self.bytes.min(map.len());
         self.drawn()[..length] != map[..length]
+    }
+
+    /// Feed the drawing buffer to `hasher`, to tell one frame from the next without keeping it.
+    pub fn hash_drawn(&self, hasher: &mut impl Hasher) {
+        hasher.write(self.drawn());
     }
 
     const fn drawn(&self) -> &[u8] {

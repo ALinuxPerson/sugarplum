@@ -12,21 +12,24 @@ use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend};
 use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::WindowAttributes;
 use smithay::utils::{Physical, Point, Transform};
-use sugarplum_models::ScreenshotError;
+use sugarplum_models::{DisplayScale, ScreenshotError};
+use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{Config, FADE_STEP, Input, WindowServer};
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
 use crate::ipc::IpcServer;
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, SceneRenderer};
 use crate::screenshot::{self, Failure};
 
 struct State {
     compositor: Compositor,
     backend: WinitGraphicsBackend<GlesRenderer>,
-    scene: Scene<GlesTexture>,
+    scene: SceneRenderer<GlesTexture>,
     layout: Layout,
     pointer: Option<Point<f64, Physical>>,
+    /// Whether the host's cursor is hidden over our window, because an app hides it. The cursor is the host's to draw.
+    cursor_hidden: bool,
     screenshot_dir: PathBuf,
     needs_redraw: bool,
     last_redraw: Instant,
@@ -34,12 +37,13 @@ struct State {
     failure: Option<anyhow::Error>,
     signal: LoopSignal,
     handle: LoopHandle<'static, State>,
-    /// Whether the timer that steps window fades is armed. It is only while one runs.
+    /// Whether the timer that steps window fades is armed. It is only while one runs or a front app report waits.
     fade_timer: bool,
 }
 
 pub fn run(
     mut config: Config,
+    session_user: SessionUser,
     scale: Option<u32>,
     ipc: IpcServer,
     screenshot_dir: &Path,
@@ -59,11 +63,11 @@ pub fn run(
     let (backend, events) = winit::init_from_attributes::<GlesRenderer>(attributes)
         .map_err(|error| anyhow::anyhow!("could not start the winit backend: {error}"))?;
     let host_scale = backend.scale_factor();
-    config.scale = scale.unwrap_or_else(|| scene::backing_scale(host_scale));
-    let backing_scale = config.scale;
+    config.scale = scale.map_or_else(|| scene::backing_scale(host_scale), DisplayScale::new);
+    let backing_scale = config.scale.get();
     let layout = Layout::at_scale(backend.window_size(), desktop, host_scale);
-    let server = WindowServer::new(config, Mappings::default());
-    let compositor = Compositor::new(server, ipc);
+    let server = WindowServer::new(config, session_user, Mappings::default());
+    let compositor = Compositor::new(server, ipc, screenshot_dir.to_path_buf());
 
     handle
         .insert_source(events, |event, _, state| state.on_winit(event))
@@ -95,9 +99,10 @@ pub fn run(
     let mut state = State {
         compositor,
         backend,
-        scene: Scene::default(),
+        scene: SceneRenderer::default(),
         layout,
         pointer: None,
+        cursor_hidden: false,
         screenshot_dir: screenshot_dir.to_path_buf(),
         needs_redraw: true,
         last_redraw: Instant::now(),
@@ -150,7 +155,7 @@ impl State {
                 self.signal.stop();
             }
             WinitEvent::Focus(false) => {
-                let _ = self.compositor.input(Input::ReleaseAll);
+                self.needs_redraw |= self.compositor.input(Input::ReleaseAll).redraw;
             }
             WinitEvent::Input(event) => {
                 let layout = self.refresh_layout();
@@ -169,12 +174,12 @@ impl State {
         }
     }
 
-    /// Step the fades one frame, and keep stepping while any runs.
+    /// Step the fades one frame, and keep stepping while any runs or a front app report waits.
     fn fade_step(&mut self) -> TimeoutAction {
         if self.compositor.tick() {
             self.needs_redraw = true;
         }
-        if self.compositor.server.fading() {
+        if self.compositor.needs_ticks() {
             TimeoutAction::ToDuration(FADE_STEP)
         } else {
             self.fade_timer = false;
@@ -182,10 +187,10 @@ impl State {
         }
     }
 
-    /// Arm the timer that steps fades, when one has begun and none is armed. The loop is otherwise
-    /// event driven, so nothing ticks when no window fades.
+    /// Arm the timer that steps fades and ends the wait for a front app report, when either has begun and none
+    /// is armed. The loop is otherwise event driven, so nothing ticks at other times.
     fn arm_fade_timer(&mut self) {
-        if self.fade_timer || !self.compositor.server.fading() {
+        if self.fade_timer || !self.compositor.needs_ticks() {
             return;
         }
         self.fade_timer = true;
@@ -202,6 +207,7 @@ impl State {
     /// Act on what the dispatched events left to do.
     fn after_dispatch(&mut self) {
         self.service_screenshots();
+        self.follow_cursor();
         if self.needs_redraw {
             // winit answers with [`WinitEvent::Redraw`] once the host
             // compositor is ready for another frame.
@@ -209,6 +215,15 @@ impl State {
         }
         self.arm_fade_timer();
         self.compositor.flush();
+    }
+
+    /// Hide or show the host's cursor over our window, as the server's is.
+    fn follow_cursor(&mut self) {
+        let hidden = self.compositor.server.cursor_position().is_none();
+        if hidden != self.cursor_hidden {
+            self.cursor_hidden = hidden;
+            self.backend.window().set_cursor_visible(!hidden);
+        }
     }
 
     /// Returns how long to wait before the next call.
@@ -261,7 +276,7 @@ impl State {
                 ))
             } else {
                 let server = &mut self.compositor.server;
-                let cursor = request.wants_cursor().then(|| server.pointer_position());
+                let cursor = server.cursor_position().filter(|_| request.wants_cursor());
                 screenshot::render_desktop(self.backend.renderer(), &mut self.scene, server, cursor)
             };
             screenshot::complete(

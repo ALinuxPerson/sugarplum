@@ -54,6 +54,23 @@ void trace_ret_void(trace_call *c);
 void trace_extra_raw(trace_call *c, const char *key, const char *json);
 void trace_end(trace_call *c);
 
+// ---- generic (prototype-independent) wrappers, see trace_generic.c ----
+// True when the tracer is enabled and this thread is not inside our own code.
+bool trace_active(void);
+// True when the filter (allow list) and the skip list let `fn` through.
+bool trace_fn_allowed(const char *fn);
+// Per-function cap on logged calls of generic wrappers (0 = unlimited).
+uint64_t trace_max_calls(void);
+// Like trace_begin without the gate checks (the caller already made them).
+void trace_begin_pre(trace_call *c, const char *fn);
+// Like trace_end; `skip` frames of the backtrace (counted from the function that called
+// trace_end_skip, itself included) are dropped.
+void trace_end_skip(trace_call *c, int skip);
+// Writes one line with the standard header and `"args":<args_json>` (a JSON object).
+void trace_emit_record(const char *fn, const char *args_json);
+// Called once from the constructor, after the environment is read; implemented by trace_generic.c.
+void sp_generic_init(void);
+
 // Thread-local guard around our own code (so nothing we call is traced recursively).
 void trace_guard_enter(void);
 void trace_guard_leave(void);

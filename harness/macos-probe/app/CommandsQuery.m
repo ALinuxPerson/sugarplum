@@ -6,13 +6,59 @@
 #import <ImageIO/ImageIO.h>
 #import <CoreServices/CoreServices.h>
 
-static NSArray *windowList(BOOL all) {
-    CGWindowListOption opt = all ? kCGWindowListOptionAll : kCGWindowListOptionOnScreenOnly;
-    CFArrayRef raw = CGWindowListCopyWindowInfo(opt, kCGNullWindowID);
-    NSArray *src = CFBridgingRelease(raw);
+// detail adds, from SkyLight on the main connection (null plus *_error when a call fails): level, tags
+// ("0x..." of the first 64 tag bits) and ordered_in. `z` is the stacking position among on-screen windows (0 = front, null = off screen); `index` is the position in the reply.
+static void addDetail(NSMutableDictionary *e, uint32_t wid) {
+    int cid = SLSMainConnectionID();
+    int32_t level = 0;
+    int err = SLSGetWindowLevel(cid, wid, &level);
+    e[@"level"] = err ? [NSNull null] : @(level);
+    if (err) e[@"level_error"] = @(err);
+    uint64_t tags = 0;
+    err = SLSGetWindowTags(cid, wid, &tags, 64);
+    e[@"tags"] = err ? [NSNull null] : [NSString stringWithFormat:@"0x%llx", (unsigned long long)tags];
+    if (err) e[@"tags_error"] = @(err);
+    uint8_t ordered = 0;
+    err = SLSWindowIsOrderedIn(cid, wid, &ordered);
+    e[@"ordered_in"] = err ? [NSNull null] : @(ordered != 0);
+    if (err) e[@"ordered_in_error"] = @(err);
+}
+
+NSString *const SPWindowOrderNote = @"windows with z are front to back; windows with z null are off screen and unordered";
+
+NSArray<NSDictionary *> *SPWindowListOrdered(BOOL all, int pid) {
+    NSArray *onscreen = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+    NSMutableArray *out = [NSMutableArray array];
+    NSMutableSet *seen = [NSMutableSet set];
+    NSUInteger z = 0;
+    for (NSDictionary *w in onscreen) {
+        [seen addObject:w[(id)kCGWindowNumber] ?: @0];
+        NSUInteger thisZ = z++;
+        if (pid > 0 && [w[(id)kCGWindowOwnerPID] intValue] != pid) continue;
+        NSMutableDictionary *e = [w mutableCopy];
+        e[@"sp_z"] = @(thisZ);
+        [out addObject:e];
+    }
+    if (all) {
+        NSArray *everything = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID));
+        for (NSDictionary *w in everything) {
+            if ([seen containsObject:w[(id)kCGWindowNumber] ?: @0]) continue;
+            if (pid > 0 && [w[(id)kCGWindowOwnerPID] intValue] != pid) continue;
+            NSMutableDictionary *e = [w mutableCopy];
+            e[@"sp_z"] = [NSNull null];
+            [out addObject:e];
+        }
+    }
+    return out;
+}
+
+static NSArray *windowList(BOOL all, BOOL detail) {
+    NSArray *src = SPWindowListOrdered(all, 0);
     NSMutableArray *out = [NSMutableArray array];
     for (NSDictionary *w in src) {
         NSMutableDictionary *e = [NSMutableDictionary dictionary];
+        e[@"index"] = @(out.count);
+        e[@"z"] = w[@"sp_z"];
         e[@"number"] = w[(id)kCGWindowNumber] ?: [NSNull null];
         e[@"owner_pid"] = w[(id)kCGWindowOwnerPID] ?: [NSNull null];
         e[@"owner_name"] = w[(id)kCGWindowOwnerName] ?: [NSNull null];
@@ -24,6 +70,7 @@ static NSArray *windowList(BOOL all) {
         e[@"sharing_state"] = w[(id)kCGWindowSharingState] ?: [NSNull null];
         e[@"name"] = w[(id)kCGWindowName] ?: [NSNull null];
         e[@"memory"] = w[(id)kCGWindowMemoryUsage] ?: [NSNull null];
+        if (detail && w[(id)kCGWindowNumber]) addDetail(e, [w[(id)kCGWindowNumber] unsignedIntValue]);
         [out addObject:e];
     }
     return out;
@@ -130,8 +177,8 @@ static NSDictionary *menubarState(void) {
 
 void SPRegisterQueryCommands(SPServer *server) {
     [server registerCommand:@"windows" queue:SPQueueBackground handler:^(NSDictionary *req, SPReply reply) {
-        NSArray *w = windowList(SPBool(req, @"all", NO));
-        reply(@{@"count": @(w.count), @"windows": w});
+        NSArray *w = windowList(SPBool(req, @"all", NO), SPBool(req, @"detail", NO));
+        reply(@{@"count": @(w.count), @"order_note": SPWindowOrderNote, @"windows": w});
     }];
     [server registerCommand:@"capture" queue:SPQueueBackground handler:^(NSDictionary *req, SPReply reply) {
         reply(captureWindow(req));

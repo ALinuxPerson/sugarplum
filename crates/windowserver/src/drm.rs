@@ -31,7 +31,8 @@ use smithay::reexports::input::Libinput;
 use smithay::reexports::input::event::pointer::ButtonState;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
-use sugarplum_models::{DesktopPoint, ScreenshotError, XkbKeycode};
+use sugarplum_models::{DesktopPoint, DisplayScale, ScreenshotError, XkbKeycode};
+use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{
     Config, FADE_STEP, Hotkey, Input, ScreenshotRequest, WindowServer, is_modifier,
 };
@@ -39,7 +40,7 @@ use sugarplum_windowserver_base::{
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
 use crate::ipc::IpcServer;
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, SceneRenderer};
 use crate::screenshot::{self, Failure};
 
 /// The transform that puts (0, 0) at the top left of the scanout buffer. A dmabuf render target
@@ -51,7 +52,7 @@ type Surface = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
 struct State {
     compositor: Compositor,
     renderer: GlesRenderer,
-    scene: Scene<GlesTexture>,
+    scene: SceneRenderer<GlesTexture>,
     surface: Surface,
     drm: DrmDevice,
     session: LibSeatSession,
@@ -67,7 +68,7 @@ struct State {
     exit: Option<String>,
     signal: LoopSignal,
     handle: LoopHandle<'static, State>,
-    /// Whether the timer that steps window fades is armed. It is only while one runs.
+    /// Whether the timer that steps window fades is armed. It is only while one runs or a front app report waits.
     fade_timer: bool,
 }
 
@@ -80,6 +81,7 @@ struct Output {
 
 pub fn run(
     mut config: Config,
+    session_user: SessionUser,
     scale: Option<u32>,
     ipc: IpcServer,
     screenshot_dir: &Path,
@@ -204,7 +206,7 @@ pub fn run(
     let (mode_w, mode_h) = output.mode.size();
     let output_size = Size::from((i32::from(mode_w), i32::from(mode_h)));
     let layout = Layout::fit(output_size, desktop);
-    config.scale = scale.unwrap_or_else(|| scene::backing_scale(layout.scale));
+    config.scale = scale.map_or_else(|| scene::backing_scale(layout.scale), DisplayScale::new);
     tracing::info!(
         "drm backend device={} connector={} mode={}x{}@{} crtc={} scale={} backing_scale={} offset={},{}",
         gpu.display(),
@@ -214,15 +216,15 @@ pub fn run(
         output.mode.vrefresh(),
         u32::from(output.crtc),
         layout.scale,
-        config.scale,
+        config.scale.get(),
         layout.offset.x,
         layout.offset.y
     );
 
-    let mut server = WindowServer::new(config, Mappings::default());
+    let mut server = WindowServer::new(config, session_user, Mappings::default());
     let center = DesktopPoint::new(desktop.width as i32 / 2, desktop.height as i32 / 2);
     server.place_pointer(center);
-    let compositor = Compositor::new(server, ipc);
+    let compositor = Compositor::new(server, ipc, screenshot_dir.to_path_buf());
 
     let drm_surface = drm.create_surface(output.crtc, output.mode, &[output.connector])?;
     let allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
@@ -268,7 +270,7 @@ pub fn run(
     let mut state = State {
         compositor,
         renderer,
-        scene: Scene::default(),
+        scene: SceneRenderer::default(),
         surface,
         drm,
         session: session.clone(),
@@ -310,12 +312,12 @@ impl State {
         self.signal.stop();
     }
 
-    /// Step the fades one frame, and keep stepping while any runs.
+    /// Step the fades one frame, and keep stepping while any runs or a front app report waits.
     fn fade_step(&mut self) -> TimeoutAction {
         if self.compositor.tick() {
             self.needs_redraw = true;
         }
-        if self.compositor.server.fading() {
+        if self.compositor.needs_ticks() {
             TimeoutAction::ToDuration(FADE_STEP)
         } else {
             self.fade_timer = false;
@@ -323,10 +325,10 @@ impl State {
         }
     }
 
-    /// Arm the timer that steps fades, when one has begun and none is armed. The loop is otherwise
-    /// event driven, so nothing ticks when no window fades.
+    /// Arm the timer that steps fades and ends the wait for a front app report, when either has begun and none
+    /// is armed. The loop is otherwise event driven, so nothing ticks at other times.
     fn arm_fade_timer(&mut self) {
-        if self.fade_timer || !self.compositor.server.fading() {
+        if self.fade_timer || !self.compositor.needs_ticks() {
             return;
         }
         self.fade_timer = true;
@@ -371,7 +373,7 @@ impl State {
                 self.needs_redraw = true;
             } else {
                 let server = &mut self.compositor.server;
-                let cursor = request.wants_cursor().then(|| server.pointer_position());
+                let cursor = server.cursor_position().filter(|_| request.wants_cursor());
                 let result =
                     screenshot::render_desktop(&mut self.renderer, &mut self.scene, server, cursor);
                 self.complete_screenshot(&request, "desktop", result);
@@ -412,7 +414,7 @@ impl State {
                 &self.scene,
                 server,
                 &self.layout,
-                Some(server.pointer_position()),
+                server.cursor_position(),
             )?;
             frame.finish()?
         };

@@ -8,11 +8,10 @@ use smithay::backend::renderer::gles::{GlesRenderer, GlesTarget, GlesTexture};
 use smithay::backend::renderer::{Bind, ExportMem, Frame, Offscreen, Renderer, TextureFilter};
 use smithay::utils::{Buffer, Physical, Rectangle, Size, Transform};
 use sugarplum_models::{DesktopPoint, ScreenshotError};
-use sugarplum_windowserver_base::ScreenshotRequest;
+use sugarplum_windowserver_base::{ScreenshotRequest, WindowServer};
 
 use crate::compositor::{Compositor, Mappings};
-use crate::scene::{self, Layout, Scene, physical_size};
-use sugarplum_windowserver_base::WindowServer;
+use crate::scene::{self, Layout, SceneRenderer, physical_size};
 
 /// `glReadPixels` returns the row at GL y = 0 first. Smithay's `Transform::Normal` projection puts
 /// the top of the logical image on that row (the same memory layout scanout expects), so the
@@ -83,7 +82,7 @@ pub fn write_png(dir: &Path, name: &str, shot: &Shot) -> Result<PathBuf, Failure
     fs::create_dir_all(dir)
         .map_err(|e| Failure::new(ScreenshotError::Write, format!("create dir: {e}")))?;
     let path = dir.join(name);
-    let temp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let temp = dir.join(format!(".screenshot-{}.tmp", std::process::id()));
     fs::write(&temp, &bytes)
         .map_err(|e| Failure::new(ScreenshotError::Write, format!("write: {e}")))?;
     fs::rename(&temp, &path).map_err(|e| {
@@ -101,8 +100,8 @@ pub fn complete(
     mode: &str,
     result: Result<Shot, Failure>,
 ) {
-    let written =
-        result.and_then(|shot| write_png(dir, &request.name, &shot).map(|p| (p, shot.size)));
+    let written = result
+        .and_then(|shot| write_png(dir, request.name.as_str(), &shot).map(|p| (p, shot.size)));
     match written {
         Ok((path, size)) => {
             tracing::info!(
@@ -111,7 +110,7 @@ pub fn complete(
                 size.0,
                 size.1
             );
-            compositor.complete_screenshot(request, Ok(()), size);
+            compositor.complete_screenshot(request, Ok(size.into()));
         }
         Err(failure) => {
             tracing::warn!(
@@ -119,7 +118,7 @@ pub fn complete(
                 request.name,
                 failure.message
             );
-            compositor.complete_screenshot(request, Err(failure.code), (0, 0));
+            compositor.complete_screenshot(request, Err(failure.code));
         }
     }
 }
@@ -147,7 +146,7 @@ pub fn read_framebuffer(
 /// Render the desktop at its backing scale into an offscreen texture and read it back.
 pub fn render_desktop(
     renderer: &mut GlesRenderer,
-    scene: &mut Scene<GlesTexture>,
+    scene: &mut SceneRenderer<GlesTexture>,
     server: &mut WindowServer<Mappings>,
     cursor_at: Option<DesktopPoint>,
 ) -> Result<Shot, Failure> {

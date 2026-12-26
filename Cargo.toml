@@ -1,52 +1,95 @@
 [workspace]
-members = ["crates/*"]
+members = [
+    "crates/ipc",
+    "crates/keyboard",
+    "crates/layer-readback",
+    "crates/logging",
+    "crates/mach-relay",
+    "crates/models",
+    "crates/skylight-protocol/backing",
+    "crates/skylight-protocol/base",
+    "crates/skylight-protocol/connection",
+    "crates/skylight-protocol/displays",
+    "crates/skylight-protocol/handshake",
+    "crates/skylight-protocol/menu-bar",
+    "crates/skylight-protocol/meta",
+    "crates/skylight-protocol/session",
+    "crates/skylight-protocol/shmem",
+    "crates/skylight-protocol/spaces",
+    "crates/skylight-protocol/status-bar",
+    "crates/skylight-protocol/surface",
+    "crates/skylight-protocol/transaction",
+    "crates/skylight-protocol/window",
+    "crates/sys",
+    "crates/windowserver",
+    "crates/windowserver-base",
+]
 resolver = "3"
 
 [workspace.package]
+version = "0.1.0"
 edition = "2024"
 license = "MPL-2.0"
 
 [workspace.dependencies]
+sugarplum-ipc = { path = "crates/ipc" }
+sugarplum-keyboard = { path = "crates/keyboard" }
+sugarplum-layer-readback = { path = "crates/layer-readback" }
 sugarplum-logging = { path = "crates/logging" }
+sugarplum-mach-relay = { path = "crates/mach-relay" }
 sugarplum-models = { path = "crates/models" }
-sugarplum-protocol = { path = "crates/protocol" }
-sugarplum-skylight = { path = "crates/skylight" }
-sugarplum-skylight-ffi = { path = "crates/skylight-ffi" }
-sugarplum-sys = { path = "crates/sys" }
+sugarplum-skylight-protocol = { path = "crates/skylight-protocol/meta" }
+sugarplum-skylight-protocol-backing = { path = "crates/skylight-protocol/backing" }
+sugarplum-skylight-protocol-base = { path = "crates/skylight-protocol/base" }
+sugarplum-skylight-protocol-connection = { path = "crates/skylight-protocol/connection" }
+sugarplum-skylight-protocol-displays = { path = "crates/skylight-protocol/displays" }
+sugarplum-skylight-protocol-handshake = { path = "crates/skylight-protocol/handshake" }
+sugarplum-skylight-protocol-menu-bar = { path = "crates/skylight-protocol/menu-bar" }
+sugarplum-skylight-protocol-session = { path = "crates/skylight-protocol/session" }
+sugarplum-skylight-protocol-shmem = { path = "crates/skylight-protocol/shmem" }
+sugarplum-skylight-protocol-spaces = { path = "crates/skylight-protocol/spaces" }
+sugarplum-skylight-protocol-status-bar = { path = "crates/skylight-protocol/status-bar" }
+sugarplum-skylight-protocol-surface = { path = "crates/skylight-protocol/surface" }
+sugarplum-skylight-protocol-transaction = { path = "crates/skylight-protocol/transaction" }
+sugarplum-skylight-protocol-window = { path = "crates/skylight-protocol/window" }
+sugarplum-sys = { path = "crates/sys", default-features = false }
 sugarplum-windowserver = { path = "crates/windowserver" }
 sugarplum-windowserver-base = { path = "crates/windowserver-base" }
 
 anyhow = "1"
-bitflags = "2"
+bitflags = { version = "2", features = ["serde"] }
 block2 = "0.6"
 calloop = { version = "0.14", features = ["signals"] }
-cc = "1"
 clap = { version = "4", features = ["derive", "env"] }
-derive_more = { version = "2", features = ["debug", "display", "from", "into"] }
+color = "0.3.3"
+derive_more = { version = "2", features = ["as_ref", "debug", "display", "from", "into"] }
 directories = "6"
 dispatch2 = "0.3"
-euclid = "0.22"
+euclid = { version = "0.22", features = ["serde"] }
 evdev = "0.13"
 libc = "0.2"
 mach2 = "0.8"
 memmap2 = "0.9"
 num_enum = "0.7"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSApplicationScripting", "NSEvent", "NSGraphicsContext", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "objc2", "CFArray", "CFBase", "CFBundle", "CFCGTypes", "CFData", "CFDate", "CFDictionary", "CFMachPort", "CFNumber", "CFRunLoop", "CFString", "CFUUID"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGEventTypes", "CGImage"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSProcessInfo", "NSString"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "CFArray", "CFBase", "CFCGTypes", "CFData", "CFDictionary", "CFRunLoop", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGImage", "CGPath"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-graphics"] }
+plist = { version = "1.11", default-features = false }
 png = { version = "0.18", default-features = false }
+postcard = { version = "1.2", default-features = false, features = ["alloc"] }
+rustc-hash = "2"
 rustix = { version = "1.1", features = ["event", "time"] }
 serde = { version = "1", features = ["derive"] }
+serde_bytes = "0.11"
 serde_json = "1"
 smithay = { git = "https://github.com/Smithay/smithay", rev = "66ded2f19c47c6ac9f1f9ce131a66d641ef17b68", default-features = false, features = ["backend_drm", "backend_egl", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "backend_winit", "renderer_gl", "renderer_glow", "wayland_frontend"] }
 thiserror = "2"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-uuid = { version = "1", features = ["v4", "serde"] }
+uuid = { version = "1", features = ["v4"] }
 zerocopy = { version = "0.8", features = ["derive"] }
 
 [workspace.lints.rust]
@@ -58,6 +101,9 @@ unsafe_op_in_unsafe_fn = "warn"
 broken_intra_doc_links = "warn"
 
 [workspace.lints.clippy]
+allow_attributes_without_reason = "warn"
+disallowed_methods = "warn"
+disallowed_types = "warn"
 missing_const_for_fn = "warn"
 missing_errors_doc = "warn"
 missing_panics_doc = "warn"

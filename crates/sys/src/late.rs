@@ -1,4 +1,4 @@
-//! Late-bound symbols, so SkyLight loads before the frameworks it calls.
+//! Late-bound symbols, so a library loads before the frameworks it calls.
 
 use std::ffi::{CStr, c_void};
 use std::ptr::NonNull;
@@ -42,6 +42,7 @@ pub(crate) use late_bound;
 
 /// Resolve an exported pointer constant once, retrying after missing or nil values.
 /// The declaring module must only name process-lifetime pointer constants.
+#[cfg(feature = "frameworks")]
 macro_rules! late_constant {
     ($($name:ident = $symbol:literal;)*) => {
         $(
@@ -63,24 +64,25 @@ macro_rules! late_constant {
     };
 }
 
+#[cfg(feature = "frameworks")]
 pub(crate) use late_constant;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "frameworks"))]
 mod tests {
     use super::Unavailable;
 
     late_constant! {
-        common_modes = c"kCFRunLoopCommonModes";
+        srgb = c"kCGColorSpaceSRGB";
         missing = c"sugarplum_missing_test_constant";
     }
 
     #[test]
     fn pointer_constants_return_the_value_on_first_and_cached_lookups() {
-        // SAFETY: CoreFoundation initializes this exported constant before use.
-        let mode = unsafe { objc2_core_foundation::kCFRunLoopCommonModes }.expect("common modes");
-        let expected = std::ptr::from_ref(mode).cast_mut().cast();
+        // SAFETY: CoreGraphics initializes this exported constant before use.
+        let name = unsafe { objc2_core_graphics::kCGColorSpaceSRGB };
+        let expected = std::ptr::from_ref(name).cast_mut().cast();
         for _ in 0..2 {
-            assert_eq!(common_modes(), Ok(expected));
+            assert_eq!(srgb(), Ok(expected));
             assert_eq!(
                 missing(),
                 Err(Unavailable(c"sugarplum_missing_test_constant"))

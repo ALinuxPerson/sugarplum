@@ -28,6 +28,8 @@ file prefix-apple-desktop/System/x
 file prefix-apple-lsd/System/x
 file prefix-apple-lsd.workdir/x
 file prefix-mine/.keep
+file prefix-mixed-skylight/System/x
+file prefix-apple-skylight/System/x
 file check.AbC123/prefix/x
 file stage/darling.tar.zst
 file stage/SkyLight.pre69
@@ -55,9 +57,9 @@ echo 'bash -c bash sugarplum-vm-gc.sh --apply' >"$tmp/ps"
 bash "$here/sugarplum-vm-gc.sh" --apply >/dev/null
 gone logs/dock-20200101-000000.aaaaaa logs/native-events-20200101-000000.dddddd/incomplete-prefix \
     prefix-apple-desktop/var/log/libtrace_messages.log prefix-apple-desktop/var/log/asl/a.asl \
-    prefix-apple-lsd prefix-apple-lsd.workdir check.AbC123 stage/darling.tar.zst stage/SkyLight.pre69
+    prefix-apple-lsd prefix-apple-lsd.workdir prefix-mixed-skylight check.AbC123 stage/darling.tar.zst stage/SkyLight.pre69
 kept logs/dock-20200102-000000.bbbbbb logs/finder-20200101-000000.cccccc logs/native-events-20200101-000000.dddddd \
     logs/session-20200101-000000.eeeeee logs/session-20990101-000000.ffffff prefix-apple-desktop/System/x \
-    prefix-apple-desktop/var/log/apple-db.stderr prefix-mine stage/iokitd-patched stage/finder-images.txt media/dyld/cache
+    prefix-apple-desktop/var/log/apple-db.stderr prefix-mine prefix-apple-skylight/System/x stage/iokitd-patched stage/finder-images.txt media/dyld/cache
 [[ ! -e $tmp/tmp/sugarplum/surfaces/1-1.shm ]] || fail 'kept /tmp window file'
 echo 'sugarplum-vm-gc: OK'

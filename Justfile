@@ -4,17 +4,43 @@ set positional-arguments
 default:
     @just --list
 
-# Run offline checks: formatting, clippy, macOS tests, rustdoc, and Markdown links
+# Run offline checks: formatting, clippy, macOS tests, rustdoc, Cargo manifests, the docs of the MIG messages, Markdown links, and the harness tools' self-tests
 check:
     cargo fmt --all -- --check
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo clippy --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --all-targets -- -D warnings
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver
+    # Natively, to count the relay's port names: under Rosetta some appear that are not its own (#126).
+    AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test -p sugarplum-mach-relay --test relay
     RUSTDOCFLAGS="-D warnings" AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo doc --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --no-deps
+    python3 scripts/check-cargo-manifests.py --self-test
+    python3 scripts/check-cargo-manifests.py
+    python3 scripts/check-mig-docs.py --self-test
+    python3 scripts/check-mig-docs.py
     python3 scripts/check-md-links.py
+    python3 harness/tools/skylight-mig-table.py --self-test
+    python3 harness/tools/skylight-mig-table.py --check config/skylight-mig/20G1443.tsv
+    python3 harness/tools/skylight-mig-table.py --check-rust crates/skylight-protocol/base/src/table.rs
+    python3 harness/macos-probe/mig-samples.py --self-test
+    python3 harness/macos-probe/event-stream.py --self-test
+    python3 harness/macos-probe/mig-fixture.py --self-test
+    python3 harness/tools/symbolize-frames.py --self-test
+    python3 harness/tests/sugarplum-vm-input-latency.py --self-test
+    python3 harness/tests/sugarplum-vm-keyboard-layout.py --self-test
+    bash harness/tests/test-relay-harness.sh
+    bash harness/tests/test-sddm-session.sh
+    bash harness/tests/test-readiness.sh
+    bash harness/tests/test-icons.sh
+    bash harness/tests/test-vm-forward.sh
+    bash harness/tests/test-vm-current.sh
+    bash scripts/test-agent-lock.sh
 
 # Cross-compile the compositor for Debian x86_64 using OrbStack
 build-windowserver *args:
     bash scripts/build-windowserver.sh "$@"
+
+# The Linux tests of the compositor and its crates, run in a linux/amd64 container.
+test-linux:
+    bash scripts/build-windowserver.sh --test
 
 # Cross-build Darling using OrbStack
 build-darling *args:
@@ -28,11 +54,11 @@ build-overlays:
 extract-media +args:
     bash scripts/extract-media.sh "$@"
 
-# Build release binaries and deploy them to the VM's sugarplum session
+# Make the VM's files current and install them for the VM's sugarplum session
 deploy:
     harness/vm/vm-deploy.sh
 
-# Copy the test harness to the configured Debian VM
+# Build and copy to the VM whatever is out of date (vm-test does this itself)
 vm-stage:
     harness/vm/vm-stage.sh
 
@@ -52,7 +78,7 @@ vm-screenshot vm="debian" *args:
 vm-snapshot vm="debian" *args:
     harness/vm/vm-snapshot.sh --vm "$1" "${@:2}"
 
-# Run the paired TextEdit and Calculator native Wayland test on the configured VM
+# Run a VM test (default: paired) on the current tree, building and staging what is out of date first
 vm-test mode="paired":
     harness/vm/vm-test.sh "$1"
 
@@ -63,3 +89,7 @@ vm-bootstrap *args:
 # Build dist/dyld-cache-probe from the Darling volumes (does not rebuild Darling)
 build-dyld-probe *args:
     bash scripts/build-dyld-probe.sh "$@"
+
+# Use the Git hooks in scripts/git-hooks (once per clone; covers its worktrees): no commit while another AI agent holds the tree, or with MIG message docs out of shape
+install-git-hooks:
+    git config core.hooksPath scripts/git-hooks

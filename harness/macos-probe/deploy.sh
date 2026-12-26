@@ -26,8 +26,8 @@ fi
 
 "$vm_dir/vm-ssh.sh" --vm bigsur 'rm -rf ~/sugarplum-probe/SugarplumProbe.app; mkdir -p ~/sugarplum-probe/logs'
 "$vm_dir/vm-scp.sh" --vm bigsur -r "$build/SugarplumProbe.app" "$build/libsugarplum-trace.dylib" \
-    "$build/probectl.py" "$build/launch.sh" "$build/tcc.sh" vm:sugarplum-probe/
-"$vm_dir/vm-ssh.sh" --vm bigsur 'cd ~/sugarplum-probe && chmod +x launch.sh tcc.sh probectl.py &&
+    "$build/probectl.py" "$build/launch.sh" "$build/tcc.sh" "$build/scenario.sh" "$build/ws-activation.d" "$build/ws-ordering.d" "$build/ws-mig.d" "$build/client-transactions.d" "$build/key-translate.d" "$build/reset.sh" "$build/common.sh" vm:sugarplum-probe/
+"$vm_dir/vm-ssh.sh" --vm bigsur 'cd ~/sugarplum-probe && chmod +x launch.sh tcc.sh scenario.sh reset.sh probectl.py &&
     xattr -cr SugarplumProbe.app libsugarplum-trace.dylib &&
     codesign -f -s - --identifier org.sugarplum.probe SugarplumProbe.app &&
     codesign -f -s - libsugarplum-trace.dylib && ls -l'

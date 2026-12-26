@@ -35,10 +35,10 @@ SkyLight keeps state in each app process that Apple's WindowServer shares betwee
 
 WindowServer now allocates connection and window IDs, answers cross-process bounds, metadata and hit queries, decides window geometry, stacking and status-item placement, and owns the session’s Spaces model, keyboard modifiers, pointer position, mouse buttons, click counts and event timestamps. It sends the logical display mode at registration and reports the visible Dock bounds on request. See the [handoff](../HANDOFF.md) for verification.
 
-1. **Replies.** The [IPC protocol](../crates/protocol/src/lib.rs) carries synchronous query replies and geometry updates from the server.
+1. **Replies.** The [IPC protocol](../crates/ipc/src/lib.rs) carries synchronous query replies and geometry updates from the server.
 2. **Window registry.** Global window and connection IDs. Geometry, order, level, opacity, tags, backing type and resolution live in the server, so window queries and hit testing cover every app.
 3. **Layout and placement.** The server chooses the initial origin, preserves it for shapes in window coordinates, and applies level and stacking policy, including [shared status slots](archive/checkpoints.md#shared-status-items-on-drm).
-4. **Spaces.** The [WindowServer model](../crates/windowserver-base/src/spaces.rs) serves all processes through [Spaces IPC](../crates/protocol/src/spaces.rs).
+4. **Spaces.** The [WindowServer model](../crates/windowserver-base/src/spaces.rs) serves all processes through [Mach messages](reference/windowserver-mig/displays-and-spaces.md).
 5. **Input.** The server tracks modifiers, Caps Lock, buttons, click counts and event times, and reports the pointer position to any app. Character translation can stay in SkyLight.
 6. **Display.** The server reports its display configuration and the Dock rect instead of SkyLight's constants.
 
@@ -65,7 +65,7 @@ This is a Darling subsystem, so the [rules for Darling changes](../AGENTS.md#dar
 
 The Rust crates grew around Apple's C ABI, and its integer conventions spread into code that does not need them. Clean this up after [goal 25](#25-windowserver-owns-shared-state), before later goals add more IPC messages and SkyLight calls. The list below is not exhaustive: more cleanups and refactors may turn up along the way.
 
-1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in the shared IPC crate (now [`sugarplum-protocol`](../crates/protocol/src/lib.rs)). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
+1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in the shared IPC crate (now [`sugarplum-ipc`](../crates/ipc/src/lib.rs)). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
 2. **Enums for other integer sets.** Space types, window and surface placement, screenshot reply codes, event kinds, event field numbers and CGError values. Name or share the remaining bare constants, such as button codes and the XKB offset.
 3. **Smaller cleanups.** Return `Result` instead of collapsing it to `bool`, replace unclear boolean parameters and parallel arrays, and reject unknown compositor arguments.
 4. **Review the rest.** The first survey did not review `sugarplum-sys` or `sugarplum-logging`, and only searched the DRM and winit backends.
@@ -77,6 +77,127 @@ Items 2–4 were done together with a wider cleanup: the protocol and models cra
 **Done:** Raw opcodes and status codes appear only where bytes or Apple's ABI are decoded and encoded. The offline tests pass, including `legacy_frame` with its bytes unchanged. The overlay checks in [AGENTS.md](../AGENTS.md#build--verification-workflows) pass, and so do the startup controls and `finder-browse`.
 
 **Verified:** [Checkpoint 111](archive/checkpoints.md#goal-23-finishing-pass-and-acceptance) covers acceptance. [Checkpoint 113](archive/checkpoints.md#typed-input-and-skylight-ffi) covers the later refinements. The owner signed it off on December 15.
+
+### 27. Apple's SkyLight as the client
+
+**Status:** done on December 26: the app modes passed on Apple's SkyLight after ours was removed. Steps 1 and 2 were done on December 21, steps 3 and 4 on December 25, step 5 on December 26 (Calculator's window draws and takes clicks: `2 + 3 =` showed `5` on December 21, and since December 22 its menu bar shows and it takes typing: `4 + 5 =` showed `9`; since December 23 its View menu opens, switches it to Scientific and back, and closes; since December 24 TextEdit runs on it too, alone and beside Calculator, and so does Finder in its own modes and `menus`, and since December 25 Dock, SystemUIServer and ControlCenter, with all six on it in every mode and in the desktop session) ([#101](https://github.com/ALinuxPerson/sugarplum/issues/101)). First findings are in [WindowServer's Mach protocol](internals/windowserver-mig.md): 660 routines, of which the paired apps use at least 113, and yes, the client maps shared memory from the server, including window backing. Darling shares memory entries between processes but detaches one made over a host file, so for pages the server owns, such as the menu bar windows' backing, the relay will copy flushed regions into the compositor's buffers (decided December 21, not built yet). App content does not use that path: an inserted library reads the layer tree back in the app and presents it ([layer contexts](internals/windowserver-mig.md#layer-contexts-without-a-render-server)). A darlingserver patch that keeps a file-backed entry on its file would remove the copy and is left for later ([#106](https://github.com/ALinuxPerson/sugarplum/issues/106)). Step 2 passed: Apple's SkyLight connects to `sugarplum-windowserver` through the relay under Darling (`just vm-test mach-relay`). The source of our own SkyLight was removed on December 23, ahead of step 4: a build of the last commit that had it (`build-legacy-skylight.sh`) served the apps that had not moved yet, until step 5 removed that too.
+
+Make `sugarplum-windowserver` speak Big Sur WindowServer's Mach (MIG) protocol so that apps run on Apple's own SkyLight, then remove the Rust SkyLight overlay. Our code then sits almost entirely on the WindowServer side, as the [rule to try Apple's binary first](../AGENTS.md#replacing-apple-components) asks. It is the middle path between today and the [spike](#apple-windowserver-spike):
+
+| | Client | Wire | Server |
+| --- | --- | --- | --- |
+| Before | Rust SkyLight overlay over `SkyLightStock` | Our socket protocol and shared memory | `sugarplum-windowserver` |
+| Goal 27 | Apple's SkyLight | Big Sur's Mach messages on `com.apple.windowserver.active` | `sugarplum-windowserver` |
+| Spike | Apple's SkyLight | Big Sur's Mach messages | Apple's WindowServer on fake IOKit |
+
+The spike showed that Apple's SkyLight in a second process can connect to `com.apple.windowserver.active` under Darling and create a window ([Apple's WindowServer](internals/windowserver.md#clients)). Its blocker was the pixel path, not Mach messaging.
+
+- **Message table, generated.** The server code is in SkyLight, so Big Sur's SkyLight holds the server's dispatch table: message ID, routine, argument and reply sizes. Extract it with a script and generate the decoders from it. Fill in each routine's field layout from recordings on the Big Sur VM, with the [audit's](bigsur-reference-audit.md) DTrace tooling.
+- **Thin Mach relay inside Darling.** It registers `com.apple.windowserver.active`, owns the real Mach ports, turns port rights and out-of-line memory into handles, and forwards raw messages to the compositor. It decodes nothing. It needs `unsafe`, so it joins `sugarplum-sys` or gets its own entry in [AGENTS.md](../AGENTS.md#repository-layout).
+- **Handlers in `skylight/` of `sugarplum-windowserver-base`.** Decoding and every decision live in this I/O-free crate: the handlers in `skylight/`, which has the same groups as `sugarplum-skylight-protocol`, and the shared state they change beside it ([goal 25](#25-windowserver-owns-shared-state)).
+- **Pixel path.** Keep one small overlay that overrides only `SLSSetWindowLayerContext` and does today's software readback. [Goal 28](#28-apples-render-server-behind-windowserver) replaces it.
+- **Transition.** Apps on either SkyLight reach the same server state, so runners move one app at a time and `paired` keeps working throughout.
+
+The audit's [rows by side](bigsur-reference-audit.md#rows-by-side-for-goals-27-and-28) say which checks feed this goal: rows decided in the overlay today become what the server must answer, and fixes on the server side carry over.
+
+1. **Inventory (2–3 days).** Generate Big Sur's message table; record Calculator's startup traffic on the Big Sur VM; list what the client needs besides Mach messages (a graphical session before connecting, shared memory mapped from the server, event and notification ports). Stop and record why if the list is unmanageable.
+2. **Mach relay and the connection handshake.**
+3. **Calculator on Apple's SkyLight** with only the pixel override, TextEdit still on the Rust overlay.
+4. **Move the rest:** Finder, Dock, SystemUIServer and ControlCenter.
+5. **Remove our own SkyLight.** Done on December 26. `crates/skylight` and `crates/skylight-ffi` went on December 23, ahead of step 4; then the socket messages and handlers, scripts, prefix files and variables only it used. The state machine got typed methods instead of socket messages, the messages that are left are encoded with `postcard`, and `sugarplum-windowserver-mach` and `sugarplum-windowserver-base` became one crate with one `WindowServer`. Two crates were renamed:
+   1. `sugarplum-protocol` becomes `sugarplum-ipc`. What is left in it is our own socket link: the relay, the harness's screenshots and window lists, and the readback library until [goal 28](#28-apples-render-server-behind-windowserver) removes it.
+   2. `sugarplum-mig` becomes `sugarplum-skylight-protocol`. It holds Big Sur WindowServer's own protocol, and MIG is only the tool Apple generates it with. The name `sugarplum-protocol` is not reused, so older commits and issues stay unambiguous.
+
+Questions: Does Big Sur's SkyLight map shared memory from the server (connection or window data, see audit E-5), and does Darling support that? How many routines does Calculator need for its first frame, and the paired apps? What does the extra hop (darlingserver, relay, socket) cost during menu tracking (#60)?
+
+Each release in [goal 20](#20-newer-macos-one-release-at-a-time-up-to-tahoe) then needs a new message table and handler updates instead of export-signature work. [pearOS-bsd/SkyLight](https://github.com/pearOS-bsd/SkyLight) and [pearOS-bsd/WindowServer](https://github.com/pearOS-bsd/WindowServer) (BSD-2-Clause) reimplement this protocol for macOS 26 and 27 over Unix sockets. Their message IDs do not match Big Sur, but they are a reference for routine semantics, region and event-record formats. Decide whether they are only read as a reference before copying any code.
+
+**Done:** Calculator shows `5` after `2 + 3 =` on the Debian VM using Apple's SkyLight, with no Rust SkyLight export except the pixel override. Then every runner passes on Apple's SkyLight and the Rust overlay is removed.
+
+### 28. Apple's render server behind WindowServer
+
+**Status:** not started ([#102](https://github.com/ALinuxPerson/sugarplum/issues/102)).
+
+Let window pixels reach WindowServer as they do on macOS, through the CoreAnimation render server (`com.apple.CARenderServer`, which Apple's WindowServer registered in the spike), and drop the last client override: `SLSSetWindowLayerContext` and its `renderInContext:` readback. On macOS the render server runs inside WindowServer, but its code is in QuartzCore ([Apple's WindowServer](internals/windowserver.md#render-server-in-quartzcore)). Host Apple's server first and write our own only if that is blocked.
+
+- **Host Apple's server** in a process inside Darling, such as goal 27's relay, and register `com.apple.CARenderServer`. Apps commit their layer trees to it unchanged.
+- **Get pixels per window.** Render each window's context into shared memory or an `IOSurface` with QuartzCore's own render calls, and hand the buffer to the compositor over goal 27's path. Avoid QuartzCore's display classes, which open displays through CoreDisplay, unless rendering cannot work without them.
+- **Darling gaps.** Backing stores and commits cross processes as Mach shared memory and `IOSurface`s. Cross-process `IOSurfaceRoot` left the spike's window white ([IOSurface and IOKit](internals/iosurface-and-iokit.md)); shared memory may need the same darlingserver memory entries as [goal 26](#26-xpc-shared-memory-in-darling). Fix them under the [rules for Darling changes](../AGENTS.md#darling-changes).
+
+The audit's pixel-path rows (S-1, M-4, M-5, R-1 to R-5) are this goal's checks.
+
+1. **Inventory (2–3 days).** Start QuartzCore's render server in an isolated prefix; record what it asks for (IOKit services, CoreDisplay, GPU, entitlements, audit tokens) and what one app's commit needs (shared memory, `IOSurface`s, ports). Stop and record why if it needs a Metal device or a real display.
+2. **One window's pixels:** one app's layer tree rendered by Apple's server into a buffer the compositor shows.
+3. **All runners on the render server**; remove the override and the readback, and the `-NSWindowHostsLayersInWindowServer NO` argument if apps no longer need it (S-1).
+4. **If Apple's server is blocked for good,** record the blockers in [HANDOFF.md](../HANDOFF.md) and decide whether to write our own.
+
+Questions: Does `CARenderServerStart` run with no Metal device and no display, as `WindowServer -virtualonly` did? Which memory does a commit share with the server, and which of those does Darling support? Does software rendering in Apple's server keep up with today's readback ([goal 19](#19-gpu-acceleration), stage 1)?
+
+**Done:** Calculator shows `5` after `2 + 3 =` on the Debian VM with its pixels rendered by the render server and no client SkyLight override. Then every runner passes without the override.
+
+### 29. Split into repositories under SugarplumProject
+
+**Status:** not started, blocked by goal 27 ([#128](https://github.com/ALinuxPerson/sugarplum/issues/128)). Layout decided on December 23, 2026.
+
+Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https://github.com/SugarplumProject) organization, which we own, and split this repository into a few that are useful on their own. Our Darling patches become commits in real forks of Darling. A metarepo ties it all together and pins a tested combination as Git submodules.
+
+| Repository | Holds | From here |
+| --- | --- | --- |
+| `sugarplum` (the metarepo) | Roadmap, handoff, agent rules, issues, the integration harness, the pinned versions of the others | This repository, transferred, with whatever is not listed below: the root docs and the rest of `docs/`, `harness/`, `overlays/`, `config/cache-allowlists/`, `scripts/extract-media.sh`, the scripts that build Darling and dyld, the Darling archive's manifest and checksum in `dist/`, `flake.nix`, `Justfile` |
+| `windowserver` | The compositor, its Mach relay and the readback library | `crates/` except `crates/skylight-protocol`, the Cargo workspace files and `clippy.toml`, `scripts/build-windowserver.sh`, `docs/IPC_CONTRACT.md` |
+| `skylight-protocol` | Big Sur WindowServer's Mach protocol: the Rust types, the message table, the reference and the tools that record it | `crates/skylight-protocol`, `config/skylight-mig/`, `docs/reference/`, `harness/macos-probe/`, `harness/tools/skylight-mig-table.py` |
+| `macos-internals` | Notes on how macOS works | `docs/internals/` |
+| `darling` | A GitHub fork of [darlinghq/darling](https://github.com/darlinghq/darling) with our fixes | The two `mldr` patches in `patches/darling/`, as commits |
+| `darlingserver`, `darling-iokitd`, `darling-dyld` | Forks of the three Darling submodules we change, under their upstream names | The patches to them, as commits |
+
+The Rust style guide, its checker agent and the two check scripts (`check-cargo-manifests.py`, `check-md-links.py`) serve more than one repository, so step 2 picks one home for each.
+
+- **Not before goal 27 ends.** Of the last 200 commits on December 23, about 100 touched `crates/`, and over 40 of those also touched `harness/`; 22 of the 27 that touched `crates/mig` also touched the server. Each of those would have been two or more linked commits. [Goal 27](#27-apples-skylight-as-the-client) also removed our own SkyLight and renamed two crates: `crates/mig` is now the crates in `crates/skylight-protocol`, one for each message group.
+- **The harness stays in the metarepo**, because it tests the combination. So do `overlays/` and the scripts that build Darling: they are ours, not Darling's.
+- **Fork branches.** Each fork leaves upstream's default branch untouched and has a `sugarplum` branch: our pinned upstream commit plus one commit per fix, so that each fix can be offered upstream as a pull request. When the pin moves, the branch is rebased. The branch's old tip is tagged before every rebase, so that every submodule commit the metarepo ever pinned stays reachable. The [rules for Darling changes](../AGENTS.md#darling-changes) (small, temporary, upstream first) then apply to commits instead of patch files.
+- **Submodule URLs.** Darling's 159 submodules have relative URLs such as `../darlingserver.git`, which in our fork would point at repositories the organization does not have. On our branch, `.gitmodules` names our forks for the three we fork and upstream by absolute URL for the other 156. That commit is ours only and is not offered upstream.
+- **The dyld cache probe** is a separate branch of the `darling-dyld` fork, because the stock dyld must stay stock. The `darling` fork keeps pinning the stock one, so the metarepo pins the probe's commit separately.
+- **Shared types.** `sugarplum-skylight-protocol` depends on `sugarplum-models`, which every other crate uses too. The types the protocol needs must move into its repository first, so that `windowserver` depends on `skylight-protocol` and never the other way round.
+
+1. **Transfer** this repository to the organization as it is, so that its history, issues and issue numbers stay together. Check what happens to the project board, which belongs to a user account.
+2. **Cut the dependencies in place:** the shared types, the test fixtures that `crates/skylight-protocol` and `crates/windowserver-base` read from each other, the overlay build, which stays in the metarepo but also compiles the readback library and the relay, and links and scripts that cross the future borders. Everything still passes from one repository.
+3. **Extract one repository at a time**, with its history, `skylight-protocol` first. Each gets its own checks, license notes and README, and the metarepo pins it.
+4. **Move the Darling changes into the forks.** Fork the four repositories, turn each patch into a commit, and point the build, the dyld probe and the harness scripts that read patch files at the forks. Once the forks build the same runtime, remove `patches/` and the scripts that apply it, and update AGENTS.md and the license section of the README. The forks keep Darling's licenses, and the files we add keep their own headers.
+
+Questions: Where do issues live after the split? Do the Big Sur recording tools, and the internals note on the protocol, belong with the protocol or with the internals notes? Do `harness/shims/` and `harness/session/`, which are parts of the session and not tests, stay in the harness?
+
+**Done:** a fresh clone of the metarepo builds everything and passes `paired` on the Debian VM, each extracted repository passes its own checks without the others checked out beside it, and no code lives in two places. Darling built from the forks passes the same VM checks as the patched build, and `patches/` is gone.
+
+### 30. Protocol reference and internals notes as books
+
+**Status:** not started, blocked by goal 29 ([#129](https://github.com/ALinuxPerson/sugarplum/issues/129)).
+
+Publish the WindowServer protocol reference and the macOS internals notes as two [mdBook](https://rust-lang.github.io/mdBook/) sites, one from each repository of [goal 29](#29-split-into-repositories-under-sugarplumproject), so that people can read them without browsing the source. They stay plain Markdown, and the evidence tags, such as **[mac]** and **[binary]**, are explained at the front of each.
+
+**Done:** both books build in their repository's checks with no broken links and are published, with a chapter order and an introduction written for a reader who does not know this project.
+
+### 31. The test harness as a Python library
+
+**Status:** not started, blocked by goal 27 ([#130](https://github.com/ALinuxPerson/sugarplum/issues/130)).
+
+Rewrite the harness that tests `sugarplum-windowserver` on the VM as a Python library, so that a test is a short scenario: steps, and assertions on the server's state. Today `harness/tests` has 51 shell scripts (about 7,400 lines) and `harness/vm` 18 more, and 12 of them embed Python. [`sugarplum-vm-native-events.sh`](../harness/tests/sugarplum-vm-native-events.sh) holds six modes, and its offline test has to cut functions out of it with `sed` and `eval`. Many checks search log lines or are left to a person looking at screenshots: `paired` long had a step that clicked the wrong app's window and still passed, because nothing checked which window was in front.
+
+- **One package, one module per concern:** the VM and its transport, prefixes, the compositor (winit and DRM), launching apps and daemons, input, the server's state (window list, front window, menus, logs), evidence and reports.
+- **Assert on state**, not on pixels or log text, wherever the server can report the state.
+- **Keep what works:** prefixes assembled from declared layers, cleanup on every exit path, thermal handling, the stock dyld check, calibrated uinput input, window lists from the compositor, one evidence directory per run, and offline tests that include input a check must refuse.
+- **Same commands.** `just vm-test <mode>` keeps its mode names and its behavior from outside.
+- **Standard library first.** A dependency comes from the flake, and reaches the VM with the staged harness, never by a global install there.
+- **Not included:** `harness/macos-probe`, which goes with the protocol tools in [goal 29](#29-split-into-repositories-under-sugarplumproject). Scripts that run inside Darling or the SDDM session (`harness/session`, `harness/shims`) may stay shell.
+
+It starts after goal 27, because moving every runner to Apple's SkyLight and dropping the pinned one removes much of what would otherwise be ported. It and goal 29 do not block each other, since the harness stays in the metarepo, but doing this one first leaves fewer scripts to untangle there.
+
+1. **Answer the questions** below, then build the core modules with their offline tests in `just check`.
+2. **Port one mode at a time.** The Python version must pass on the VM, and fail on a deliberate break, before its shell version is removed in the same change.
+3. **Clean up:** remove the shared shell scripts nothing uses any more, and update the [harness README](../harness/README.md) and the [VM testing notes](VM_TESTING.md).
+
+Questions: pytest, or a small runner of our own? Does the library run on the Mac and drive the VM over SSH, or on the VM as the scripts do now? Which tests could run the compositor alone in the Linux container, without Darling? How much of `harness/vm`, which also sets up and starts the VMs, moves over?
+
+**Done:** every `just vm-test` mode still wanted runs from the library and passes on the Debian VM, the shell runners it replaces are gone, the library's own tests run in `just check`, and adding a scenario needs only a new test file.
 
 ### 8. Retina scaling
 
@@ -90,7 +211,7 @@ WindowServer and SkyLight support both 1× and 2× HiDPI modes for the 1280×800
 
 ### 9. Mac cursors
 
-The compositor draws its own arrow ([cursor.rs](../crates/windowserver/src/cursor.rs)) in software on the DRM backend, and the nested winit backend shows the host's cursor. No SkyLight cursor call is implemented ([exports.txt](../crates/skylight-ffi/exports.txt)), so when an app asks for an I-beam, a resize arrow or its own cursor, the request goes to a stock stub and is lost. Two separate pieces are missing:
+The compositor draws its own arrow ([cursor.rs](../crates/windowserver/src/cursor.rs)) in software on the DRM backend, and the nested winit backend shows the host's cursor. When an app asks for an I-beam, a resize arrow or its own cursor, the server stores the cursor's name, but not its pixels, and the cursor on screen does not change ([messages](reference/windowserver-mig/events.md#setregisteredcursor)). Only hiding it while typing works. Two separate pieces are missing:
 
 1. **macOS's cursor shapes.** Trace which SkyLight cursor calls Big Sur's AppKit makes: system cursors, cursors registered from app image data, show, hide, obscure-until-moved, and cursor position. Verify each signature against the pinned cache before implementing it. Send the cursor image (pixels, size, hotspot and scale) to the compositor over IPC, through shared memory like window buffers. As on macOS, the active app controls the cursor. Load Apple's own system cursor images, including the 2× versions, from the extracted HIServices resources, so even the empty desktop shows Apple's arrow. Keep the built-in arrow only as a fallback before those are loaded.
 2. **Hardware cursor.** On the DRM backend, put the cursor on the display's cursor plane through Smithay's DRM compositor, so moving the pointer no longer redraws the whole frame. virtio-gpu offers a cursor plane, typically 64×64. Fall back to drawing in software when an image doesn't fit or no plane is free. On the winit backend, give the image to the host compositor as a custom cursor, so the host draws it. Screenshots keep drawing the cursor from the same image.
@@ -107,7 +228,7 @@ On macOS, loginwindow owns the logged-in session as well as the login screen. It
 
 `sugarplum-windowserver` accepts only SkyLight clients today and has no Wayland client socket. The model is XQuartz's rootless mode, which gives X11 windows real Aqua frames.
 
-1. Accept Wayland clients through xdg-shell, xdg-decoration, `wl_shm` and linux-dmabuf. Run Xwayland for X11 apps.
+1. Accept Wayland clients through xdg-shell, xdg-decoration, `wl_shm` and linux-dmabuf. Run Xwayland for X11 apps. Start with one full-screen client without a Mac frame, which is all the [setup screen](#18-install-from-your-own-macos-media) needs. That part is done when a full-screen Linux app runs and takes keyboard and pointer input on a machine with no Apple files and no Darling running.
 2. Start one bridge process inside Darling for each Linux app. It is a small AppKit app that takes its name and icon from the app's `.desktop` file and owns one `NSWindow` for each Linux toplevel. AppKit draws the title bar, window buttons, shadow and resize edges. The compositor draws the Linux client's buffer into the window's content area. The Linux app then gets a Dock tile, a ⌘-Tab entry, a Window menu entry and its name in the menu bar.
 3. Route input by hit test: the content area goes to the Wayland client, and the frame goes to the bridge window through SkyLight. Turn an `NSWindow` resize into an `xdg_toplevel` configure, and size the frame to the client's next commit. Place `xdg_popup` menus relative to the bridge window.
 4. Later, bridge the clipboard and drag and drop. Show the app's menus in the Mac menu bar when it exports them over DBusMenu.
@@ -146,7 +267,7 @@ Apple's System Preferences panes and ControlCenter's menu extras should change a
 | Setting | macOS side | Linux side |
 | --- | --- | --- |
 | Displays: resolution, scaling, arrangement | SkyLight's display configuration calls | `sugarplum-windowserver` outputs and DRM modes |
-| Keyboard layout and input sources | HIToolbox input sources | The compositor's existing XKB layout selection |
+| Keyboard layout and input sources | HIToolbox input sources | The HIToolbox preferences that the harness and the session launcher write from an XKB layout name |
 | Sound: volume, output device | CoreAudio, through Darling's audio backend | PipeWire |
 | Battery and power | IOKit power sources | UPower and logind |
 | Network and Wi-Fi | SystemConfiguration (`configd`) | NetworkManager |
@@ -216,14 +337,61 @@ Mac firmware and `boot.efi` draw the boot screen before macOS runs, so there is 
 
 ### 18. Install from your own macOS media
 
-One command turns a Debian machine into a Sugarplum machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files. It replaces the hand staging in [HANDOFF.md](../HANDOFF.md) and the [clean-VM row](../ROADMAP.md#supporting-work-and-when-to-prioritize-it) below.
+**Status:** planned on December 24, 2026, not started ([#17](https://github.com/ALinuxPerson/sugarplum/issues/17), first version [#23](https://github.com/ALinuxPerson/sugarplum/issues/23)). Nothing below has been tested yet; step 0 checks the assumptions.
 
-1. Package what the project builds, with no Apple files: the patched Darling, the overlays, `sugarplum-windowserver`, the session files and later the greeter and Plymouth theme. Start with a Debian package.
-2. A setup command takes the path to `InstallAssistant.pkg`, checks that it is a supported build, then runs [extract-media.sh](../scripts/extract-media.sh), computes and checks the cache identity, builds the prefix and registers the login session. Running it again repairs a broken install. Computing the identity from the user's media, rather than hardcoding it, keeps macOS point updates cheap.
-3. Keep the extracted Apple files apart from each user's home folder, preferences and data. Running setup with a newer installer then replaces the system files and leaves user data alone, which is how users move to a new macOS release ([release workflow](#after-the-goals)).
-4. An uninstall command removes the prefix and the session entries and leaves the rest of the system as it was.
+Turn a Debian machine into a Sugarplum machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files, and update it later without touching user data. This replaces the hand staging in [HANDOFF.md](../HANDOFF.md).
 
-**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The startup controls and `finder-browse` pass. Running setup again with a newer installer keeps user data. Uninstalling leaves no Sugarplum files behind, and a scan of the package finds no Apple files.
+**Why not package today's setup:** a prefix mixes Apple's files, our overlays and user files, so rebuilding a stale one deletes the user's. The login session runs scripts from the test harness, `just deploy` replaces files one by one with no version or rollback, and Darling is installed globally in `/usr/local`.
+
+**Layout: immutable images and a thin prefix.**
+
+| Path | Holds |
+| --- | --- |
+| `/opt/sugarplum/payload/` | What the package ships: Darling, overlays, `sugarplum-windowserver`, session files. No Apple files. |
+| `/opt/sugarplum/apple/<build>/` | What setup extracts from the user's installer, including the shared cache |
+| `/opt/sugarplum/images/<id>/` | A complete read-only system made from the two above, hard-linked to save space |
+| `/opt/sugarplum/current` | Link to the active image |
+| `~/.local/share/sugarplum/prefix/` | Each user's prefix: only what the user and the running system write |
+| `$XDG_RUNTIME_DIR/sugarplum/` | Sockets and window buffers, as [goal 16](#16-loginwindow-is-the-login-screen) needs. Not possible before December 26, because the pinned build of our own SkyLight used `/tmp/sugarplum`. |
+| `/etc/sugarplum/dsmos-key` | The decryption key |
+
+Darling already mounts its system directory as the read-only lower layer under the prefix. With the complete system in that layer, an update switches the layer and keeps the prefix. This needs Darling built with `CMAKE_INSTALL_PREFIX=/opt/sugarplum/current` and, as far as we know, no new patch. The setuid launcher only uses its compiled-in path, so a machine has one active image. Leave Darling's `binfmt.d` files out of the package.
+
+**Package and command.** A Debian package, `sugarplum-desktop`, installs without questions. One `sugarplum` command has `setup`, `set-key`, `status`, `update`, `rollback`, `report` and `uninstall`.
+
+**Setup** checks the installer's build and the cache identity, extracts, builds the image and registers the login session. Running it again repairs a broken install or takes a newer installer. A system service does the work after an administrator authorizes it, so logging out does not stop it and an interrupted run resumes. It reads the installer in an unprivileged sandbox and uses root only to install checked files. Setup has three front ends:
+
+1. `sugarplum setup` in a terminal (0.1.0 alpha). It adds the login entry only once it has succeeded.
+2. The same setup as a window on the user's existing desktop, where the browser and clipboard work (later alphas).
+3. The same app in full screen when Sugarplum is chosen at login and is not set up, needs repair or needs a newer installer. When it finishes, the desktop starts without a logout, and the package can add the login entry at install time. It waits for [step 1 of goal 11](#11-linux-apps-beside-mac-apps). [Goal 22](#22-mirabelle-live-image) reuses it.
+
+**Decryption key.** Setup asks for it with hidden input, or reads `--dsmos-key-file PATH` (`-` for stdin). There is no option that takes the key itself, which would put it in shell history and the process list. Setup checks it at once by decrypting a page of the extracted Finder. Every user of the desktop must be able to read the stored key, so it is not secret from them; keep it out of packages, logs and `sugarplum report`. A launch helper inside Darling reads the file, sets `DARLING_DSMOS_KEY` and executes the app, instead of passing the key as an argument to `env` as the session does today.
+
+**Updates.**
+
+1. **Stage** the new image beside the old one and verify it against its manifest.
+2. **Activate** it only while no session runs, otherwise at the next boot. The launcher finds its running server through the install path, so a switch during a session would break it.
+3. **Migrate** the prefix, which records a state version. A migration backs up what it changes. Caches such as the LaunchServices database are rebuilt.
+4. **Roll back** to the previous image, which is kept, and restore the backup if the state version changed.
+
+A development build is an image too, and `just deploy` activates it the same way.
+
+**Steps.**
+
+| Step | Work | Done when |
+| --- | --- | --- |
+| 0. Spike | Build Darling for `/opt/sugarplum/current` and assemble one image by hand | `paired` and `finder-browse` pass on a nearly empty prefix, and a file and a preference survive an image switch |
+| 1. Separate the session | Move `harness/session`, `harness/shims` and the launch code to `runtime/` | Login works with no harness files on the VM |
+| 2. Image builder | One manifest replaces the prefix layers and overlay lists; `just deploy` and `just vm-test` use images | A deploy never changes a live image or deletes user data |
+| 3. Setup and package | Finish extraction on Linux (`ota-source.sh` and `extract-bootstrap-media.sh` need macOS tools), then the setup service, the command and the package | The clean-VM test below passes |
+| 4. Updates | Activation, migrations, rollback | Updating, failing halfway and rolling back each leave a working login |
+| 5. Releases | Version tags, CI builds, a signed apt repository | `apt upgrade` moves a VM from one release to the next |
+
+Step 0 and the extraction work can start now. Steps 1 and 2 wait for [goal 27](#27-apples-skylight-as-the-client), which changes the same launch scripts, and come before goals 29 and 31. The 0.1.0 alpha needs steps 0–3 and a basic rollback.
+
+**Risks.** A system file that the prefix has already overwritten hides the updated one, so activation checks for this and allows only a declared list of paths. Overlayfs allows a changed lower layer only while unmounted and with some features off, which step 0 has to prove on Debian 13.
+
+**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The startup controls and `finder-browse` pass. Updating the package and running setup again with a newer installer both keep user data, and a rollback returns to a working session. Uninstalling leaves no Sugarplum files behind except, unless asked to remove them, the users' prefixes, and a scan of the package finds no Apple files.
 
 ### 22. Mirabelle live image
 
@@ -231,7 +399,7 @@ Mirabelle, the [Linux distribution built around Sugarplum](#names-and-releases),
 
 1. Build the image from Debian stable with the packages from goal 18.
 2. Boot into a full-screen setup app: language, keyboard and network, then a check of graphics, memory and space before anything large is downloaded.
-3. Take the user's `InstallAssistant.pkg` and decryption key, check that the build is supported, and prepare the desktop with goal 18's setup command.
+3. Take the user's `InstallAssistant.pkg` and decryption key, check that the build is supported, and prepare the desktop with goal 18's setup service. The app is goal 18's full-screen setup app with the checks from step 2 added.
 4. Offer **Try it** or **Install now**. Try mode runs from the stick and keeps an install icon on screen.
 5. Install to disk with an existing installer such as [Calamares](https://calamares.io/) instead of our own partitioner. Reuse the prepared files, and leave the internal disk alone until the user confirms. If the stick is too small, ask for a second drive.
 
@@ -268,7 +436,7 @@ Move one release at a time: Big Sur 11, Monterey 12, Ventura 13, Sonoma 14, Sequ
 Every step also needs:
 
 - **Libraries:** newer frameworks will probably need symbols that the pinned Darling libSystem, libobjc, libdispatch and libxpc don't have.
-- **SkyLight:** check every call the [Rust SkyLight](../crates/skylight/) implements against the new cache. Signatures change between releases.
+- **SkyLight:** regenerate the message table and check the handlers and the layouts they decode against the new release ([goal 27](#27-apples-skylight-as-the-client)), and the ABI of the calls the [readback library](../crates/layer-readback/src/lib.rs) replaces.
 - **Media and pins:** extract that release's installer and pin its cache identity in the probe.
 
 Each intermediate release is a stepping stone, not a supported target. Support one macOS version at a time, as the analysis recommends. At each step, get the startup controls and `finder-browse` passing, then the goals reached so far, then move on. Don't fix problems that only matter for that release's own polish. If a step passes quickly, try skipping the next release. If it fails, step back to the skipped release.
@@ -344,12 +512,14 @@ Two releases are supported at once only because there are two architectures. Dur
 
 Keep one `main` branch that builds every supported setup. Most of the project is the same for every release: the windowserver, launchservicesd, the Linux bridges and the installer. Keep the version-specific layer thin, in one module per release: SkyLight's private call signatures, display mode layouts, cache pins and service shims. Choose the module at build time. Do not keep a long-lived branch per release, because the permanent Tahoe line would make every shared fix a cherry-pick between branches that drift further apart each year.
 
+After [goal 29](#29-split-into-repositories-under-sugarplumproject) this holds for each repository, and the metarepo's `main` pins the combination that builds every supported setup. A port's branch and tag in the [release workflow](#release-workflow) are then made in the metarepo and in each repository the port changes.
+
 ### Maintenance
 
 Maintenance covers:
 
 - **Linux updates.** New Debian releases, kernels, Mesa, Smithay, PipeWire and Wayland protocols can break things without any macOS change. The automated tests should catch this on the next merge.
-- **Darling updates.** Rebase the [patch series](../patches/darling/series) onto newer Darling from time to time, and upstream patches to keep that cheap. A new macOS release may also need a newer Darling, which then becomes part of the port.
+- **Darling updates.** Rebase our Darling changes (the [patch series](../patches/darling/series), or the fork branches after [goal 29](#29-split-into-repositories-under-sugarplumproject)) onto newer Darling from time to time, and upstream them to keep that cheap. A new macOS release may also need a newer Darling, which then becomes part of the port.
 - **Point updates.** Follow the current ARM64 release's security updates. Each one means extracting the new media, checking its cache identity and running the paired test and `finder-browse`. Frozen releases stay at their last point release, so network-facing apps such as Safari don't run with known holes.
 - **App compatibility.** Keep the [Apple app tiers](#apples-bundled-apps) current through the smoke test. Fix missing calls and services as third-party Mac apps turn them up, within the [Darling scope rules](../AGENTS.md#darling-changes). This work never ends, but it is fixes, not features.
 

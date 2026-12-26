@@ -5,11 +5,15 @@
 #                                     (a hand-built one) rather than touch it
 # Layers, declared in aqua_prefix_layer_* below (finder includes base):
 #   base    Big Sur resources (fonts, ColorSync, keyboard layouts, SystemAppearance, ICU 66, framework Resources with
-#           their Versions/Current and Resources links), the overlays (SkyLight over SkyLightStock, crash trace,
-#           eligibility, metadata probe, SystemVersion.plist), dyld-cache-probe as usr/lib/dyld and the patched iokitd
+#           their Versions/Current and Resources links), the overlays (crash trace, eligibility, metadata
+#           probe, SystemVersion.plist, and the readback and preference access libraries, which every app runs with),
+#           dyld-cache-probe as usr/lib/dyld and the patched iokitd
 #   finder  base + Finder.app and Dock.app (hash-checked), the Finder eligibility variant, CoreTypes, IconServices,
-#           IconFoundation and CoreGlyphs, the System/Volumes/Data forwarders, the stripped FileCoordination plist
-#           and /Users/<user>/FinderTest
+#           IconFoundation and CoreGlyphs, the System/Volumes/Data forwarders, the stripped FileCoordination plist,
+#           /Users/<user>/FinderTest
+# No layer has a file at SkyLight's path, and aqua_prefix_ensure fails if there is one. The apps list Apple's SkyLight in the
+# cache selection. What does not, such as launchservicesd, gets Darling's stock one from its root under the prefix: only as a
+# link-time dependency of CoreGraphics.
 # Inputs come from ~/sugarplum-work/stage/bootstrap/, staged by harness/vm/vm-bootstrap.sh and, for the overlay trees, `just vm-stage` (each tree has a .sig file).
 # Two kinds of content:
 #  - Immutable inputs, in the stamp (<prefix>/.sugarplum-prefix): layer, AQUA_PREFIX_VERSION, the hash of this script,
@@ -19,17 +23,18 @@
 #    built in a temporary directory beside the target and swapped in with `mv -T`, then the old one is removed; a live
 #    prefix is never changed in place, and the swap is refused while a Sugarplum session runs (session/windowserver.pid).
 #    A prefix without a stamp is refused.
-#  - Overlay files (SkyLight, SkyLightStock, crash tracer, metadata probe, libsystem_eligibility; the finder layer uses
-#    the Finder variant), declared once in aqua_prefix_overlays. They are not in the stamp. Every aqua_prefix_ensure
-#    compares each one with the staged copy and refreshes those that differ (temporary name, rename), so a SkyLight
-#    rebuild never rebuilds a prefix and no runner can run a stale one. The refresh is refused while a session runs.
-# Per-run state (logs, LaunchServices database, caches) is in neither. The runners still install SkyLight, the daemons
-# and shims on every launch.
+#  - Overlay files (crash tracer, metadata probe, readback and preference access libraries, libsystem_eligibility, of which
+#    the finder layer uses the Finder variant), declared once in aqua_prefix_overlays. They are not in the stamp. Every
+#    aqua_prefix_ensure compares each one with the staged copy and refreshes those that differ (temporary name, rename), so
+#    a new build of one never rebuilds a prefix and no runner can run a stale one. The refresh is refused while a session
+#    runs.
+# Per-run state (logs, LaunchServices database, caches) is in neither. The runners still install the daemons and shims
+# on every launch.
 # Run directly: sugarplum-vm-prefix.sh check|ensure LAYER PREFIX (check exits 0 ok, 3 missing, 4 stale, 5 unstamped).
 # The stock dyld mtime must not change while assembling. Callers may set work and stage; they default to ~/sugarplum-work.
 # shellcheck disable=SC2154
 
-AQUA_PREFIX_VERSION=2
+AQUA_PREFIX_VERSION=3
 work=${work:-$HOME/sugarplum-work}
 stage=${stage:-$work/stage}
 aqua_prefix_self=$(readlink -f "${BASH_SOURCE[0]}")
@@ -199,6 +204,16 @@ aqua_prefix_layer_finder() {
     touch "$folder"/{Alpha,Bravo}.txt
 }
 
+# aqua_prefix_skylight_expect PREFIX: nothing at SkyLight's path in the prefix, and Darling's stock one below it.
+aqua_prefix_skylight_expect() {
+    local prefix=$1 sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+    if [[ -e $prefix/$sky || -L $prefix/$sky ]]; then
+        aqua_prefix_die "$prefix/$sky must not exist: it would hide Darling's stock SkyLight. Delete the prefix and run again."
+        return 1
+    fi
+    [[ -e $aqua_prefix_stock_root/$sky ]] || { aqua_prefix_die "Darling's stock SkyLight is missing at $aqua_prefix_stock_root/$sky"; return 1; }
+}
+
 aqua_prefix_inputs() {
     case $1 in
         base) echo ui ;;
@@ -226,12 +241,14 @@ aqua_prefix_stamp() {
 
 # The overlay files of LAYER as "staged source|path in the prefix|mode". The only list; build and sync both use it.
 aqua_prefix_overlays() {
-    local sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A o=$aqua_prefix_boot/overlays
+    local o=$aqua_prefix_boot/overlays
     local eligibility=$o/usr/lib/system/libsystem_eligibility.dylib
     if [[ $1 == finder ]]; then eligibility=$aqua_prefix_boot/finder-overlay/libsystem_eligibility.dylib; fi
+    # Readback (crates/layer-readback) is for the apps' pixels, preference access (overlays/src/preference_access.c) for their
+    # keyboard layout.
     printf '%s|%s|%s\n' \
-        "$o/$sky/SkyLight" "$sky/SkyLight" 0755 \
-        "$o/$sky/SkyLightStock" "$sky/SkyLightStock" 0755 \
+        "$o/usr/lib/libsugarplum-layer-readback.dylib" usr/lib/libsugarplum-layer-readback.dylib 0755 \
+        "$o/usr/lib/libsugarplum-preference-access.dylib" usr/lib/libsugarplum-preference-access.dylib 0755 \
         "$o/usr/lib/libdarling_crash_trace.dylib" usr/lib/libdarling_crash_trace.dylib 0755 \
         "$o/usr/lib/libaqua-app-metadata-test.dylib" usr/lib/libaqua-app-metadata-test.dylib 0755 \
         "$eligibility" usr/lib/system/libsystem_eligibility.dylib 0755
@@ -341,7 +358,7 @@ aqua_prefix_ensure_stamp() {
 }
 
 aqua_prefix_ensure() {
-    aqua_prefix_ensure_stamp "$1" "$2" && aqua_prefix_sync_overlays "$1" "$2"
+    aqua_prefix_ensure_stamp "$1" "$2" && aqua_prefix_sync_overlays "$1" "$2" && aqua_prefix_skylight_expect "$2"
 }
 
 # Run directly: check|ensure LAYER PREFIX, and build-layer LAYER COPY STAMP (used by aqua_prefix_assemble).

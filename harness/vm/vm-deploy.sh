@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Builds the release binaries and deploys them to the VM's sugarplum SDDM session (`just deploy`).
-# Builds the compositor, SkyLight and overlays, stages the harness, then installs into ~/sugarplum-work/bin and
-# prefix-apple-desktop. Refuses while a session is running. Does not rebuild Darling, iokitd or dyld-cache-probe.
+# Deploys the current working tree to the VM's sugarplum SDDM session (`just deploy`): makes the VM's files current
+# (vm-current.sh: builds, then copies the compositor to ~/sugarplum-work/bin and the rest to stage/), then updates
+# prefix-apple-desktop and the session files from them. Refuses while a session is running. Does not rebuild Darling.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=vm-env.sh
 . "$here/vm-env.sh"
 vm_select_env
 vm_require debian
-root=$(cd "$here/../.." && pwd)
-cd "$root"
+# shellcheck source=vm-current.sh
+. "$here/vm-current.sh"
+[[ -z $vm_override ]] || die 'just deploy installs the current tree: unset SUGARPLUM_HARNESS_WINDOWSERVER_BIN'
 # shellcheck disable=SC2016 # the remote shell expands these
 idle='for work in ~/sugarplum-work ~/aqua4darling-work; do
     p=$(cat "$work/session/windowserver.pid" 2>/dev/null) || continue
@@ -17,27 +18,11 @@ idle='for work in ~/sugarplum-work ~/aqua4darling-work; do
     exit 1
 done'
 "$here/vm-ssh.sh" "$idle"
-
-bash overlays/build-compat-overlays.sh
-harness/shims/build-finder-compat.sh
-bash scripts/build-windowserver.sh
-"$here/vm-stage.sh"
-
-"$here/vm-ssh.sh" 'mkdir -p ~/sugarplum-work/bin ~/sugarplum-work/stage/deploy'
-"$here/vm-scp.sh" dist/windowserver/sugarplum-windowserver dist/overlays/usr/lib/libdarling_crash_trace.dylib \
-    dist/overlays/finder/libsystem_eligibility.dylib vm:sugarplum-work/stage/deploy/
-# `install` creates the prefix on first use and puts SkyLight, the daemons and the shims in it.
-# The desktop needs the Finder variant of libsystem_eligibility.
+vm_make_current
+# `install` creates the prefix on first use and puts the daemons, the shims and the overlay files in it.
 # shellcheck disable=SC2016 # the remote shell expands these
 "$here/vm-ssh.sh" 'set -e
-work=$HOME/sugarplum-work
-new=$work/stage/deploy
-bash "$work/stage/sugarplum-vm-sddm-session.sh" install
-prefix=$work/prefix-apple-desktop
-install -m 0755 "$new/libdarling_crash_trace.dylib" "$prefix/usr/lib/"
-install -m 0755 "$new/libsystem_eligibility.dylib" "$prefix/usr/lib/system/"
-install -m 0755 "$new/sugarplum-windowserver" "$work/bin/sugarplum-windowserver.new"
-mv -f "$work/bin/sugarplum-windowserver.new" "$work/bin/sugarplum-windowserver"
-cd "$work"
-sha256sum bin/sugarplum-windowserver prefix-apple-desktop/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight \
+cd ~/sugarplum-work
+bash stage/sugarplum-vm-sddm-session.sh install
+sha256sum bin/sugarplum-windowserver prefix-apple-desktop/usr/lib/libsugarplum-layer-readback.dylib \
     prefix-apple-desktop/usr/lib/libdarling_crash_trace.dylib prefix-apple-desktop/usr/lib/system/libsystem_eligibility.dylib'

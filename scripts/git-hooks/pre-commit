@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Refuses a commit while another AI agent holds this working tree (scripts/agent-lock.sh), and one that would leave the docs
+# of the sugarplum-skylight-protocol crates' requests and replies out of shape (scripts/check-mig-docs.py). Enable the hooks
+# in this folder once per clone with `just install-git-hooks`. An agent with its own entry passes the first check; one that is not Claude
+# Code sets SUGARPLUM_AGENT_LOCK_ID to its id for the commit.
+root=$(git rev-parse --show-toplevel)
+
+lock=$root/scripts/agent-lock.sh
+if [[ -f $lock ]] && ! out=$(bash "$lock" check 2>&1); then
+    cat >&2 <<MESSAGE
+$out
+pre-commit: another AI agent is changing this working tree, so the commit was refused.
+An agent: stop and ask the user. The user, committing by hand: git commit --no-verify.
+MESSAGE
+    exit 1
+fi
+
+docs=$root/scripts/check-mig-docs.py
+if [[ -f $docs ]] && ! git -C "$root" diff --cached --quiet -- ":(glob)crates/skylight-protocol/*/src/**" "$docs"; then
+    if ! out=$(python3 "$docs" --staged 2>&1); then
+        cat >&2 <<MESSAGE
+$out
+pre-commit: the docs above are not in the shape docs/RUST_STYLE.md sets ("Documentation of Requests and Replies"), so the
+commit was refused. Fix them and stage the files again.
+MESSAGE
+        exit 1
+    fi
+fi

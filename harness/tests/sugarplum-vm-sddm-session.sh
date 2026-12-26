@@ -9,10 +9,14 @@
 #                                      and defaults to a 480 s deadline.
 #   sugarplum-vm-sddm-session.sh check      greeter round trip: SwitchToGreeter, log in as alp through uinput, Calculator
 #                                      2+3=, Ctrl+Alt+Backspace logout, back to KDE's VT (tty1, or tty2 with autologin). Needs install first.
+# In every mode Dock, Finder, Calculator, TextEdit, SystemUIServer and ControlCenter are on Apple's own SkyLight. Once there was
+# a session, the run ends with session/apple-skylight-report.txt and the APPLE_SKYLIGHT_* lines (sugarplum-vm-apple-skylight.sh)
+# on those of the six it started. It fails if one loaded another SkyLight, or if Calculator does not have the keyboard layout of
+# the session. A degraded result alone does not change the exit status.
 # check evidence goes to ~/sugarplum-work/logs/sddm-session-<stamp>.XXXXXX/ (harness.log, PNGs, loginctl dumps,
 # a copy of the session logs). Steps a..h print PASS/FAIL/SKIP at the end; exit status is non-zero on any FAIL.
 # The EXIT trap (and a detached watchdog that survives SSH loss) stops the session windowserver, restores
-# /var/lib/sddm/state.conf and returns to KDE's VT. Bounded by SUGARPLUM_HARNESS_SDDM_DEADLINE seconds (default 300).
+# /var/lib/sddm/state.conf, removes session/keyboard-layout and returns to KDE's VT. Bounded by SUGARPLUM_HARNESS_SDDM_DEADLINE seconds (default 300).
 # shellcheck disable=SC2034  # aqua_input_dir is read by aqua_input
 set -Eeuo pipefail
 umask 077
@@ -109,9 +113,14 @@ exec > >(tee "$logs/harness.log") 2>&1
 source "$stage/sugarplum-vm-vt.sh"
 # shellcheck source=harness/sugarplum-vm-input.sh
 source "$stage/sugarplum-vm-input.sh"
+# shellcheck source=harness/tests/sugarplum-vm-binaries.sh
+source "$stage/sugarplum-vm-binaries.sh"
+# shellcheck source=harness/tests/sugarplum-vm-relay.sh
+source "$stage/sugarplum-vm-relay.sh"
+# shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
+source "$stage/sugarplum-vm-apple-skylight.sh"
 aqua_input_dir=$logs
 start=$SECONDS
-python=/usr/bin/python3
 
 log() { printf '%s sddm: %s\n' "$(date +%H:%M:%S.%3N)" "$*"; }
 remaining() { echo $((deadline - (SECONDS - start))); }
@@ -253,6 +262,48 @@ finish_wallet_helper() {
     loginctl kill-session --signal=KILL "$id"
 }
 
+# The report and the verdict on the apps on Apple's SkyLight that the session started, from the copy of its logs in
+# $logs/session. finish() runs it in a subshell, so that no mistake in here can stop that: it only fails the run. An app is
+# judged by the window list of when it was ready, since a run closes some of the windows, and Calculator by its first start.
+session_verdict() {
+    local logs=$logs/session DPREFIX=$work/prefix-apple-desktop
+    local app dir layout due i status=0 windows_up=1 browser_due=0 apps=() app_logs=()
+    local apple_skylight_expected_letters='' apple_skylight_expected_unhandled=(HWCaptureWindowListToIOSurface)
+    case $mode in
+        desktop) due=(calculator@calculator finder@finder textedit@textedit-ready dock@desktop) browser_due=1 ;;
+        check) due=(calculator@calculator finder@desktop dock@desktop) ;;
+        controlcenter) due=(finder@desktop dock@desktop systemuiserver@systemuiserver controlcenter@controlcenter) ;;
+        *) due=(finder@desktop dock@desktop systemuiserver@systemuiserver) ;;
+    esac
+    for app in "${due[@]}"; do
+        dir=${app%@*}
+        case $dir in # as start_desktop_client names them
+            finder) dir=Finder ;;
+            dock) dir=Dock ;;
+            systemuiserver) dir=SystemUIServer ;;
+            controlcenter) dir=ControlCenter ;;
+        esac
+        [[ -f $logs/$dir/app.log ]] || continue
+        apps+=("$app")
+        app_logs+=("$logs/$dir/app.log")
+        # Saved once the window that the run waits for was up.
+        [[ -f $logs/aw-${app#*@}.json ]] || windows_up=0
+    done
+    apple_skylight_report
+    ((${#apps[@]})) || return 0
+    for i in "${!apps[@]}"; do
+        apple_skylight_image_line "${apps[i]%@*}" "${app_logs[i]}" || status=1
+    done
+    # The layout lines are about the first app, and only Calculator's layout is checked.
+    if [[ ${apps[0]} == calculator@* ]]; then
+        layout=$(sed -n 's/^.* keyboard layout=//p' "$logs/session.log")
+        apple_skylight_expected_letters=$(apple_skylight_layout_letters "$layout")
+        apple_skylight_layout_line "$logs/windowserver.log" > /dev/null || status=1
+    fi
+    apple_skylight_verdict "$logs/windowserver.log"
+    return "$status"
+}
+
 finish() {
     local rc=$? p _ r
     trap - EXIT
@@ -274,6 +325,8 @@ finish() {
     fi
     restore_state_conf || rc=1
     ensure_kde || { echo "VT_RESTORE_FAILED active=$(active_tty)"; rc=1; }
+    # An ordinary login must not get the layout of this run.
+    rm -f "$session/keyboard-layout" || log "could not remove $session/keyboard-layout"
     log "greeter pids now: $(greeter_pids | tr '\n' ' ')"
     dump_sessions > "$logs/sessions-final.txt"
     if [[ -n $ws_logdir && -d $ws_logdir ]]; then
@@ -290,6 +343,9 @@ finish() {
     after=$(stat -c '%y' "$stock")
     printf 'Stock dyld mtime before=%s after=%s\n' "$before_dyld" "$after"
     [[ $before_dyld == "$after" ]] || { echo 'FAIL stock dyld mtime changed'; rc=1; }
+    if [[ -d $logs/session ]]; then
+        (session_verdict) || { echo "FAIL the verdict on the apps on Apple's SkyLight"; [[ $rc != 0 ]] || rc=1; }
+    fi
     local id line
     for id in a b c d e f g h; do
         line=SKIP
@@ -339,10 +395,19 @@ setsid bash -c '
     if [[ -f $saved ]]; then
         sudo -A install -o "$(cut -d: -f1 "$saved.owner")" -g "$(cut -d: -f2 "$saved.owner")" -m "$(cat "$saved.mode")" "$saved" "$conf"
     fi
+    rm -f "$session/keyboard-layout"
     [[ -z $home || $(cat /sys/class/tty/tty0/active) == "tty$home" ]] || timeout 5 sudo -A chvt "$home"
 ' watchdog "$watchdog_file" "$$" "$deadline" "$logs/state.conf.saved" "$state_conf" "$session" "$SUDO_ASKPASS" "$kde_vt" \
     </dev/null >/dev/null 2>&1 &
 log "watchdog started deadline=${deadline}s+30"
+
+# The launcher gets the keyboard layout as a file too. finish() and the watchdog remove it, so it is only written now that both
+# are there.
+if [[ -n ${SUGARPLUM_HARNESS_KEYBOARD_LAYOUT:-} ]]; then
+    printf '%s\n' "$SUGARPLUM_HARNESS_KEYBOARD_LAYOUT" > "$session/keyboard-layout"
+else
+    rm -f "$session/keyboard-layout"
+fi
 
 step_a() {
     local ok=0
@@ -454,6 +519,9 @@ step_e() {
     ws_logdir=$(readlink -f "$session/current")
     log "session logs: $ws_logdir"
     log "windowserver pid=$(ws_pid) active VT=$(active_tty)"
+    # The session installs the relay in the prefix, so what is there can only be checked once it serves.
+    wait_for 'the Mach relay' 90 relay_wait "$ws_logdir/mach-relay.log" 1 || return 1
+    aqua_check_binaries "$(ws_pid)" "$work/prefix-apple-desktop" || return 1
     grep -iE 'libseat|logind|seatd' "$ws_logdir/wayland.log" "$ws_logdir/windowserver.log" 2>/dev/null | head -n 5 | tee "$logs/libseat.txt" || true
     loginctl show-session "$new_id" -p State -p Active | tee -a "$logs/session-show.txt"
 }
@@ -461,12 +529,25 @@ step_e() {
 snap() { # snap NAME [flags]: PNG from the session compositor, copied into $logs
     local name=$1
     shift
-    timeout -k 2 12 "$python" -I "$stage/sugarplum-vm-screenshot.py" "$sock" "$name.png" --timeout 10 "$@" || return 1
+    timeout -k 2 12 "$work/bin/sugarplum-windowserver" screenshot "$sock" "$name.png" --timeout 10 "$@" || return 1
     [[ -s $ws_logdir/$name.png ]] || return 1
     cp "$ws_logdir/$name.png" "$logs/$name.png"
 }
 
+# The compositor writes the list to the session's log directory.
+save_window_list() {
+    local logs=$ws_logdir
+    apple_skylight_window_list "$sock" "$1"
+}
+
 step_f() {
+    local rc=0
+    use_apps || rc=$?
+    # For the report, while Darling runs.
+    snapshot_processes "$ws_logdir/failed-processes.txt"
+    return "$rc"
+}
+use_apps() {
     if [[ $mode == desktop || $mode == systemuiserver || $mode == controlcenter ]]; then
         local step_timeout=190
         if [[ $mode == controlcenter ]]; then step_timeout=380; fi
@@ -492,6 +573,7 @@ step_f() {
     aqua_input 10 keys 3 -3 42 13 -13 -42 4 -4 13 -13 || return 1
     sleep 1.5
     snap calculator --cursor || return 1
+    save_window_list calculator || true
     snap calculator-output --output --cursor
 }
 

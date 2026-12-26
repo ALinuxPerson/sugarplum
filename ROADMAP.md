@@ -20,7 +20,7 @@ This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns
 | 6. Dock | [Verified on the configured VM](docs/archive/checkpoints.md#dock-tiles-persistent-launch-and-reactivation-on-drm) | Apple's Dock renders, launches Calculator, then reactivates the same running instance after focus moves to Finder. Verify window stacking, keyboard focus and menu ownership together. |
 | 7. Desktop session | Verified on the configured VM. [Login and relaunch](docs/archive/checkpoints.md#calculator-exit-notifications-same-login-relaunch-and-skylight-shared-backing-fix-on-drm) and [shared status items](docs/archive/checkpoints.md#shared-status-items-on-drm) passed. | Start Finder and Dock together from a fresh session, complete the goal above, quit and restart cleanly. Then add SystemUIServer menu extras one at a time, implement multi-item placement, and evaluate ControlCenter last. |
 
-The server is [Smithay](crates/windowserver/), with a DRM/KMS backend and a nested winit backend on KDE Wayland. [Rust SkyLight](crates/skylight/) sends window updates over a Unix socket with shared-memory pixels. Apple's `launchservicesd` tracks application state. Use DRM/KMS for desktop milestones to avoid interference from KDE shortcuts, window management and the host cursor. Keep nested winit for development. Apple's WindowServer (apart from the [spike](#apple-windowserver-spike)), X11/Xephyr, Spaces and Mission Control are outside the first session target. Linux apps, loginwindow, the boot screen and Tahoe are [later goals](#later-goals).
+The server is [Smithay](crates/windowserver/), with a DRM/KMS backend and a nested winit backend on KDE Wayland. All apps run on Apple's SkyLight, which talks to it in Big Sur's own Mach messages; an inserted library reads their pixels back into shared memory. Our own SkyLight is removed ([goal 27](docs/roadmap-backlog.md#27-apples-skylight-as-the-client)). Apple's `launchservicesd` tracks application state. Use DRM/KMS for desktop milestones to avoid interference from KDE shortcuts, window management and the host cursor. Keep nested winit for development. Apple's WindowServer (apart from the [spike](#apple-windowserver-spike)), X11/Xephyr, Spaces and Mission Control are outside the first session target. Linux apps, loginwindow, the boot screen and Tahoe are [later goals](#later-goals).
 
 ## Apple WindowServer spike
 
@@ -29,7 +29,7 @@ A time-boxed experiment to find out whether running Apple's WindowServer on fake
 1. **Inventory (2–3 days).** Run it in an isolated prefix and record what it asks for. Stop if it needs a Metal GPU or the list is unmanageable.
 2. **First frame (about a week).** Only if step 1 looks manageable, fake enough to show one image.
 
-**Decision (stop):** Keep Rust `SkyLight` + `sugarplum-windowserver`. Apple's `WindowServer -virtualonly` ran its software compositor with no Metal device and placed a second process's window, with its shadow, on a virtual display. The window was plain white: none of the client's drawing arrived, so the first-frame step is only partly met. Real apps would still need cross-process `IOSurface` and window pixels, DRM/KMS scanout, input, a login session and missing Darling kernel features. Compositing speed was not recorded. The work stays on [`spike/apple-windowserver`](https://github.com/ALinuxPerson/sugarplum/tree/spike/apple-windowserver). See the [plan](docs/roadmap-backlog.md#apple-windowserver-spike).
+**Decision (stop):** Keep Rust `SkyLight` + `sugarplum-windowserver`. Apple's `WindowServer -virtualonly` ran its software compositor with no Metal device and placed a second process's window, with its shadow, on a virtual display. The window was plain white: none of the client's drawing arrived, so the first-frame step is only partly met. Real apps would still need cross-process `IOSurface` and window pixels, DRM/KMS scanout, input, a login session and missing Darling kernel features. Compositing speed was not recorded. The work stays on [`spike/apple-windowserver`](https://github.com/ALinuxPerson/sugarplum/tree/spike/apple-windowserver). See the [plan](docs/roadmap-backlog.md#apple-windowserver-spike). [Goal 27](docs/roadmap-backlog.md#27-apples-skylight-as-the-client) keeps this server and later replaces the Rust client with Apple's SkyLight.
 
 ## Later goals
 
@@ -40,6 +40,11 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 25. | [WindowServer owns shared state](docs/roadmap-backlog.md#25-windowserver-owns-shared-state) | 7 and the [spike](#apple-windowserver-spike) | Medium to large. Mostly our own code. SkyLight's synchronous queries need replies over a one-way protocol. |
 | 26. | [XPC shared memory in Darling](docs/roadmap-backlog.md#26-xpc-shared-memory-in-darling) | 7 | Medium. A Darling patch to libxpc on top of darlingserver's memory entries, offered upstream. The risk is in Darling's Mach VM, and every patch makes a rebase dearer. |
 | 23. | [Idiomatic Rust](docs/roadmap-backlog.md#23-idiomatic-rust) | 25 | Medium. Mostly our own code. A refactor can change behavior at the IPC or ABI boundary. |
+| 27. | [Apple's SkyLight as the client](docs/roadmap-backlog.md#27-apples-skylight-as-the-client) | 25 and 23 | Large. Our server learns Big Sur's Mach messages and our own SkyLight goes, which it has. The risks were the size of the message table and shared memory the client maps from the server. |
+| 28. | [Apple's render server behind WindowServer](docs/roadmap-backlog.md#28-apples-render-server-behind-windowserver) | 27, and 26 for shared memory | Large. Hosts QuartzCore's render server in Darling. Cross-process `IOSurface` is the blocker the spike hit. |
+| 29. | [Split into repositories under SugarplumProject](docs/roadmap-backlog.md#29-split-into-repositories-under-sugarplumproject) | 27 | Medium. No new behavior. Changes that cross repositories need linked commits and a new pin. |
+| 30. | [Protocol reference and internals notes as books](docs/roadmap-backlog.md#30-protocol-reference-and-internals-notes-as-books) | 29 | Small. Mostly editing, for readers new to the project. |
+| 31. | [The test harness as a Python library](docs/roadmap-backlog.md#31-the-test-harness-as-a-python-library) | 27 | Large. Our own code, moved one test mode at a time. A rewritten check can pass without testing anything. |
 | 8. | [Retina scaling](docs/roadmap-backlog.md#8-retina-scaling) | Stage 1 now, stage 2 after 5 | Small, then medium. Every place that mixes points and pixels. |
 | 9. | [Mac cursors](docs/roadmap-backlog.md#9-mac-cursors) | 5, alongside Retina stage 2 | Small to medium. Tracing AppKit's cursor calls. |
 | 10. | [loginwindow runs the session](docs/roadmap-backlog.md#10-loginwindow-runs-the-session) | 7 | Medium. Unknown set of private services. |
@@ -58,7 +63,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 21. | [macOS 27 Golden Gate on ARM64](docs/roadmap-backlog.md#21-macos-27-golden-gate-on-arm64) | 20 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
 
 
-See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–26, Apple's bundled app tiers, and post-1.0 maintenance.
+See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–31, Apple's bundled app tiers, and post-1.0 maintenance.
 
 ## Release stages
 
@@ -128,13 +133,13 @@ To accept startup reliability, run `just vm-test suite` after staging ([not a ro
 
 ### Regression checks
 
-On the [configured VM](HANDOFF.md#active-runtime-workflow), stage rebuilt binaries and [required helpers](harness/README.md) before running `just vm-stage`. That recipe stages the harness and Apple launch services artifacts, including SkyLight. Copy the compositor separately. Run `just vm-test` for the native pair. Use `just vm-test calculator` or `just vm-test layout-de` for individual controls with host telemetry.
+On the [configured VM](HANDOFF.md#active-runtime-workflow), run `just vm-test` for the native pair. It builds and copies whatever is out of date first ([how](harness/README.md#current-binaries)). Use `just vm-test calculator` or `just vm-test layout-de` for individual controls with host telemetry.
 
 | Runner setting | Inspect the result |
 | --- | --- |
 | `MODE=calculator` | Full keypad, Calculator menu and 5 (`dist/logs/debian13-vm/mldr-region-calculator-20261211.png`) |
 | Default native pair | Type in TextEdit, resize and close it, then return to Calculator and get 5 (`dist/logs/debian13-vm/mldr-region-paired-calculator-return-20261211.png`). |
-| `MODE=layout-de` | TextEdit shows German key mapping (`dist/logs/debian13-vm/mldr-region-layout-de-typed-20261211.png`), including `qwertz y"`. |
+| `MODE=layout-de` | TextEdit shows German key mapping (`dist/logs/debian13-vm/mldr-region-layout-de-typed-20261211.png`), including `qwertz y"`. The run fails unless TextEdit sent WindowServer a German layout and shows that text. |
 
 Keep the controls green at every milestone. Follow [AGENTS.md](AGENTS.md) for build checks, isolation and cleanup. Compare stock dyld mtime before and after every run. Save logs and screenshots in VM evidence and link them from the handoff. Keep Apple media local.
 

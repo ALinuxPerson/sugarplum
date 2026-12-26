@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use color::Rgba8;
 use sugarplum_models::{
     ConnectionId, DesktopRect, MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect, WindowId,
 };
@@ -18,8 +19,10 @@ pub struct MenuBarView {
     pub image: Option<WindowKey>,
     /// The highlighted title, in bar points: a pill goes behind it.
     pub highlight: Option<MenuBarRect>,
-    /// The title material's tint as RGBA. Stored for later; nothing draws with it yet.
-    pub tint: Option<[u8; 4]>,
+    /// The title material's tint. Stored for later; nothing draws with it yet.
+    pub tint: Option<Rgba8>,
+    /// Whether the app lays it out from right to left.
+    pub rtl: bool,
 }
 
 /// The bar records and who owns the bar.

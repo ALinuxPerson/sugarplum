@@ -3,39 +3,30 @@
 
 use std::collections::BTreeMap;
 
-use sugarplum_models::{ConnectionId, DesktopPoint, DesktopRect, MouseButton, WindowLevel};
-use sugarplum_protocol::{InputAction, ServerMessage};
+use sugarplum_models::{
+    ConnectionId, DesktopPoint, DesktopRect, EventMask, EventType, MouseButton, WindowLevel,
+};
 
 use crate::input::Target;
-use crate::stacking::Stacking;
-use crate::window::Windows;
-use crate::{Backings, Effects, Window, WindowKey, WindowServer};
-
-/// `CGEventType` numbers a mask has a bit for.
-const LEFT_MOUSE_DOWN: u32 = 1;
-const RIGHT_MOUSE_DOWN: u32 = 3;
-const MOUSE_MOVED: u32 = 5;
-const LEFT_MOUSE_DRAGGED: u32 = 6;
-const RIGHT_MOUSE_DRAGGED: u32 = 7;
-const MOUSE_ENTERED: u32 = 8;
-const MOUSE_EXITED: u32 = 9;
-const OTHER_MOUSE_DOWN: u32 = 25;
-const OTHER_MOUSE_DRAGGED: u32 = 27;
+use crate::scene::Scene;
+use crate::{Backings, Event, InputAction, Outgoing, Window, WindowKey, WindowServer};
 
 /// Where the pointer must be for an app to get its background events.
-#[derive(Debug)]
-enum Region {
-    /// Anywhere on the screen: a mask set without a shape.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BackgroundRegion {
+    /// Anywhere on the screen: the app has no shape.
+    #[default]
     Screen,
-    /// Inside any of these rectangles, such as the Dock's.
+    /// Inside any of these rectangles, such as the Dock's. With none of them it is nowhere.
     Rects(Vec<DesktopRect>),
 }
 
-/// What one app set with `SLSSetBackgroundEventMaskAndShape`.
+/// What one app set with `SLSSetBackgroundEventMask` and `SLSSetBackgroundEventMaskAndShape`.
 #[derive(Debug)]
 struct Shape {
-    mask: u32,
-    region: Region,
+    /// The events it wants, which can be none: the region is kept for the next mask.
+    mask: EventMask,
+    region: BackgroundRegion,
     /// Whether the pointer was over the region the last time it was looked at.
     inside: bool,
 }
@@ -43,8 +34,8 @@ struct Shape {
 impl Shape {
     fn contains(&self, point: DesktopPoint) -> bool {
         match &self.region {
-            Region::Screen => true,
-            Region::Rects(rects) => rects.iter().any(|rect| {
+            BackgroundRegion::Screen => true,
+            BackgroundRegion::Rects(rects) => rects.iter().any(|rect| {
                 let dx = i64::from(point.x) - i64::from(rect.origin.x);
                 let dy = i64::from(point.y) - i64::from(rect.origin.y);
                 (0..i64::from(rect.size.width)).contains(&dx)
@@ -53,123 +44,86 @@ impl Shape {
         }
     }
 
-    const fn wants(&self, event_type: u32) -> bool {
-        event_type < u32::BITS && self.mask & (1 << event_type) != 0
+    /// Whether the mask has `event`.
+    const fn wants(&self, event: EventType) -> bool {
+        self.mask.intersects(event.mask())
     }
 }
 
-/// Every app's background event shapes, by connection and `cid`.
+/// Every app's background event shapes, by connection.
 #[derive(Debug, Default)]
 pub(crate) struct Background {
-    shapes: BTreeMap<(ConnectionId, u32), Shape>,
+    shapes: BTreeMap<ConnectionId, Shape>,
     /// Which apps were sent each button's press and for which window, so its release reaches them
     /// wherever the pointer has gone.
     pressed: Vec<(MouseButton, ConnectionId, Option<Target>)>,
 }
 
 impl Background {
-    pub fn remove_client(&mut self, client: ConnectionId) {
-        self.shapes.retain(|&(owner, _), _| owner != client);
-        self.pressed.retain(|&(_, owner, _)| owner != client);
-    }
-}
-
-/// The topmost window of `client` at the pop-up menu level that is on screen: its open menu.
-fn open_menu_window(
-    stacking: &Stacking,
-    windows: &Windows,
-    client: ConnectionId,
-) -> Option<WindowKey> {
-    stacking
-        .visible(windows)
-        .rev()
-        .find(|win| win.owner == client && win.level == WindowLevel::PopUpMenu)
-        .map(Window::key)
-}
-
-/// The `CGEventType` an action is, if background events can carry it.
-fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option<u32> {
-    Some(match action {
-        InputAction::Entered => MOUSE_ENTERED,
-        InputAction::Exited => MOUSE_EXITED,
-        InputAction::Motion => match pressed {
-            None => MOUSE_MOVED,
-            Some(MouseButton::Left) => LEFT_MOUSE_DRAGGED,
-            Some(MouseButton::Right) => RIGHT_MOUSE_DRAGGED,
-            Some(_) => OTHER_MOUSE_DRAGGED,
-        },
-        InputAction::Button { button, down } => {
-            let base = match button {
-                MouseButton::Left => LEFT_MOUSE_DOWN,
-                MouseButton::Right => RIGHT_MOUSE_DOWN,
-                _ => OTHER_MOUSE_DOWN,
-            };
-            base + u32::from(!down)
-        }
-        InputAction::Key { .. } => return None,
-    })
-}
-
-impl<B: Backings> WindowServer<B> {
-    /// The mask `client` last set for `cid`, or 0.
-    pub(crate) fn background_mask(&self, client: ConnectionId, cid: u32) -> u32 {
-        self.background
-            .shapes
-            .get(&(client, cid))
-            .map_or(0, |shape| shape.mask)
-    }
-
-    /// Set, replace or (with a zero `mask`) clear an app's background events.
-    /// With no `rects`, the region already set stays, and an app with none gets the whole screen.
+    /// Set the background events an app wants, and where it wants them. With no `region` the one it has stays, whatever its
+    /// mask was: the whole screen until it sets another.
     ///
-    /// A shape set under the pointer sends [`InputAction::Entered`] at once, as
-    /// if the pointer had just arrived, if the mask asks for it.
-    pub(crate) fn set_background(
+    /// Returns the crossing that the app is to be told of, if its mask asks for it: it is sent [`InputAction::Entered`] for a
+    /// shape set under the pointer, as if the pointer had just arrived, and [`InputAction::Exited`] if the pointer was over
+    /// the old one and is not over this one.
+    pub fn set_shape(
         &mut self,
         client: ConnectionId,
-        cid: u32,
-        mask: u32,
-        rects: Option<Vec<DesktopRect>>,
-        fx: &mut Effects,
-    ) {
-        tracing::debug!(
-            client = client.0,
-            cid,
-            mask,
-            rects = rects.as_ref().map(Vec::len),
-            "background events"
-        );
-        if mask == 0 {
-            self.background.shapes.remove(&(client, cid));
-            return;
-        }
-        let old = self.background.shapes.remove(&(client, cid));
-        let was = old.as_ref().is_some_and(|shape| shape.inside);
+        mask: EventMask,
+        region: Option<BackgroundRegion>,
+        pointer: DesktopPoint,
+    ) -> Option<InputAction> {
+        let old = self.shapes.remove(&client);
+        // An app that wanted nothing was told of no crossing.
+        let was = old
+            .as_ref()
+            .is_some_and(|shape| shape.inside && !shape.mask.is_empty());
         let mut shape = Shape {
             mask,
-            region: match (rects, old) {
-                (Some(rects), _) => Region::Rects(rects),
-                (None, Some(old)) => old.region,
-                (None, None) => Region::Screen,
-            },
+            region: region
+                .or_else(|| old.map(|old| old.region))
+                .unwrap_or_default(),
             inside: false,
         };
-        shape.inside = shape.contains(self.pointer.position);
+        shape.inside = shape.contains(pointer);
         let action = if shape.inside {
             InputAction::Entered
         } else {
             InputAction::Exited
         };
-        let transition = (shape.inside != was).then_some(action);
-        let wanted = transition
-            .is_some_and(|action| event_type(action, None).is_some_and(|event| shape.wants(event)));
-        self.background.shapes.insert((client, cid), shape);
-        if let (true, Some(action)) = (wanted, transition) {
-            let under = self.target_at(self.pointer.position);
-            self.send_background(client, action, under, fx);
-        }
+        let told =
+            shape.inside != was && event_type(action, None).is_some_and(|event| shape.wants(event));
+        self.shapes.insert(client, shape);
+        told.then_some(action)
     }
 
+    pub fn remove_client(&mut self, client: ConnectionId) {
+        self.shapes.remove(&client);
+        self.pressed.retain(|&(_, owner, _)| owner != client);
+    }
+}
+
+/// The topmost window of `client` at the pop-up menu level that is on screen: its open menu.
+fn open_menu_window(scene: &Scene, client: ConnectionId) -> Option<WindowKey> {
+    scene
+        .visible()
+        .rev()
+        .find(|win| win.owner() == client && win.level() == WindowLevel::PopUpMenu)
+        .map(Window::key)
+}
+
+/// The event type an action is, if background events can carry it.
+const fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option<EventType> {
+    Some(match action {
+        InputAction::Entered => EventType::MOUSE_ENTERED,
+        InputAction::Exited => EventType::MOUSE_EXITED,
+        InputAction::Motion => EventType::motion(pressed),
+        InputAction::Button { button, down } => EventType::button(button, down),
+        InputAction::Key { .. } => return None,
+    })
+}
+
+impl<B: Backings> WindowServer<B> {
     /// After the pointer moved: crossings of every shape, and moves the shapes
     /// want that the window under the pointer does not deliver itself.
     ///
@@ -179,12 +133,12 @@ impl<B: Backings> WindowServer<B> {
         &mut self,
         position: DesktopPoint,
         target: Option<Target>,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let owner = self.owner_of(target);
         let pressed = self.pointer.snapshot(None).first_pressed();
         let mut events: Vec<(ConnectionId, InputAction, Option<Target>)> = Vec::new();
-        for (&(client, _), shape) in &mut self.background.shapes {
+        for (&client, shape) in &mut self.background.shapes {
             let inside = shape.contains(position);
             if inside != shape.inside {
                 shape.inside = inside;
@@ -200,13 +154,10 @@ impl<B: Backings> WindowServer<B> {
             if inside
                 && owner != Some(client)
                 && event_type(InputAction::Motion, pressed).is_some_and(|event| shape.wants(event))
-                && !events
-                    .iter()
-                    .any(|&(other, action, _)| other == client && action == InputAction::Motion)
             {
                 let menu = match shape.region {
-                    Region::Screen => open_menu_window(&self.stacking, &self.windows, client),
-                    Region::Rects(_) => None,
+                    BackgroundRegion::Screen => open_menu_window(&self.scene, client),
+                    BackgroundRegion::Rects(_) => None,
                 };
                 events.push((
                     client,
@@ -226,10 +177,10 @@ impl<B: Backings> WindowServer<B> {
     /// `target` as usual: no such region or menu, or the menu is the target.
     pub(crate) fn open_menu_motion_target(&self, target: Option<Target>) -> Option<WindowKey> {
         let client = self.owner_of(target)?;
-        let wants = self.background.shapes.iter().any(|(&(owner, _), shape)| {
-            owner == client && matches!(shape.region, Region::Screen) && shape.wants(MOUSE_MOVED)
+        let wants = self.background.shapes.get(&client).is_some_and(|shape| {
+            matches!(shape.region, BackgroundRegion::Screen) && shape.wants(EventType::MOUSE_MOVED)
         });
-        let menu = open_menu_window(&self.stacking, &self.windows, client)?;
+        let menu = open_menu_window(&self.scene, client)?;
         (wants && Some(Target::Window(menu)) != target).then_some(menu)
     }
 
@@ -241,7 +192,7 @@ impl<B: Backings> WindowServer<B> {
         &mut self,
         action: InputAction,
         target: Option<Target>,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let owner = self.owner_of(target);
         let (button, down) = match action {
@@ -249,7 +200,7 @@ impl<B: Backings> WindowServer<B> {
             _ => (MouseButton::Left, true),
         };
         let mut sent: Vec<(ConnectionId, Option<Target>)> = Vec::new();
-        for (&(client, _), shape) in &self.background.shapes {
+        for (&client, shape) in &self.background.shapes {
             let tag = if down {
                 shape.inside.then_some(target)
             } else {
@@ -261,7 +212,6 @@ impl<B: Backings> WindowServer<B> {
             };
             if let Some(tag) = tag
                 && owner != Some(client)
-                && !sent.iter().any(|&(other, _)| other == client)
                 && event_type(action, None).is_some_and(|event| shape.wants(event))
             {
                 sent.push((client, tag));
@@ -287,14 +237,14 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Deliver an event to `client` for the target `tag`, or for no window.
-    fn send_background(
+    pub(crate) fn send_background(
         &self,
         client: ConnectionId,
         action: InputAction,
         tag: Option<Target>,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
-        let Some(pid) = self.sessions.pid_of(client) else {
+        let Some(pid) = self.connections.pid_of(client) else {
             return;
         };
         let mut event = self.input_event(action);
@@ -303,6 +253,10 @@ impl<B: Backings> WindowServer<B> {
         {
             self.tag_input(&mut event, tag, owner);
         }
-        fx.send(client, pid, ServerMessage::Input(event));
+        fx.events.push(Event::Input {
+            to: client,
+            pid,
+            event,
+        });
     }
 }

@@ -1,14 +1,18 @@
-use sugarplum_models::{DesktopPoint, DesktopSize, DesktopVector, InputSnapshot, MouseButton};
+use std::time::Duration;
+
+use sugarplum_models::{
+    DesktopPoint, DesktopSize, DesktopVector, HostTime, InputSnapshot, MouseButton, MouseButtons,
+};
 
 /// Presses closer together than this, and near each other, count as one sequence.
-const CLICK_INTERVAL_NS: u64 = 500_000_000;
+const CLICK_INTERVAL: Duration = Duration::from_millis(500);
 /// How far the pointer may move between the presses of a sequence.
 const CLICK_DISTANCE: u32 = 4;
 
 #[derive(Clone, Copy, Debug)]
 struct Click {
     button: MouseButton,
-    timestamp_ns: u64,
+    timestamp: HostTime,
     position: DesktopPoint,
     count: u32,
 }
@@ -16,21 +20,47 @@ struct Click {
 /// The pointer's position and buttons.
 #[derive(Default)]
 pub(crate) struct Pointer {
-    pub position: DesktopPoint,
+    /// Changed by [`Pointer::move_to`], which shows an obscured cursor again.
+    position: DesktopPoint,
     /// The position including movement smaller than a point.
     exact: (f64, f64),
-    buttons: u32,
+    buttons: MouseButtons,
     event_number: u32,
     numbers: [u32; MouseButton::COUNT],
     counts: [u32; MouseButton::COUNT],
     last_click: Option<Click>,
-    pub timestamp_ns: u64,
+    pub timestamp: HostTime,
+    /// Whether the cursor is hidden until the pointer moves.
+    obscured: bool,
 }
 
 impl Pointer {
+    /// Where the pointer is, also while the cursor is hidden.
+    pub const fn position(&self) -> DesktopPoint {
+        self.position
+    }
+
+    /// Hide the cursor until the pointer is somewhere else. Returns whether it was shown.
+    pub const fn obscure(&mut self) -> bool {
+        !std::mem::replace(&mut self.obscured, true)
+    }
+
+    /// Where the cursor is drawn, or `None` while it is hidden.
+    pub fn cursor(&self) -> Option<DesktopPoint> {
+        (!self.obscured).then_some(self.position)
+    }
+
+    /// Put the pointer here. The cursor is shown again if that is another place.
+    pub fn move_to(&mut self, position: DesktopPoint) {
+        if position != self.position {
+            self.obscured = false;
+        }
+        self.position = position;
+    }
+
     /// Jump to a position.
     pub fn place(&mut self, position: DesktopPoint) {
-        self.position = position;
+        self.move_to(position);
         self.exact = (f64::from(position.x), f64::from(position.y));
     }
 
@@ -50,22 +80,22 @@ impl Pointer {
             .map(|button| (self.numbers[button.index()], self.counts[button.index()]))
             .unwrap_or_default();
         InputSnapshot {
-            timestamp_ns: self.timestamp_ns,
+            timestamp: self.timestamp,
             buttons: self.buttons,
             event_number,
             click_count,
         }
     }
 
-    pub fn button(&mut self, button: MouseButton, pressed: bool, timestamp_ns: u64) {
-        self.timestamp_ns = timestamp_ns;
+    pub fn button(&mut self, button: MouseButton, pressed: bool, timestamp: HostTime) {
+        self.timestamp = timestamp;
         if pressed {
-            self.buttons |= button.mask();
+            self.buttons.insert(button.mask());
             let count = self
                 .last_click
                 .filter(|last| {
                     last.button == button
-                        && timestamp_ns.saturating_sub(last.timestamp_ns) <= CLICK_INTERVAL_NS
+                        && timestamp.saturating_duration_since(last.timestamp) <= CLICK_INTERVAL
                         && last.position.x.abs_diff(self.position.x) < CLICK_DISTANCE
                         && last.position.y.abs_diff(self.position.y) < CLICK_DISTANCE
                 })
@@ -75,18 +105,18 @@ impl Pointer {
             self.counts[button.index()] = count;
             self.last_click = Some(Click {
                 button,
-                timestamp_ns,
+                timestamp,
                 position: self.position,
                 count,
             });
         } else {
-            self.buttons &= !button.mask();
+            self.buttons.remove(button.mask());
         }
     }
 
     /// Forget buttons and click sequences.
     pub fn reset(&mut self) {
-        self.buttons = 0;
+        self.buttons = MouseButtons::empty();
         self.last_click = None;
         self.numbers.fill(0);
         self.counts.fill(0);
@@ -99,33 +129,79 @@ mod tests {
 
     const LEFT: MouseButton = MouseButton::Left;
 
+    const fn at(millis: u64) -> HostTime {
+        HostTime::new(Duration::from_millis(millis))
+    }
+
     #[test]
     fn click_sequences_use_position_and_time_even_without_a_recipient() {
         let mut pointer = Pointer::default();
         pointer.place(DesktopPoint::new(10, 20));
-        let ms = 1_000_000;
-        pointer.button(LEFT, true, 1000 * ms);
-        pointer.button(LEFT, false, 1050 * ms);
+        pointer.button(LEFT, true, at(1000));
+        pointer.button(LEFT, false, at(1050));
         assert_eq!(
             pointer.snapshot(Some(LEFT)),
             InputSnapshot {
-                timestamp_ns: 1050 * ms,
-                buttons: 0,
+                timestamp: at(1050),
+                buttons: MouseButtons::empty(),
                 event_number: 1,
                 click_count: 1,
             }
         );
         pointer.position.x = 13;
-        pointer.button(LEFT, true, 1400 * ms);
+        pointer.button(LEFT, true, at(1400));
         let second = pointer.snapshot(Some(LEFT));
         assert_eq!((second.event_number, second.click_count), (2, 2));
-        pointer.button(LEFT, false, 1450 * ms);
+        pointer.button(LEFT, false, at(1450));
         pointer.position.x = 17;
-        pointer.button(LEFT, true, 1500 * ms);
+        pointer.button(LEFT, true, at(1500));
         assert_eq!(pointer.snapshot(Some(LEFT)).click_count, 1);
-        pointer.button(LEFT, false, 1550 * ms);
-        pointer.button(LEFT, true, 2100 * ms);
+        pointer.button(LEFT, false, at(1550));
+        pointer.button(LEFT, true, at(2100));
         assert_eq!(pointer.snapshot(Some(LEFT)).click_count, 1);
+    }
+
+    #[test]
+    fn presses_exactly_the_click_interval_apart_are_one_sequence() {
+        let second_press = |after: Duration| {
+            let mut pointer = Pointer::default();
+            pointer.button(LEFT, true, at(1000));
+            pointer.button(LEFT, false, at(1050));
+            pointer.button(
+                LEFT,
+                true,
+                HostTime::new(Duration::from_millis(1000) + after),
+            );
+            pointer.snapshot(Some(LEFT)).click_count
+        };
+        let nanosecond = Duration::from_nanos(1);
+        assert_eq!(second_press(Duration::from_millis(500)), 2);
+        assert_eq!(
+            second_press(Duration::from_millis(500) + nanosecond),
+            1,
+            "any later is a new sequence"
+        );
+    }
+
+    #[test]
+    fn an_obscured_cursor_is_shown_when_the_pointer_is_somewhere_else() {
+        let here = DesktopPoint::new(10, 20);
+        let mut pointer = Pointer::default();
+        pointer.place(here);
+        assert_eq!(pointer.cursor(), Some(here));
+        assert!(pointer.obscure());
+        assert!(!pointer.obscure(), "hidden already");
+        // Neither a click nor an event at the same place shows it.
+        pointer.button(LEFT, true, at(1000));
+        pointer.place(here);
+        pointer.move_to(here);
+        assert_eq!(pointer.cursor(), None);
+        let there = DesktopPoint::new(11, 20);
+        pointer.move_to(there);
+        assert_eq!(pointer.cursor(), Some(there));
+        // It is shown until it is obscured again.
+        pointer.move_to(here);
+        assert_eq!(pointer.cursor(), Some(here));
     }
 
     #[test]

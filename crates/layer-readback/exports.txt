@@ -1,0 +1,8 @@
+T _sugarplum_layer_readback_create
+T _sugarplum_layer_readback_event_taken
+T _sugarplum_layer_readback_set_window
+T _sugarplum_layer_readback_surface_added
+T _sugarplum_layer_readback_surface_bound
+T _sugarplum_layer_readback_surface_moved
+T _sugarplum_layer_readback_surface_ordered
+T _sugarplum_layer_readback_surface_removed

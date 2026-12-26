@@ -1,6 +1,6 @@
 [package]
 name = "sugarplum-windowserver"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 
@@ -8,17 +8,21 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+sugarplum-ipc.workspace = true
 sugarplum-logging.workspace = true
 sugarplum-models.workspace = true
-sugarplum-protocol.workspace = true
+sugarplum-skylight-protocol.workspace = true
 sugarplum-windowserver-base.workspace = true
 
 anyhow.workspace = true
 calloop.workspace = true
 clap.workspace = true
 directories.workspace = true
+euclid.workspace = true
 memmap2.workspace = true
 png.workspace = true
+rustc-hash.workspace = true
 rustix.workspace = true
 smithay.workspace = true
 tracing.workspace = true
+

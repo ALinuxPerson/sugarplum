@@ -1,50 +1,47 @@
 //! Shared scene composition: texture cache, dirty imports and drawing.
 
-use std::borrow::Cow;
-use std::collections::HashMap;
 use std::time::Instant;
 
+use euclid::Rect;
+use rustc_hash::FxHashMap;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFilter};
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
-use sugarplum_models::display::BYTES_PER_PIXEL;
+use sugarplum_models::paths;
 use sugarplum_models::{
-    DesktopPoint, DesktopRect, DesktopSize, DesktopVector, MenuBarRect, PixelSize,
+    Desktop, DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect,
+    PixelSize,
 };
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
 
 use crate::cursor;
 
 /// Preferred backing pixel scale (`2` on HiDPI outputs above `1.0`, else `1`).
-pub fn backing_scale(output_scale: f64) -> u32 {
-    if output_scale.is_finite() && output_scale > 1.0 {
+pub fn backing_scale(output_scale: f64) -> DisplayScale {
+    DisplayScale::new(if output_scale.is_finite() && output_scale > 1.0 {
         2
     } else {
         1
-    }
+    })
 }
 
-const OUTPUT_BACKGROUND: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
-const DESKTOP_BACKGROUND: [f32; 4] = [0.12, 0.14, 0.18, 1.0];
-const MENUBAR_COLOR: [f32; 4] = [0.88, 0.90, 0.94, 1.0];
+const OUTPUT_BACKGROUND: Color32F = Color32F::BLACK;
+const DESKTOP_BACKGROUND: Color32F = Color32F::new(0.12, 0.14, 0.18, 1.0);
+const MENUBAR_COLOR: Color32F = Color32F::new(0.88, 0.90, 0.94, 1.0);
 /// The pill behind the highlighted title is the bar colour times 192/218: Big Sur in software
 /// rendering drew it gray (192, 192, 192) on a (218, 218, 218) bar. The tint the app sends is not
 /// used yet.
 const PILL_RATIO: f32 = 192.0 / 218.0;
-const PILL_COLOR: [f32; 4] = [
-    MENUBAR_COLOR[0] * PILL_RATIO,
-    MENUBAR_COLOR[1] * PILL_RATIO,
-    MENUBAR_COLOR[2] * PILL_RATIO,
-    1.0,
-];
 /// The pill's rows in points from the top of the bar as `(first, end, inset)`: a rounded rectangle of
 /// about 3 points radius, measured from a Big Sur capture. Each row is cut `inset` points at both
 /// ends.
 const PILL_ROWS: [(u32, u32, i32); 5] =
     [(0, 1, 3), (1, 3, 1), (3, 21, 0), (21, 23, 1), (23, 24, 3)];
 
-const fn color(rgba: [f32; 4]) -> Color32F {
-    Color32F::new(rgba[0], rgba[1], rgba[2], rgba[3])
+/// [`MENUBAR_COLOR`] times [`PILL_RATIO`], as opaque as the bar.
+fn pill_color() -> Color32F {
+    let [r, g, b, a] = MENUBAR_COLOR.components();
+    Color32F::new(r * PILL_RATIO, g * PILL_RATIO, b * PILL_RATIO, a)
 }
 
 /// A size in backing pixels as smithay's output size.
@@ -141,13 +138,20 @@ impl Layout {
         DesktopVector::new(x / scale, y / scale)
     }
 
-    fn span_to_output(&self, start: i32, extent: u32, offset: i32) -> (i32, i32) {
-        let lo = offset + (f64::from(start) * self.scale).round() as i32;
-        if extent == 0 {
+    /// The output pixels from `start` over `extent` points: at least one, unless the extent is 0.
+    fn span_to_output(&self, start: f64, extent: f64, offset: i32) -> (i32, i32) {
+        /// No edge is further from the output's corner than this, because the renderer adds edges and sizes as `i32`. A window's
+        /// transforms can scale it to any size.
+        const FARTHEST: f64 = 16_777_216.0;
+        let edge = |point: f64| {
+            let pixel = f64::from(offset) + (point * self.scale).round();
+            pixel.clamp(-FARTHEST, FARTHEST) as i32
+        };
+        let lo = edge(start);
+        if extent == 0.0 {
             return (lo, 0);
         }
-        let hi = offset + ((f64::from(start) + f64::from(extent)) * self.scale).round() as i32;
-        (lo, (hi - lo).max(1))
+        (lo, (edge(start + extent) - lo).max(1))
     }
 
     fn scaled(&self, width: u32, height: u32) -> Size<i32, Physical> {
@@ -162,19 +166,24 @@ impl Layout {
     }
 
     fn desktop_rect(&self) -> Rectangle<i32, Physical> {
-        let (x, w) = self.span_to_output(0, self.desktop.width, self.offset.x);
-        let (y, h) = self.span_to_output(0, self.desktop.height, self.offset.y);
+        let (x, w) = self.span_to_output(0.0, self.desktop.width.into(), self.offset.x);
+        let (y, h) = self.span_to_output(0.0, self.desktop.height.into(), self.offset.y);
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
     }
 
     fn rect_to_output(&self, rect: DesktopRect) -> Rectangle<i32, Physical> {
+        self.picture_to_output(rect.to_f64())
+    }
+
+    fn picture_to_output(&self, rect: Rect<f64, Desktop>) -> Rectangle<i32, Physical> {
         let (x, w) = self.span_to_output(rect.origin.x, rect.size.width, self.offset.x);
         let (y, h) = self.span_to_output(rect.origin.y, rect.size.height, self.offset.y);
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
     }
 
+    /// Where a window is drawn, which its transforms decide.
     fn window_rect(&self, win: &Window) -> Rectangle<i32, Physical> {
-        self.rect_to_output(win.rect())
+        self.picture_to_output(win.picture())
     }
 
     /// The menu bar's image window and where it is drawn: on the bar, at the window's own size.
@@ -192,29 +201,11 @@ impl Layout {
     }
 }
 
-// GLES import_memory has no stride argument. Avoid a copy for SkyLight's
-// usual tightly packed buffers.
-fn packed_pixels(pixels: &[u8], size: PixelSize, stride: usize) -> Option<Cow<'_, [u8]>> {
-    let row = size.width as usize * BYTES_PER_PIXEL as usize;
-    if size.is_empty() || stride < row {
-        return None;
-    }
-    let pixels = pixels.get(..stride.checked_mul(size.height as usize)?)?;
-    if stride == row {
-        return Some(Cow::Borrowed(pixels));
-    }
-    let mut packed = Vec::with_capacity(row * size.height as usize);
-    for line in pixels.chunks_exact(stride) {
-        packed.extend_from_slice(&line[..row]);
-    }
-    Some(Cow::Owned(packed))
-}
-
 const fn fractional_upscale(src: i32, dst: i32) -> bool {
     src > 0 && dst > src && dst % src != 0
 }
 
-impl<T: Texture> Scene<T> {
+impl<T: Texture> SceneRenderer<T> {
     /// GLES selects one magnification filter per frame. Use nearest only
     /// when all magnified textures land on whole pixel multiples.
     pub fn filter<B: Backings>(&self, server: &WindowServer<B>, layout: &Layout) -> TextureFilter {
@@ -237,21 +228,21 @@ impl<T: Texture> Scene<T> {
 }
 
 /// Textures of one renderer: one per window plus the cursor.
-pub struct Scene<T> {
-    textures: HashMap<WindowKey, T>,
+pub struct SceneRenderer<T> {
+    textures: FxHashMap<WindowKey, T>,
     cursor: Option<T>,
 }
 
-impl<T> Default for Scene<T> {
+impl<T> Default for SceneRenderer<T> {
     fn default() -> Self {
         Self {
-            textures: HashMap::new(),
+            textures: FxHashMap::default(),
             cursor: None,
         }
     }
 }
 
-impl<T> Scene<T> {
+impl<T> SceneRenderer<T> {
     /// Drop textures of windows that no longer exist.
     pub fn prune<B: Backings>(&mut self, server: &WindowServer<B>) {
         self.textures.retain(|&key, _| server.window(key).is_some());
@@ -268,12 +259,29 @@ impl<T> Scene<T> {
         for key in dirty {
             let (Some(win), Some(pixels)) = (server.window(key), server.backings().pixels(key))
             else {
+                tracing::debug!(
+                    pid = %key.0,
+                    wid = %key.1,
+                    "dirty window not imported: its backing is not mapped ({})",
+                    paths::backing(key.0, key.1).into_path_buf().display()
+                );
                 continue;
             };
             let size = win.backing_size();
-            let Some(data) = packed_pixels(pixels, size, win.stride() as usize) else {
+            let Some(bitmap) = win.bitmap(pixels) else {
+                tracing::debug!(
+                    pid = %key.0,
+                    wid = %key.1,
+                    file_bytes = pixels.len(),
+                    width = size.width,
+                    height = size.height,
+                    stride = %win.stride(),
+                    "dirty window not imported: the backing is shorter than the frame"
+                );
                 continue;
             };
+            // GLES import_memory has no stride argument.
+            let data = bitmap.packed();
             let started = Instant::now();
             match renderer.import_memory(&data, Fourcc::Argb8888, buffer_size(size), false) {
                 Ok(tex) => {
@@ -348,20 +356,16 @@ fn pill_spans(
 /// highlighted title and the app's image window of titles over both.
 fn draw_menu_bar<F: Frame, B: Backings>(
     frame: &mut F,
-    scene: &Scene<F::TextureId>,
+    scene: &SceneRenderer<F::TextureId>,
     server: &WindowServer<B>,
     layout: &Layout,
 ) -> Result<(), F::Error> {
     let view = server.menu_bar();
     let strip = layout.rect_to_output(view.rect);
-    frame.draw_solid(
-        strip,
-        &[Rectangle::from_size(strip.size)],
-        color(MENUBAR_COLOR),
-    )?;
+    frame.draw_solid(strip, &[Rectangle::from_size(strip.size)], MENUBAR_COLOR)?;
     if let Some(highlight) = view.highlight {
         for span in pill_spans(layout, view.rect, highlight) {
-            frame.draw_solid(span, &[Rectangle::from_size(span.size)], color(PILL_COLOR))?;
+            frame.draw_solid(span, &[Rectangle::from_size(span.size)], pill_color())?;
         }
     }
     if let Some((win, dst)) = layout.bar_image(server)
@@ -386,7 +390,7 @@ fn draw_texture<F: Frame>(
 
 fn draw_windows<'a, F: Frame>(
     frame: &mut F,
-    scene: &Scene<F::TextureId>,
+    scene: &SceneRenderer<F::TextureId>,
     layout: &Layout,
     windows: impl Iterator<Item = &'a Window>,
 ) -> Result<(), F::Error> {
@@ -402,19 +406,19 @@ fn draw_windows<'a, F: Frame>(
 /// the windows above the Dock's level and optionally the cursor (a logical desktop point) last.
 pub fn draw<F: Frame, B: Backings>(
     frame: &mut F,
-    scene: &Scene<F::TextureId>,
+    scene: &SceneRenderer<F::TextureId>,
     server: &WindowServer<B>,
     layout: &Layout,
     cursor_at: Option<DesktopPoint>,
 ) -> Result<(), F::Error> {
     let full = Rectangle::<i32, Physical>::from_size(layout.output);
-    frame.clear(color(OUTPUT_BACKGROUND), &[full])?;
+    frame.clear(OUTPUT_BACKGROUND, &[full])?;
     let desktop = layout.desktop_rect();
     // Damage rectangles are relative to the destination rectangle.
     frame.draw_solid(
         desktop,
         &[Rectangle::from_size(desktop.size)],
-        color(DESKTOP_BACKGROUND),
+        DESKTOP_BACKGROUND,
     )?;
 
     draw_windows(frame, scene, layout, server.drawn_below_menu_bar())?;
@@ -480,8 +484,41 @@ mod tests {
         assert_eq!(layout.rect_to_output(bar).size, Size::from((640, 24)));
     }
 
+    #[test]
+    fn a_picture_of_any_size_has_at_least_a_pixel_and_fits_the_renderers_numbers() {
+        let layout = Layout::at_scale(Size::from((2560, 1600)), DESKTOP, 2.0);
+        let picture = |x, y, w, h| {
+            let points = Rect::new(euclid::point2(x, y), euclid::size2(w, h));
+            layout.picture_to_output(points)
+        };
+        // TextEdit's window half way through a step, and at the start of its opening animation.
+        assert_eq!(picture(100.25, 50.5, 10.0, 4.0), rect(201, 101, 20, 8));
+        assert_eq!(
+            picture(410.707, 291.762, 0.586, 0.476),
+            rect(821, 584, 2, 1)
+        );
+        assert_eq!(picture(5.0, 5.0, 1e-9, 1e-9), rect(10, 10, 1, 1));
+        // An app can scale its window to any size. Its far edge can still be computed.
+        let huge = picture(-1e30, 1e30, 2e30, 1e30);
+        assert!(huge.size.w > 0 && huge.size.h > 0);
+        assert!(huge.loc.x.checked_add(huge.size.w).is_some());
+        assert!(huge.loc.y.checked_add(huge.size.h).is_some());
+    }
+
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
+    }
+
+    #[test]
+    fn a_window_off_screen_or_with_no_extent_is_drawn_where_it_is() {
+        let layout = Layout::at_scale(Size::from((2560, 1600)), DESKTOP, 2.0);
+        for (window, drawn) in [
+            (DesktopRect::new(-30, 790, 50, 40), rect(-60, 1580, 100, 80)),
+            (DesktopRect::new(300, 300, 1, 1), rect(600, 600, 2, 2)),
+            (DesktopRect::new(300, 300, 0, 0), rect(600, 600, 0, 0)),
+        ] {
+            assert_eq!(layout.rect_to_output(window), drawn);
+        }
     }
 
     const BAR: DesktopRect = DesktopRect::new(0, 0, 1280, 24);
@@ -540,11 +577,12 @@ mod tests {
     #[test]
     fn the_pill_is_the_bar_colour_in_gray() {
         // Big Sur: (192, 192, 192) on (218, 218, 218).
+        let (pill, bar) = (pill_color().components(), MENUBAR_COLOR.components());
         for channel in 0..3 {
-            let ratio = PILL_COLOR[channel] / MENUBAR_COLOR[channel];
+            let ratio = pill[channel] / bar[channel];
             assert!((ratio - 192.0 / 218.0).abs() < 1e-6);
         }
-        assert_eq!(PILL_COLOR[3], 1.0);
+        assert_eq!(pill[3], 1.0);
     }
 
     #[test]
@@ -697,26 +735,10 @@ mod tests {
     }
 
     #[test]
-    fn upload_omits_padding_and_checks_length() {
-        let size = PixelSize::new(1, 2);
-        let data = [1, 2, 3, 4, 0, 0, 0, 0, 5, 6, 7, 8, 0, 0, 0, 0];
-        assert_eq!(
-            packed_pixels(&data, size, 8).unwrap().as_ref(),
-            &[1, 2, 3, 4, 5, 6, 7, 8]
-        );
-        assert!(matches!(
-            packed_pixels(&data, size, 4),
-            Some(Cow::Borrowed(_))
-        ));
-        assert!(packed_pixels(&data[..15], size, 8).is_none());
-        assert!(packed_pixels(&data, size, 3).is_none());
-    }
-
-    #[test]
     fn adjacent_spans_meet_seamlessly_at_fractional_scale() {
         let layout = Layout::at_scale(Size::from((1920, 1200)), DESKTOP, 1.5);
-        let (x1, w1) = layout.span_to_output(1200, 25, layout.offset.x);
-        let (x2, w2) = layout.span_to_output(1225, 25, layout.offset.x);
+        let (x1, w1) = layout.span_to_output(1200.0, 25.0, layout.offset.x);
+        let (x2, w2) = layout.span_to_output(1225.0, 25.0, layout.offset.x);
         assert_eq!(x1 + w1, x2);
         assert_eq!(x2 + w2, 1875);
     }
@@ -724,10 +746,10 @@ mod tests {
     #[test]
     fn backing_scale_picks_two_for_hidpi_outputs() {
         for hidpi in [1.25, 1.5, 2.0, 3.0] {
-            assert_eq!(backing_scale(hidpi), 2, "{hidpi}");
+            assert_eq!(backing_scale(hidpi), DisplayScale::new(2), "{hidpi}");
         }
         for standard in [1.0, 0.75, 0.0, -2.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(backing_scale(standard), 1, "{standard}");
+            assert_eq!(backing_scale(standard), DisplayScale::new(1), "{standard}");
         }
     }
 }

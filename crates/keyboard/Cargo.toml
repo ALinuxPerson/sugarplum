@@ -1,0 +1,25 @@
+[package]
+name = "sugarplum-keyboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sugarplum-models.workspace = true
+
+bitflags.workspace = true
+evdev.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zerocopy.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+sugarplum-sys = { workspace = true, features = ["link-frameworks"] }
+
+# Text Input Sources only works on the main thread.
+[[test]]
+name = "key_layouts"
+harness = false

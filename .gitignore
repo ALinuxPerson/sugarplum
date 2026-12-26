@@ -9,9 +9,15 @@ media/
 **/target/
 dist/windowserver/
 dist/overlays/
+dist/apple-lsd/
+dist/darling/
 dist/dyld-cache-probe
 dist/*.tar.zst
 /logs/
+
+# Which AI agents are changing this working tree (see AGENTS.md)
+/.agent-lock
+/.agent-lock.busy/
 
 # Local secrets and runtime settings
 .env
@@ -19,6 +25,12 @@ dist/*.tar.zst
 # Built mldr ELF copied out of the build volume
 dist/mldr/
 dist/macos-probe/
+
+# Darling cross-build logs
+dist/logs/
+
+# Python bytecode
+__pycache__/
 
 # Local notes that stay off GitHub
 /private/

@@ -1,406 +1,72 @@
-//! The WindowServer state machine: windows, stacking, Spaces, pointer, keyboard
-//! and client sessions, with no I/O.
+//! WindowServer without its I/O: what Apple's SkyLight asks for, the state it is about (windows, stacking, Spaces, pointer,
+//! keyboard, menu bar and client sessions), and what the clients are told.
 //!
-//! The caller owns the sockets, the shared-memory mappings, the clock and the
-//! screen. It passes in client messages and input, and carries out the
-//! [`Effects`] that come back.
+//! The caller owns the sockets, the shared-memory mappings, the clock and the screen. It gives [`WindowServer`] each message
+//! of a client and each input, and carries out the [`Outgoing`] that comes back.
+//!
+//! A request is answered by a handler, which changes the session with operations: typed methods that note what happened as
+//! `Event`s. Some changes of a window that nobody is told of, such as of its surfaces, it makes on the `Scene` directly. Once
+//! an operation is over, `WindowServer::tell_clients` turns its events into messages.
 
 #![forbid(unsafe_code)]
 
+/// Log a warning a peer can trigger: the first of each kind on a connection at `warn`, the repeats at `debug`.
+macro_rules! peer_warn {
+    ($server:expr, $client:expr, $kind:literal, $($rest:tt)+) => {
+        if $server.connections.first_warning($client, $kind) {
+            tracing::warn!($($rest)+);
+        } else {
+            tracing::debug!($($rest)+);
+        }
+    };
+}
+
 mod background;
 mod backing;
+mod color_spaces;
+mod connection;
+mod cursors;
+mod display_description;
+mod event;
+mod event_queue;
+mod focus;
+mod front_report;
+mod hot_keys;
 mod input;
+mod key_focus;
+pub mod limits;
+mod memory;
 mod menu_bar;
+mod operations;
+mod outgoing;
 mod pointer;
-mod requests;
-mod screenshot;
-mod sessions;
+mod presenter;
+mod scene;
+mod server;
+mod session;
+mod skylight;
 mod spaces;
-mod stacking;
-mod window;
-
-use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError, Seq, WindowId,
-};
-use sugarplum_protocol::ServerMessage;
+mod status_items;
+mod structural_regions;
+mod tools;
+mod window_list;
 
 pub use backing::Backings;
+pub use connection::{AppConnection, Application, ServiceRequest};
+pub use front_report::FRONT_REPORT_TIMEOUT;
 pub use input::{Hotkey, Input, is_modifier};
 pub use menu_bar::MenuBarView;
-pub use screenshot::ScreenshotRequest;
-pub use window::{Window, WindowKey};
+pub use operations::DockPlace;
+pub use outgoing::{Delivery, Outgoing};
+pub use scene::{
+    Surface, SurfaceContent, SurfaceState, Window, WindowAttributes, WindowKey, WindowTransform,
+};
+pub use server::{Config, FADE_STEP, WindowServer};
+pub use structural_regions::StructuralRegion;
+pub use tools::{FileName, ScreenshotRequest, WindowListRequest};
 
-use background::Background;
-use input::Keyboard;
-use menu_bar::MenuBars;
-use pointer::Pointer;
-use sessions::Sessions;
-use spaces::Spaces;
-use stacking::Stacking;
-use window::Windows;
-
-/// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
-pub const FADE_STEP: std::time::Duration = std::time::Duration::from_millis(34);
-
-/// What stays fixed for a session.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Config {
-    /// The logical desktop size.
-    pub desktop: DesktopSize,
-    /// Backing pixels per desktop point (1 or 2).
-    pub scale: u32,
-    /// The XKB layout announced to apps.
-    pub keyboard_layout: String,
-    /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`]s instead of
-    /// forwarding them.
-    pub hotkeys: bool,
-}
-
-/// A message to put on a client's socket.
-#[derive(Debug)]
-pub struct Delivery {
-    /// The receiving connection.
-    pub to: ConnectionId,
-    /// The process the message is addressed to.
-    pub pid: Pid,
-    /// The message.
-    pub message: ServerMessage,
-    /// The bytes that follow its frame, usually none.
-    pub payload: Vec<u8>,
-}
-
-/// What the caller has to do after an event.
-#[derive(Debug, Default)]
-#[must_use = "the messages in the effects have not been sent yet"]
-pub struct Effects {
-    /// Messages to send, in order.
-    pub deliveries: Vec<Delivery>,
-    /// Screenshots to take, then answer with
-    /// [`WindowServer::complete_screenshot`].
-    pub screenshots: Vec<ScreenshotRequest>,
-    /// What is on screen changed.
-    pub redraw: bool,
-    /// The pointer moved, which only matters to a caller that draws the cursor.
-    pub moved: bool,
-    /// A compositor shortcut was pressed.
-    pub hotkey: Option<Hotkey>,
-}
-
-impl Effects {
-    fn send(&mut self, to: ConnectionId, pid: Pid, message: ServerMessage) {
-        self.deliveries.push(Delivery {
-            to,
-            pid,
-            message,
-            payload: Vec::new(),
-        });
-    }
-}
-
-/// The session's window state.
-pub struct WindowServer<B> {
-    config: Config,
-    backings: B,
-    windows: Windows,
-    stacking: Stacking,
-    spaces: Spaces,
-    pointer: Pointer,
-    keyboard: Keyboard,
-    background: Background,
-    sessions: Sessions,
-    menu_bars: MenuBars,
-}
-
-impl<B: Backings> WindowServer<B> {
-    /// An empty session.
-    pub fn new(config: Config, backings: B) -> Self {
-        let keyboard = Keyboard::new(config.hotkeys);
-        Self {
-            config,
-            backings,
-            windows: Windows::default(),
-            stacking: Stacking::default(),
-            spaces: Spaces::default(),
-            pointer: Pointer::default(),
-            keyboard,
-            background: Background::default(),
-            sessions: Sessions::default(),
-            menu_bars: MenuBars::default(),
-        }
-    }
-
-    /// The logical desktop size.
-    pub const fn desktop(&self) -> DesktopSize {
-        self.config.desktop
-    }
-
-    /// The virtual display mode announced to connecting clients.
-    pub const fn display(&self) -> DisplayConfig {
-        DisplayConfig {
-            width: self.config.desktop.width,
-            height: self.config.desktop.height,
-            refresh_hz: 60,
-            scale: if self.config.scale == 0 {
-                1
-            } else {
-                self.config.scale
-            },
-        }
-    }
-
-    /// The window pixels.
-    pub const fn backings(&self) -> &B {
-        &self.backings
-    }
-
-    /// Where the pointer is.
-    pub const fn pointer_position(&self) -> DesktopPoint {
-        self.pointer.position
-    }
-
-    /// The app that has the menu bar and keyboard.
-    pub const fn active_pid(&self) -> Option<Pid> {
-        self.sessions.active
-    }
-
-    /// The window with this key.
-    pub fn window(&self, key: WindowKey) -> Option<&Window> {
-        self.windows.get(key)
-    }
-
-    /// Windows whose latest frame has not been presented.
-    pub fn dirty_windows(&self) -> impl Iterator<Item = &Window> {
-        self.windows.iter().filter(|win| {
-            win.dirty && !win.rect().size.is_empty() && !win.backing_size().is_empty()
-        })
-    }
-
-    /// Record that a window's latest frame reached the renderer. A window is
-    /// not visible before its first one.
-    pub fn mark_presented(&mut self, key: WindowKey) {
-        if let Some(win) = self.windows.get_mut(key) {
-            win.presented = true;
-            win.dirty = false;
-        }
-    }
-
-    /// The windows on screen, bottom first, not counting the menu bar the server draws itself.
-    pub fn visible_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.stacking
-            .visible(&self.windows)
-            .filter(|win| !self.is_bar_image(win))
-    }
-
-    /// The windows to draw, bottom first: the visible ones and those fading out after an order-out.
-    /// The apps' menu bar image windows are not among them: the server draws the bar itself, from
-    /// [`WindowServer::menu_bar`], between [`WindowServer::drawn_below_menu_bar`] and
-    /// [`WindowServer::drawn_above_menu_bar`].
-    pub fn drawn_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.drawn_below_menu_bar()
-            .chain(self.drawn_above_menu_bar())
-    }
-
-    /// The windows to draw under the menu bar, bottom first: everything up to and including the Dock.
-    pub fn drawn_below_menu_bar(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.stacking
-            .drawn_below_menu_bar(&self.windows)
-            .filter(|win| !self.is_bar_image(win))
-    }
-
-    /// The windows to draw over the menu bar, bottom first: those above the Dock's level, such as
-    /// status items and menus.
-    pub fn drawn_above_menu_bar(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.stacking
-            .drawn_above_menu_bar(&self.windows)
-            .filter(|win| !self.is_bar_image(win))
-    }
-
-    /// Whether the window only holds menu bar pixels for the server to draw: one that its own
-    /// connection named in `SLSSetMenuBars`. It is on no screen and takes no events.
-    fn is_bar_image(&self, win: &Window) -> bool {
-        self.menu_bars.names_image(win.owner, win.wid())
-    }
-
-    /// The menu bar to draw: the bar owner's record, or until it has one the previous record, as long
-    /// as the window it names still exists.
-    pub fn menu_bar(&self) -> MenuBarView {
-        let desktop = self.config.desktop;
-        let mut view = MenuBarView {
-            rect: menu_bar::bar_rect(desktop.width, desktop.height),
-            image: None,
-            highlight: None,
-            tint: None,
-        };
-        let Some((client, record)) = self.menu_bars.shown() else {
-            return view;
-        };
-        let image = self
-            .sessions
-            .pid_of(client)
-            .map(|pid| (pid, record.image_window));
-        let image = image.filter(|&key| {
-            record.image_window != WindowId::NONE
-                && self.windows.get(key).is_some_and(|win| win.owner == client)
-        });
-        // A record that is only kept until the owner sends its own is dropped with its window.
-        if image.is_none() && self.menu_bars.owner() != Some(client) {
-            return view;
-        }
-        view.image = image;
-        view.highlight = record.highlight;
-        view.tint = record.tint;
-        view
-    }
-
-    /// Whether a window is fading out, so the screen changes with time and wants a frame every
-    /// [`FADE_STEP`] until it is over.
-    pub fn fading(&self) -> bool {
-        self.windows.iter().any(Window::is_fading)
-    }
-
-    /// Move the fades to `now_ns`, a monotonic time. The first call after a fade began is when it
-    /// starts, so a frame is drawn at full opacity first. Returns whether anything changed.
-    pub fn tick(&mut self, now_ns: u64) -> bool {
-        let mut changed = false;
-        for win in self.windows.iter_mut() {
-            if win.is_fading() {
-                changed = true;
-                if win.advance_fade(now_ns) {
-                    tracing::debug!(pid = win.pid().0, wid = win.wid().0, "fade ended");
-                }
-            }
-        }
-        changed
-    }
-
-    /// The topmost window that can take the keyboard.
-    pub fn front_window(&self) -> Option<WindowKey> {
-        self.visible_windows()
-            .rev()
-            .find(|win| win.is_focusable())
-            .map(Window::key)
-    }
-
-    /// The topmost window of one app that can take the keyboard.
-    pub fn front_window_for(&self, pid: Pid) -> Option<WindowKey> {
-        self.visible_windows()
-            .rev()
-            .find(|win| win.pid() == pid && win.is_focusable())
-            .map(Window::key)
-    }
-
-    /// The window that receives a click at this point. The menu bar is not a window here.
-    pub fn window_at(&self, point: DesktopPoint) -> Option<WindowKey> {
-        self.visible_windows()
-            .rev()
-            .find(|win| self.hits(win, point))
-            .map(Window::key)
-    }
-
-    /// Add a client socket. `None` once connection IDs run out.
-    pub fn connect(&mut self) -> Option<ConnectionId> {
-        self.sessions.connect()
-    }
-
-    /// Bind a client to the process named in its first frame. `false` for a
-    /// frame that names no process or another one, which must be ignored.
-    pub fn identify(&mut self, client: ConnectionId, pid: Pid) -> bool {
-        self.sessions.identify(client, pid)
-    }
-
-    /// Remove a client and its windows.
-    pub fn disconnect(&mut self, client: ConnectionId) -> Effects {
-        let mut fx = Effects::default();
-        let Some(pid) = self.sessions.disconnect(client) else {
-            return fx;
-        };
-        self.background.remove_client(client);
-        let bar_changed = self.menu_bars.disconnect(client);
-        if bar_changed {
-            fx.redraw = true;
-        }
-        let released = self.windows.remove_owned_by(client);
-        for &key in &released {
-            self.spaces.forget_window(key.1);
-            self.backings.unmap(key);
-        }
-        if !released.is_empty() {
-            self.stacking.retain(&self.windows);
-            fx.redraw = true;
-        }
-        if !released.is_empty() || bar_changed {
-            self.layout_status(None, &mut fx);
-        }
-        if !self.sessions.is_connected(pid) {
-            self.sessions.forget(pid);
-            if self.sessions.active == Some(pid) {
-                self.sessions.active = None;
-                if let Some((next, _)) = self.front_window() {
-                    self.activate(next, &mut fx);
-                }
-                fx.redraw = true;
-            }
-        }
-        fx
-    }
-
-    /// Answer a screenshot request.
-    pub fn complete_screenshot(
-        &mut self,
-        pid: Pid,
-        seq: Seq,
-        result: Result<(), ScreenshotError>,
-        size: (u32, u32),
-    ) -> Effects {
-        let mut fx = Effects::default();
-        self.reply_screenshot(pid, seq, result, size, &mut fx);
-        fx
-    }
-
-    fn reply_screenshot(
-        &self,
-        pid: Pid,
-        seq: Seq,
-        result: Result<(), ScreenshotError>,
-        size: (u32, u32),
-        fx: &mut Effects,
-    ) {
-        let reply = ServerMessage::Screenshot {
-            seq,
-            result,
-            width: size.0,
-            height: size.1,
-        };
-        self.notify(pid, reply, fx);
-    }
-
-    /// Send an app a message it did not ask for.
-    fn notify(&self, pid: Pid, message: ServerMessage, fx: &mut Effects) {
-        if let Some(to) = self.sessions.client_for(pid) {
-            fx.send(to, pid, message);
-        }
-    }
-
-    /// Give an app the menu bar and keyboard. `false` if it already had them.
-    fn activate(&mut self, pid: Pid, fx: &mut Effects) -> bool {
-        if self.sessions.active == Some(pid) {
-            return false;
-        }
-        let previous = self.sessions.active.replace(pid);
-        tracing::info!(pid = pid.0, ?previous, "app activated");
-        // The bar follows the front app unless it is a UI element, which never owns it.
-        if !self.sessions.is_ui_element(pid)
-            && let Some(client) = self.sessions.client_for(pid)
-            && self.menu_bars.set_owner(client)
-        {
-            tracing::debug!(pid = pid.0, cid = client.0, "menu bar owner");
-            // The owner's record decides how much of the bar the status items get.
-            self.layout_status(None, fx);
-        }
-        if let Some(previous) = previous {
-            self.notify(previous, ServerMessage::AppActivate { active: false }, fx);
-        }
-        self.notify(pid, ServerMessage::AppActivate { active: true }, fx);
-        true
-    }
-}
+pub(crate) use background::BackgroundRegion;
+pub(crate) use event::Event;
+pub(crate) use input::{HitStart, InputAction, InputEvent};
+pub(crate) use key_focus::{KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
+pub(crate) use spaces::{ManagedDisplay, SpaceRecord};

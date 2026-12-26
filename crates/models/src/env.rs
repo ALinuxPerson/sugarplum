@@ -70,26 +70,44 @@ variables! {
         |value| value.and_then(|value| value.into_string().ok());
 }
 
-/// SkyLight's variables.
-pub mod skylight {
+/// The variables of the harness that Rust tests read.
+pub mod harness {
     use super::{OsString, PathBuf, path};
 
     variables! {
-        /// The compositor socket SkyLight connects to.
-        WINDOWSERVER_SOCK = "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK"
-            => fn windowserver_sock -> Option<PathBuf> = path;
-        /// SkyLight's log file.
-        LOG_FILE = "SUGARPLUM_SKYLIGHT_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
+        /// The directory of recorded WindowServer scenarios (`logs/vm/bigsur/scenarios-20261221`) that the recordings test
+        /// in `sugarplum-skylight-protocol` replays. Unset, the test is skipped.
+        MIG_RECORDINGS = "SUGARPLUM_HARNESS_MIG_RECORDINGS" => fn mig_recordings -> Option<PathBuf> = path;
+    }
+}
+
+/// The layer readback library's variables (`sugarplum-layer-readback`, inserted into apps that run on Apple's SkyLight).
+pub mod layer_readback {
+    use super::{OsString, PathBuf, path};
+
+    variables! {
+        /// The compositor socket the library presents frames on.
+        SOCKET = "SUGARPLUM_LAYER_READBACK_SOCKET" => fn socket -> Option<PathBuf> = path;
+        /// The library's log file.
+        LOG_FILE = "SUGARPLUM_LAYER_READBACK_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
+    }
+}
+
+/// The Mach relay's variables.
+pub mod mach_relay {
+    use super::{OsString, PathBuf, path};
+
+    variables! {
+        /// The compositor socket the relay connects to.
+        SOCKET = "SUGARPLUM_MACH_RELAY_SOCKET" => fn socket -> Option<PathBuf> = path;
+        /// The relay's log file.
+        LOG_FILE = "SUGARPLUM_MACH_RELAY_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
     }
 }
 
 /// WindowServer's variables.
 pub mod windowserver {
     use super::{OsString, PathBuf, path};
-
-    /// The keyboard layout WindowServer announces. Clap reads it, so it has no
-    /// function here.
-    pub const KEYBOARD_LAYOUT: &str = "SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT";
 
     /// The backing pixel scale (1 or 2) WindowServer exposes. Clap reads it, so
     /// it has no function here.
@@ -98,40 +116,6 @@ pub mod windowserver {
     variables! {
         /// WindowServer's log file.
         LOG_FILE = "SUGARPLUM_WINDOWSERVER_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
-    }
-}
-
-/// The system's XKB variables.
-pub mod xkb {
-    use super::OsString;
-
-    /// Text that is not blank. A value that is not UTF-8 counts as unset.
-    fn text(value: Option<OsString>) -> Option<String> {
-        value
-            .and_then(|value| value.into_string().ok())
-            .filter(|value| !value.trim().is_empty())
-    }
-
-    variables! {
-        /// The default layout list.
-        DEFAULT_LAYOUT = "XKB_DEFAULT_LAYOUT" => fn layouts -> Option<String> = text;
-        /// The default variant list.
-        DEFAULT_VARIANT = "XKB_DEFAULT_VARIANT" => fn variants -> Option<String> = text;
-    }
-
-    /// The defaults as `layout` or `layout:variant`. With a variant, only the
-    /// first entry of each list is kept; without one, the layout list is
-    /// returned whole.
-    #[must_use]
-    pub fn default_layout() -> Option<String> {
-        fn first_entry(list: &str) -> &str {
-            list.split(',').next().unwrap_or("").trim()
-        }
-        let layout = layouts()?;
-        Some(match variants() {
-            Some(variant) => format!("{}:{}", first_entry(&layout), first_entry(&variant)),
-            None => layout,
-        })
     }
 }
 
@@ -144,8 +128,7 @@ mod tests {
     #[test]
     fn unset_variables_give_defaults() {
         with_vars(&[], || {
-            assert_eq!(skylight::windowserver_sock(), None);
-            assert_eq!(xkb::default_layout(), None);
+            assert_eq!(layer_readback::socket(), None);
             assert_eq!(log_filter(), None);
         });
     }
@@ -153,31 +136,15 @@ mod tests {
     #[test]
     fn empty_paths_count_as_unset() {
         with_vars(
-            &[(skylight::LOG_FILE, ""), (windowserver::LOG_FILE, "/x/y")],
+            &[
+                (layer_readback::LOG_FILE, ""),
+                (windowserver::LOG_FILE, "/x/y"),
+            ],
             || {
-                assert_eq!(skylight::log_file(), None);
+                assert_eq!(layer_readback::log_file(), None);
                 assert_eq!(windowserver::log_file().as_deref(), Some(Path::new("/x/y")));
             },
         );
-    }
-
-    #[test]
-    fn xkb_defaults_join_the_first_variant() {
-        let layout = |vars: &[(&str, &str)]| with_vars(vars, xkb::default_layout);
-        assert_eq!(
-            layout(&[
-                (xkb::DEFAULT_LAYOUT, "de,us"),
-                (xkb::DEFAULT_VARIANT, "nodeadkeys,"),
-            ])
-            .as_deref(),
-            Some("de:nodeadkeys")
-        );
-        assert_eq!(
-            layout(&[(xkb::DEFAULT_LAYOUT, "de,us")]).as_deref(),
-            Some("de,us")
-        );
-        assert_eq!(layout(&[(xkb::DEFAULT_VARIANT, "intl")]), None);
-        assert_eq!(layout(&[(xkb::DEFAULT_LAYOUT, " ")]), None);
     }
 
     #[test]

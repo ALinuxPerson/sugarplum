@@ -1,8 +1,11 @@
 // sugarplum-trace: SkyLight interposers. One wrapper per function; every prototype below was
 // verified against the Big Sur 11.7.11 (20G1443) x86_64 SkyLight with lldb `disassemble -n NAME`
 // on the reference VM (2026-12-20). Evidence: logs/vm/bigsur/probe-<date>/dis*.txt (gitignored).
-// To add a function: disassemble it, record the prototype in a comment, add a wrapper and an
-// SP_INTERPOSE line. Never wrap a function whose argument/return widths are unverified.
+// Hand-written wrappers (and typed signatures in signatures.txt) are only for verified prototypes:
+// disassemble the function, record the prototype in a comment, add a wrapper and an SP_INTERPOSE
+// line. Every other SkyLight export is traced raw by the generic trampoline (trace_generic.S),
+// which never depends on the prototype; gen-trace-table.py leaves the names wrapped here out of
+// its table, so a function is interposed exactly once.
 #include "trace.h"
 
 #include <CoreGraphics/CoreGraphics.h>

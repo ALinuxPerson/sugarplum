@@ -36,6 +36,12 @@ Build: Big Sur `20G1443`, Intel `x86_64`. From the spike (#41), which is unmerge
 - The likely reason is that pixels cross processes through `IOSurface` Mach ports, and the stub lived only in the server while the client's `IOSurfaceCreate` failed. **[inferred]**
 - Capture from the client (`CGWindowListCreateImage`, `CGDisplayCreateImage`) returned blank or no images. **[run]**
 
+## Render server in QuartzCore
+
+- The CoreAnimation render server that WindowServer registers as `com.apple.CARenderServer` is QuartzCore code. Big Sur `20G1443` QuartzCore has its message handlers as local symbols (`_XRegisterClient`, `_XRenderDisplayLayerShmem`, `_XRenderDisplayContextListShmem`, `_XCreateImageSlot` and others). **[binary]**
+- Entry points to host and drive it: `CARenderServerStart`, `CARenderServerShutdown` and `CARenderServerRenderLayer` are in QuartzCore's export trie; `CARenderServerRegister`, `CARenderServerIsRunning` and `CARenderServerGetServerPort` are external symbols in its symbol table. **[binary]**
+- Whether it starts without a Metal device or a display is unknown; that is the first step of [goal 28](../roadmap-backlog.md#28-apples-render-server-behind-windowserver).
+
 ## To restart from
 
 Cross-process `IOSurface` first. After it: capture and frame timing, `IOFramebuffer` scanout, HID input, a real login session and `tccd`, plus the [kernel gaps](darling-gaps.md#kernel). **[inferred]**

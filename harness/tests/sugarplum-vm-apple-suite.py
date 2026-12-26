@@ -39,7 +39,7 @@ def collect(summary):
         require(f"APPLE_LSD status=0 logs={path}\n" in run, f"failed {label}")
         layout = "de" if mode == "layout-de" else "us"
         require(f"SUGARPLUM_HARNESS_MODE={mode} "
-                f"SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT={layout} SUGARPLUM_HARNESS_BACKEND=drm" in run,
+                f"SUGARPLUM_HARNESS_KEYBOARD_LAYOUT={layout} SUGARPLUM_HARNESS_BACKEND=drm" in run,
                 f"unexpected control settings for {label}")
         require(re.search(r"(?m)^Stock dyld mtime before=(.+) after=\1$", run)
                 and re.search(r"vt: tty\d+ active session=", run), f"cleanup failure for {label}")
@@ -48,11 +48,13 @@ def collect(summary):
         ready = re.findall(r"(?m)^READY (\w+) attempt=(\d+)", run)
         require(ready == [(app, "1") for app in apps] and "FAILED " not in run,
                 f"unexpected attempts in {label}")
+        # The exit status of calculator says nothing about its clicks, keys and menus.
+        require(re.search(r"(?m)^APPLE_SKYLIGHT_RESULT ok ", run), f"no ok APPLE_SKYLIGHT_RESULT in {label}")
         trace = (path / "apple-lsd.stderr").read_text(errors="replace")
         require("serverversion: <OS_xpc_uint64: 277872640>" in trace and
                 trace.count("command: <OS_xpc_int64: 500>") == len(apps),
                 f"missing Apple check-ins in {label}")
-        names = {"calculator": ("calculator-result",), "layout-de": ("layout-de-typed",)}
+        names = {"calculator": ("apple-skylight-result", "apple-skylight-typed"), "layout-de": ("layout-de-typed",)}
         for name in names.get(mode, PAIRED):
             data = (path / f"{name}.png").read_bytes()
             require(data.startswith(b"\x89PNG\r\n\x1a\n"), f"bad {name} in {label}")

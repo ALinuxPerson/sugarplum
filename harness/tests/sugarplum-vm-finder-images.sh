@@ -34,7 +34,7 @@ for ((n=0; n<16; n++)); do
     [[ -n $path && $path != *$'\n'* ]] || exit "$rc"
     grep -Fxq "$path" sugarplum-cache-paths || exit "$rc"
     if [[ $path == /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight ]]; then
-        echo 'Missing symbol in the SkyLight overlay; add it to crates/skylight-ffi instead' >&2
+        echo "SkyLight, or a symbol in it, is missing although the app runs on Apple's from the cache: see the dyld lines of $trace" >&2
         exit "$rc"
     fi
     if grep -Fxq "$path" config/cache-allowlists/calculator-boundary-selection.txt; then exit "$rc"; fi

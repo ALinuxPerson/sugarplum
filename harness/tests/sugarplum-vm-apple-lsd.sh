@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Configure Apple's process manager for native events, SDDM, Finder and Dock.
-# build-apple-lsd.sh stages the daemon, RunningBoard, SkyLight and the shim.
+# just vm-test and just vm-stage stage the daemon, RunningBoard and the shim.
 # The session case prepares its prefix without starting a second compositor.
 # shellcheck disable=SC2154 # os_log_env comes from sugarplum-vm-os-log.sh
 set -Eeuo pipefail
@@ -12,8 +12,12 @@ probe=$stage/dist/experiments/big-sur-cache
 prefix=$work/prefix-apple-session
 layer=base
 case ${1:-native-events} in
-    native-events) runner=native-events ;;
-    paired|calculator|layout-de) runner=native-events; export SUGARPLUM_HARNESS_MODE=$1 ;;
+    native-events|paired|calculator|layout-de|textedit-windows)
+        # The daemon, its job and the shims are installed below, as for every other mode: an app in a prefix without them
+        # would wait for launchservicesd forever.
+        runner=native-events
+        prefix=$work/prefix-apple-skylight
+        if [[ ${1:-native-events} != native-events ]]; then export SUGARPLUM_HARNESS_MODE=$1; fi ;;
     session) runner=session ;;
     db|icons|dock-launch|desktop)
         layer=finder
@@ -31,7 +35,7 @@ case ${1:-native-events} in
 esac
 daemon=$stage/apple-lsd/launchservicesd
 job=System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist
-for file in launchservicesd RunningBoard SkyLight libapple-lsd-shim.dylib; do
+for file in launchservicesd RunningBoard libapple-lsd-shim.dylib; do
     test -s "$stage/apple-lsd/$file" || { echo "Missing $file. Run just vm-stage." >&2; exit 1; }
 done
 [[ ! -L $prefix ]]
@@ -39,10 +43,14 @@ done
 source "$stage/sugarplum-vm-prefix.sh"
 # shellcheck source=sugarplum-vm-os-log.sh
 source "$stage/sugarplum-vm-os-log.sh"
+# shellcheck source=harness/tests/sugarplum-vm-relay.sh
+source "$stage/sugarplum-vm-relay.sh"
 aqua_prefix_ensure "$layer" "$prefix"
 # shellcheck disable=SC2031 # the assembler runs DPREFIX changes in its own process
 export DPREFIX=$prefix
 timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
+# A run that was killed leaves the Mach relay's job behind. The runners that use the relay install it again.
+relay_uninstall "$prefix"
 rb=$prefix/System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A
 mkdir -p "$rb"
 install -m 0755 "$stage/apple-lsd/RunningBoard" "$rb/RunningBoard"
@@ -81,7 +89,11 @@ PY
 chmod 644 "$prefix/$job"
 rm -f "$hostlog"
 install -m 0755 "$daemon" "$prefix/System/Library/CoreServices/launchservicesd"
-install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
+# Fail loudly when what the runner is about to launch an app against is not there.
+for file in "$job" System/Library/CoreServices/launchservicesd "${wrapper#/}" "usr/local/libexec/libapple-lsd-shim.dylib" \
+    System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A/RunningBoard; do
+    [[ -s $prefix/$file ]] || { echo "ERROR: $prefix/$file is missing after the install; refusing to run" >&2; exit 1; }
+done
 if [[ $runner == session ]]; then exit 0; fi
 if [[ $runner != native-events ]]; then
     if [[ $1 == db || $1 == icons || $1 == dock-launch ]]; then
@@ -164,9 +176,6 @@ fi
 marker=$(mktemp)
 status=0
 SUGARPLUM_HARNESS_MODE=${SUGARPLUM_HARNESS_MODE:-calculator} \
-    SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS=$stage/apple-lsd \
-    SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP=$work/backup-apple-lsd \
-    SUGARPLUM_HARNESS_ATTEMPTS=${SUGARPLUM_HARNESS_ATTEMPTS:-2} \
     bash "$stage/sugarplum-vm-native-events.sh" || status=$?
 logs=$(find "$work/logs" -maxdepth 1 -type d -name 'native-events-*' -newer "$marker" | sort | tail -1)
 rm -f "$marker"

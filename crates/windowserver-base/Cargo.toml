@@ -1,6 +1,6 @@
 [package]
 name = "sugarplum-windowserver-base"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 
@@ -8,12 +8,27 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+sugarplum-ipc.workspace = true
+sugarplum-keyboard.workspace = true
+sugarplum-models.workspace = true
+sugarplum-skylight-protocol.workspace = true
+
+color.workspace = true
+derive_more.workspace = true
 euclid.workspace = true
 evdev.workspace = true
-sugarplum-models.workspace = true
-sugarplum-protocol.workspace = true
-
+rustc-hash.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-uuid.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+sugarplum-sys = { workspace = true, features = ["link-frameworks"] }
+
+# Text Input Sources only works on the main thread.
+[[test]]
+name = "recorded_keys"
+harness = false

@@ -236,7 +236,8 @@ fn forwarded(exchange: &Exchange) -> Forwarded {
     Forwarded::Whole(data)
 }
 
-/// The largest amounts of state one recorded client made the server hold: the evidence for `windowserver-mach`'s `limits`.
+/// The largest amounts of state one recorded client made the server hold: the evidence for the `mach::limits`
+/// module of `sugarplum-windowserver-base`.
 #[derive(Default)]
 struct Maxima {
     properties_by_window: BTreeMap<(String, String, WindowId), BTreeSet<String>>,

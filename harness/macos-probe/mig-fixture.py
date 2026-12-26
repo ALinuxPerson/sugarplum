@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write one client's recorded MIG requests in the relay's forwarded form, for the replay tests of windowserver-mach.
+"""Write one client's recorded MIG requests in the relay's forwarded form, for the replay tests of windowserver-base.
 
 Usage: mig-fixture.py RECORDING --app NAME --routines A,B,... [--limit N] > fixture.txt
        mig-fixture.py RECORDING --ports PORT,PORT,... --routines A,B,... [--limit N] > fixture.txt

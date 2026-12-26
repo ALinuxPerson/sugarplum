@@ -22,7 +22,7 @@ Our server: answered. One display in one mode, with the session's size, refresh 
 
 #### Display state
 
-What `GetDisplaySystemState` returns: every display and its modes, field by field, little-endian and without alignment. The code is [`display_state.rs`](../../../crates/skylight-protocol/src/session/display_state.rs), and what our server puts in it is chosen in the [server's module of the same name](../../../crates/windowserver-mach/src/session/display_state.rs). Offsets and types are [binary]: CoreDisplay writes them and SkyLight reads them. Read this way, the recorded 2534 bytes end exactly at the last field.
+What `GetDisplaySystemState` returns: every display and its modes, field by field, little-endian and without alignment. The code is [`display_state.rs`](../../../crates/skylight-protocol/src/session/display_state.rs), and what our server puts in it is chosen in the [server's module of the same name](../../../crates/windowserver-base/src/mach/session/display_state.rs). Offsets and types are [binary]: CoreDisplay writes them and SkyLight reads them. Read this way, the recorded 2534 bytes end exactly at the last field.
 
 | Offset | Type | Meaning | Recorded |
 | --- | --- | --- | --- |

@@ -1,5 +1,5 @@
 //! Client sockets: framing, send queues and the listener. What the messages mean
-//! is [`sugarplum_windowserver_mach`]'s and [`sugarplum_windowserver_base`]'s business.
+//! is [`sugarplum_windowserver_base`]'s business.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
@@ -14,7 +14,7 @@ use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use sugarplum_ipc::{MessageDecoder, ServerMessage, encode};
 use sugarplum_models::{ConnectionId, PortHandle};
 use sugarplum_windowserver_base::Backings;
-use sugarplum_windowserver_mach::{Delivery, MachWindowServer, Outgoing};
+use sugarplum_windowserver_base::mach::{Delivery, MachWindowServer, Outgoing};
 
 /// The most messages a client may leave unread before it is disconnected.
 const QUEUE_LIMIT: usize = 256;

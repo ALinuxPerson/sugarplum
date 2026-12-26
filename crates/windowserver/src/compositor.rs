@@ -13,10 +13,10 @@ use memmap2::Mmap;
 use rustc_hash::FxHashMap;
 use sugarplum_models::paths;
 use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
-use sugarplum_windowserver_base::{Backings, Input, WindowKey};
-use sugarplum_windowserver_mach::{
+use sugarplum_windowserver_base::mach::{
     MachWindowServer, Outgoing, ScreenshotRequest, WindowListRequest,
 };
+use sugarplum_windowserver_base::{Backings, Input, WindowKey};
 
 use crate::ipc::IpcServer;
 

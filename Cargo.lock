@@ -1945,27 +1945,11 @@ dependencies = [
  "sugarplum-models",
  "sugarplum-skylight-protocol",
  "sugarplum-windowserver-base",
- "sugarplum-windowserver-mach",
  "tracing",
 ]
 
 [[package]]
 name = "sugarplum-windowserver-base"
-version = "0.1.0"
-dependencies = [
- "color",
- "euclid",
- "evdev",
- "rustc-hash",
- "serde_json",
- "sugarplum-keyboard",
- "sugarplum-models",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "sugarplum-windowserver-mach"
 version = "0.1.0"
 dependencies = [
  "color",
@@ -1979,7 +1963,7 @@ dependencies = [
  "sugarplum-models",
  "sugarplum-skylight-protocol",
  "sugarplum-sys",
- "sugarplum-windowserver-base",
+ "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
 ]

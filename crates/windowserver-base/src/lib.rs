@@ -4,6 +4,8 @@
 //! The caller owns the sockets, the shared-memory mappings, the clock and the
 //! screen. It calls a method for each thing a client asks for, once it has
 //! checked that the client may, and carries out the [`Effects`] that come back.
+//!
+//! [`mach`] is the layer on top: what Apple's SkyLight asks for in Mach messages, and what it is told.
 
 #![forbid(unsafe_code)]
 
@@ -13,6 +15,7 @@ mod events;
 mod groups;
 mod input;
 mod key_focus;
+pub mod mach;
 mod menu_bar;
 mod operations;
 mod pointer;

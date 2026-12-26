@@ -12,8 +12,8 @@ use sugarplum_models::{
     Desktop, DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect,
     PixelSize,
 };
+use sugarplum_windowserver_base::mach::MachWindowServer;
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
-use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::cursor;
 

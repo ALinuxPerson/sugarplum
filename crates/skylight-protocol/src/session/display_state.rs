@@ -14,7 +14,7 @@
 //! that does is refused ([`DisplayStateError::Links`]) and none is ever written.
 //!
 //! Fields named `unknown_` and their offset are not understood. What the server puts in a state is not decided here but in
-//! the `session::display_state` module of `sugarplum-windowserver-mach`.
+//! the `mach::session::display_state` module of `sugarplum-windowserver-base`.
 
 mod raw;
 

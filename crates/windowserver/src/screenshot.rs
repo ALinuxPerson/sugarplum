@@ -8,11 +8,11 @@ use smithay::backend::renderer::gles::{GlesRenderer, GlesTarget, GlesTexture};
 use smithay::backend::renderer::{Bind, ExportMem, Frame, Offscreen, Renderer, TextureFilter};
 use smithay::utils::{Buffer, Physical, Rectangle, Size, Transform};
 use sugarplum_models::{DesktopPoint, ScreenshotError};
-use sugarplum_windowserver_mach::ScreenshotRequest;
+use sugarplum_windowserver_base::mach::ScreenshotRequest;
 
 use crate::compositor::{Compositor, Mappings};
 use crate::scene::{self, Layout, Scene, physical_size};
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_base::mach::MachWindowServer;
 
 /// `glReadPixels` returns the row at GL y = 0 first. Smithay's `Transform::Normal` projection puts
 /// the top of the logical image on that row (the same memory layout scanout expects), so the

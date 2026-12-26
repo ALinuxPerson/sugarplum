@@ -18,7 +18,6 @@ sugarplum-skylight-protocol = { path = "crates/skylight-protocol" }
 sugarplum-sys = { path = "crates/sys", default-features = false }
 sugarplum-windowserver = { path = "crates/windowserver" }
 sugarplum-windowserver-base = { path = "crates/windowserver-base" }
-sugarplum-windowserver-mach = { path = "crates/windowserver-mach" }
 
 anyhow = "1"
 bitflags = { version = "2", features = ["serde"] }

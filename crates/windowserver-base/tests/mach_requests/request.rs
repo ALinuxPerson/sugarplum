@@ -1,0 +1,120 @@
+//! What every request goes through: the errors it is refused with, and the warnings a client can cause.
+
+use sugarplum_models::{BackingType, MessageId, PortKind, WindowTags};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_windowserver_base::mach::MachWindowServer;
+
+use crate::support::{NoPixels, connect, reply, retcode, send, server, window_region};
+
+#[test]
+fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
+    use sugarplum_skylight_protocol::window::CreateWindow;
+    let mut server = server();
+    let client = connect(&mut server, 830, "com.apple.calculator");
+    let mut token = 1;
+    let mut ask = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
+        token += 1;
+        reply(&send(
+            server,
+            client,
+            830,
+            token,
+            PortKind::Connection,
+            &request,
+        ))
+    };
+    let make = |backing: i32, shape| CreateWindow {
+        backing: BackingType::from(backing),
+        shape,
+        flags: 0,
+        tags: WindowTags::default(),
+        extra: 0,
+    };
+    let valid = RequestMessage::encode(&make(5, window_region(1, 1).cast_unit()));
+    // A zero-size region: a 36-byte status reply of 1000. A backing the stub does not take: 1001.
+    let answer = ask(
+        &mut server,
+        RequestMessage::encode(&make(
+            5,
+            sugarplum_skylight_protocol::formats::region::Region::default(),
+        )),
+    );
+    assert_eq!((answer.len(), retcode(&answer)), (36, 1000));
+    let mut backing = valid.clone();
+    let at = Message::parse(&valid).unwrap().body.as_ptr() as usize - valid.as_ptr() as usize + 8;
+    backing[at..at + 4].copy_from_slice(&4u32.to_le_bytes());
+    let answer = ask(&mut server, backing);
+    assert_eq!((answer.len(), retcode(&answer)), (36, 1001));
+    // A region whose size is not the body's count is MIG_TYPE_ERROR.
+    let mut resized = valid.clone();
+    resized[40..44].copy_from_slice(&8u32.to_le_bytes());
+    let answer = ask(&mut server, resized);
+    assert_eq!((answer.len(), retcode(&answer)), (36, -300));
+    assert_eq!(
+        server.server().window_list().1,
+        0,
+        "no refused request made a window"
+    );
+}
+
+/// What a test subscriber saw: the level and message of each event.
+#[derive(Clone, Default)]
+struct Seen(std::sync::Arc<std::sync::Mutex<Vec<(tracing::Level, String)>>>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Seen {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        struct Message(String);
+        impl tracing::field::Visit for Message {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                }
+            }
+        }
+        let mut message = Message(String::new());
+        event.record(&mut message);
+        self.0
+            .lock()
+            .unwrap()
+            .push((*event.metadata().level(), message.0));
+    }
+}
+
+#[test]
+fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_and_then_at_debug() {
+    use tracing_subscriber::layer::SubscriberExt;
+    let seen = Seen::default();
+    let subscriber = tracing_subscriber::registry().with(seen.clone());
+    tracing::subscriber::with_default(subscriber, || {
+        let mut server = server();
+        let first = connect(&mut server, 2500, "com.apple.calculator");
+        let second = connect(&mut server, 2501, "com.apple.calculator");
+        // A routine id the server does not have.
+        let unknown =
+            sugarplum_skylight_protocol::message::MessageBuilder::request(MessageId(29999)).build();
+        for (client, pid) in [(first, 2500), (first, 2500), (first, 2500), (second, 2501)] {
+            let _ = send(&mut server, client, pid, 5, PortKind::Connection, &unknown);
+        }
+        // The same kind again on the first connection, on another port: a repeat.
+        let _ = send(&mut server, first, 2500, 6, PortKind::Session, &unknown);
+    });
+    let events = seen.0.lock().unwrap();
+    let unknown: Vec<_> = events
+        .iter()
+        .filter(|(_, message)| message.contains("unknown Mach message id"))
+        .collect();
+    let levels: Vec<_> = unknown.iter().map(|(level, _)| *level).collect();
+    use tracing::Level;
+    assert_eq!(
+        levels,
+        [
+            Level::WARN,
+            Level::DEBUG,
+            Level::DEBUG,
+            Level::WARN,
+            Level::DEBUG
+        ],
+        "first connection: warn, debug, debug; second connection: warn; the same kind again: debug. Seen: {events:?}"
+    );
+}

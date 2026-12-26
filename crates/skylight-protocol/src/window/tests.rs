@@ -14,7 +14,7 @@ use crate::routine::{ReplyMessage, RequestMessage};
 /// Calculator's window requests from the Big Sur recording `goal27-mig-paired-3`, in the relay's forwarded form
 /// (`harness/macos-probe/mig-fixture.py`); the same file the server's replay test uses.
 const FIXTURE: &str =
-    include_str!("../../../windowserver-mach/tests/fixtures/calculator-windows.txt");
+    include_str!("../../../windowserver-base/tests/fixtures/calculator-windows.txt");
 
 fn hex(text: &str) -> Vec<u8> {
     (0..text.len() / 2)
@@ -48,7 +48,7 @@ fn every_recorded_window_request_decodes_and_encodes_back_to_the_recorded_bytes(
 fn every_recorded_request_of_a_menu_decodes_and_encodes_back_to_the_recorded_bytes() {
     /// What Calculator sends while its View menu opens and closes, from the Big Sur recording `goal27-mig-menu3`.
     const MENU: &str =
-        include_str!("../../../windowserver-mach/tests/fixtures/calculator-menu.txt");
+        include_str!("../../../windowserver-base/tests/fixtures/calculator-menu.txt");
     let mut seen = std::collections::BTreeSet::new();
     for line in MENU.lines().filter(|line| !line.starts_with('#')) {
         let mut fields = line.split(' ');
@@ -70,7 +70,7 @@ fn every_recorded_request_of_a_menu_decodes_and_encodes_back_to_the_recorded_byt
 fn every_recorded_request_of_a_starting_dock_decodes_and_encodes_back_to_the_recorded_bytes() {
     /// What Dock sends on its first two connections as it starts and as its app switcher opens and closes, from the Big Sur
     /// recording `goal27-mig-dock`.
-    const DOCK: &str = include_str!("../../../windowserver-mach/tests/fixtures/dock-startup.txt");
+    const DOCK: &str = include_str!("../../../windowserver-base/tests/fixtures/dock-startup.txt");
     let mut seen = std::collections::BTreeSet::new();
     for line in DOCK.lines().filter(|line| !line.starts_with('#')) {
         let mut fields = line.split(' ');

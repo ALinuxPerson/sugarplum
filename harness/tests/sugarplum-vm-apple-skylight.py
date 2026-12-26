@@ -34,7 +34,7 @@ window   prints one line:
 events   prints one informational line, which no verdict reads:
            APPLE_SKYLIGHT_EVENTS app=APP wakes=N fetches=N records=N
          for the app's pid: the wakeups the server queued for it (`mach event wake pid=P` debug lines of
-         `sugarplum_windowserver_mach`, which the runner's `sugarplum_windowserver=debug` filter lets through, as a filter
+         `sugarplum_windowserver_base::mach`, which the runner's `sugarplum_windowserver=debug` filter lets through, as a filter
          matches every target it is a prefix of), its
          `GetPortStreamOutofline` calls (`mach event stream pid=P ...` lines, empty ones too) and the records they carried
          (the `records=` of those lines). All 0 when there is no connection. After a run that clicked, `records` is the

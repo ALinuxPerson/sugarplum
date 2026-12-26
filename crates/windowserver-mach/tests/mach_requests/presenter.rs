@@ -1,6 +1,7 @@
 //! Presenters: which frames of a readback library are taken, and what it is told about its windows.
 
 use rustc_hash::FxHashMap;
+use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_mig::connection::SessionUser;
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
@@ -9,7 +10,6 @@ use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, HostTime, Pid, PixelScale, PortHandle,
     PortKind, Seq, Stride, WindowId, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, WindowKey};
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 

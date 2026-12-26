@@ -6,6 +6,7 @@
 //! `calculator-windows.txt`.
 
 use rustc_hash::FxHashMap;
+use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_mig::connection::{
     AcceleratorForDisplayNumber, ConnectionSetSpinning, ForceWaitCursorActive,
     GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates,
@@ -39,7 +40,6 @@ use sugarplum_models::{
     PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey,
     TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::limits::MAX_OPERATIONS;
 use sugarplum_windowserver_mach::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;

@@ -41,7 +41,7 @@
 //! `harness/macos-probe/mig-samples.py --list` lists them.
 //!
 //! How the messages reach the server (ports become handles, out-of-line memory a blob) is the relay's
-//! envelope, in `sugarplum-protocol`. The message layouts here are the envelope's payload.
+//! envelope, in `sugarplum-ipc`. The message layouts here are the envelope's payload.
 
 #![forbid(unsafe_code)]
 

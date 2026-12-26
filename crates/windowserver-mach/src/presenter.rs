@@ -1,8 +1,8 @@
 //! Presenters: a process's readback library, which publishes frames of the process's windows on a socket of its own
 //! (`ClientMessage::Present`).
 
+use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{ConnectionId, Pid};
-use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::Backings;
 
 use crate::{MachWindowServer, Outgoing};

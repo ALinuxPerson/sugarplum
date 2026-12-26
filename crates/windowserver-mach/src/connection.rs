@@ -9,6 +9,7 @@ mod key_focus;
 mod state;
 mod structural_regions;
 
+use sugarplum_ipc::ServerMessage;
 use sugarplum_mig::connection::{
     AcceleratorId, AppShowHideOp, CoalesceEventsInMask, CompleteServiceReq, ConnectionCall,
     ConnectionSetSpinning, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
@@ -31,7 +32,6 @@ use sugarplum_mig::window::done;
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ReturnCode, SpaceId, WindowId, WindowTags,
 };
-use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{BackgroundRegion, Backings, Window};
 
 use crate::limits::{

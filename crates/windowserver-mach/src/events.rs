@@ -17,6 +17,7 @@
 
 use std::collections::VecDeque;
 
+use sugarplum_ipc::ServerMessage;
 use sugarplum_keyboard::{Key, KeyCharacters};
 use sugarplum_mig::connection::event_stream::{
     ActivationReason, EventRecord, FieldId, FieldValue, KitEvent, NotificationRecord,
@@ -26,7 +27,6 @@ use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopRect, EventFlags, EventType, HostTime, KEYBOARD_TYPE, Pid,
     ProcessSerialNumber, VirtualKeycode, WindowId, WindowPoint,
 };
-use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Backings, InputAction, InputEvent, WindowKey};
 
 use crate::limits::{MAX_QUEUED_EVENT_BYTES, MAX_QUEUED_EVENTS};

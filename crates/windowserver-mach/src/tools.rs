@@ -1,8 +1,8 @@
 //! What the harness's tools ask for: a screenshot, or the list of the windows. The answer goes to the connection that asked.
 //! Asking binds the connection to no process, so a tool is never taken for an app.
 
+use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{ConnectionId, PixelSize, ScreenshotError, ScreenshotFlags};
-use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::Backings;
 
 use crate::{Delivery, MachWindowServer, Outgoing};

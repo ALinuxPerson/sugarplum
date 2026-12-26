@@ -16,6 +16,7 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod imp {
     use evdev::KeyCode;
+    use sugarplum_ipc::{ClientMessage, ServerMessage};
     use sugarplum_keyboard::Key;
     use sugarplum_mig::connection::event_stream::{EventRecord, FieldId, StreamRecord};
     use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser, SetKeyTranslationTable};
@@ -27,7 +28,6 @@ mod imp {
         ConnectionId, DesktopSize, DisplayScale, EvdevCode, EventType, HostTime, Pid, PixelSize,
         PortHandle, PortKind, ProcessSerialNumber, Seq,
     };
-    use sugarplum_protocol::{ClientMessage, ServerMessage};
     use sugarplum_sys::hitoolbox::InputSource;
     use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
     use sugarplum_windowserver_mach::MachWindowServer;

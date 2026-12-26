@@ -8,10 +8,10 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+sugarplum-ipc.workspace = true
 sugarplum-keyboard.workspace = true
 sugarplum-mig.workspace = true
 sugarplum-models.workspace = true
-sugarplum-protocol.workspace = true
 sugarplum-windowserver-base.workspace = true
 
 derive_more.workspace = true

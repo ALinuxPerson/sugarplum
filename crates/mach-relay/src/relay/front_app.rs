@@ -10,9 +10,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Instant;
 
+use sugarplum_ipc::ClientMessage;
+use sugarplum_ipc::mach::FrontAppOutcome;
 use sugarplum_models::{ProcessSerialNumber, ReturnCode, Seq};
-use sugarplum_protocol::ClientMessage;
-use sugarplum_protocol::mach::FrontAppOutcome;
 use sugarplum_sys::launch_services;
 
 use super::{Inner, Origin, Socket};

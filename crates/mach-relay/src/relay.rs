@@ -16,15 +16,15 @@
 //!   has been sent and `Open` after; if the compositor refuses, or the reply cannot be sent, the connection is torn
 //!   down whole (socket, ports, handles, pending requests).
 //!
-//! The compositor can also wake a client: [`MachWake`](sugarplum_protocol::ServerMessage::MachWake) on a connection's socket makes
+//! The compositor can also wake a client: [`MachWake`](sugarplum_ipc::ServerMessage::MachWake) on a connection's socket makes
 //! the relay send the bare id-0 wakeup message to the event port that connection's `NewConnectionPort` carried. A connection can
 //! name only a send right it holds; anything else, and any wake on the control socket, is refused.
 //!
-//! Under the same rule, [`MachSignal`](sugarplum_protocol::ServerMessage::MachSignal) signals a semaphore a client sent and waits
+//! Under the same rule, [`MachSignal`](sugarplum_ipc::ServerMessage::MachSignal) signals a semaphore a client sent and waits
 //! on. That right is used once: the relay takes it out of the handle table first, and releases it whatever the signal's result.
 //!
 //! The compositor has the relay tell LaunchServices which app is in front
-//! ([`MachFrontApp`](sugarplum_protocol::ServerMessage::MachFrontApp) on the control socket). That call can block, so it has a
+//! ([`MachFrontApp`](sugarplum_ipc::ServerMessage::MachFrontApp) on the control socket). That call can block, so it has a
 //! thread of its own.
 //!
 //! Receiving is one thread on a port set; each socket has a thread that reads replies. A reply is sent without
@@ -44,13 +44,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sugarplum_ipc::mach::MAX_PAYLOAD_LEN;
+use sugarplum_ipc::{ClientMessage, encode};
 use sugarplum_mig::handshake::NewConnectionPort;
 use sugarplum_mig::message::{self, EncodeError, MigError};
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::paths::DarlingPath;
 use sugarplum_models::{MessageId, Pid, PortHandle, PortKind, Seq};
-use sugarplum_protocol::mach::MAX_PAYLOAD_LEN;
-use sugarplum_protocol::{ClientMessage, encode};
 use sugarplum_sys::mach::{
     self as kernel, Descriptor, DescriptorKind, MachError, NOTIFY_NO_SENDERS, PortName, PortSet,
     ReceiveRight, ReceivedMessage, ReplyRight, RightKind, SendOnceRight, SendRight,

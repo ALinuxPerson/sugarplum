@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 use rustc_hash::FxHashMap;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
+use sugarplum_ipc::{ClientMessage, DecodeError, MessageDecoder, ServerMessage, encode};
 use sugarplum_models::{DisplayConfig, Pid, WindowId};
-use sugarplum_protocol::{ClientMessage, DecodeError, MessageDecoder, ServerMessage, encode};
 use sugarplum_sys::darwin;
 
 use crate::outbox::Outbox;

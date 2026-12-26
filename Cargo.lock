@@ -1814,6 +1814,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "sugarplum-ipc"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "serde",
+ "serde_bytes",
+ "sugarplum-models",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sugarplum-keyboard"
 version = "0.1.0"
 dependencies = [
@@ -1833,9 +1844,9 @@ dependencies = [
  "euclid",
  "rustc-hash",
  "rustix 1.1.6",
+ "sugarplum-ipc",
  "sugarplum-logging",
  "sugarplum-models",
- "sugarplum-protocol",
  "sugarplum-sys",
  "tracing",
 ]
@@ -1856,10 +1867,10 @@ version = "0.1.0"
 dependencies = [
  "derive_more",
  "rustc-hash",
+ "sugarplum-ipc",
  "sugarplum-logging",
  "sugarplum-mig",
  "sugarplum-models",
- "sugarplum-protocol",
  "sugarplum-sys",
  "thiserror 2.0.21",
  "tracing",
@@ -1896,17 +1907,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sugarplum-protocol"
-version = "0.1.0"
-dependencies = [
- "postcard",
- "serde",
- "serde_bytes",
- "sugarplum-models",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "sugarplum-sys"
 version = "0.1.0"
 dependencies = [
@@ -1940,10 +1940,10 @@ dependencies = [
  "rustc-hash",
  "rustix 1.1.6",
  "smithay",
+ "sugarplum-ipc",
  "sugarplum-logging",
  "sugarplum-mig",
  "sugarplum-models",
- "sugarplum-protocol",
  "sugarplum-windowserver-base",
  "sugarplum-windowserver-mach",
  "tracing",
@@ -1974,10 +1974,10 @@ dependencies = [
  "evdev",
  "rustc-hash",
  "serde_json",
+ "sugarplum-ipc",
  "sugarplum-keyboard",
  "sugarplum-mig",
  "sugarplum-models",
- "sugarplum-protocol",
  "sugarplum-sys",
  "sugarplum-windowserver-base",
  "tracing",

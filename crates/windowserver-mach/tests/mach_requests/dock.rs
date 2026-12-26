@@ -2,6 +2,7 @@
 
 use euclid::{Rect, point2, size2};
 use rustc_hash::FxHashMap;
+use sugarplum_ipc::ServerMessage;
 use sugarplum_mig::connection::event_stream::{NotificationRecord, StreamRecord};
 use sugarplum_mig::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_mig::message::Message;
@@ -18,7 +19,6 @@ use sugarplum_models::{
     ConnectionId, DesktopPoint, DockOrientation, DockReason, EvdevCode, EventType, HostTime,
     OrderMode, OrderPlace, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId, WindowLevel,
 };
-use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Input, SurfaceContent};
 use sugarplum_windowserver_mach::MachWindowServer;
 use sugarplum_windowserver_mach::limits::MAX_SPACES_PER_CONNECTION;

@@ -3,11 +3,11 @@
 use std::time::{Duration, Instant};
 
 use euclid::Size2D;
+use sugarplum_ipc::ClientMessage;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     Desktop, DesktopSize, DisplayConfig, PixelScale, PixelSize, Stride, WindowId,
 };
-use sugarplum_protocol::ClientMessage;
 
 /// How long a frame the compositor has not acknowledged waits before it is sent again.
 pub const RESEND_AFTER: Duration = Duration::from_millis(250);

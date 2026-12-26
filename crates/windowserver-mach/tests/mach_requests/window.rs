@@ -6,13 +6,13 @@
 //! window id and the connection id are rewritten, from Big Sur's to the ones this server allocates.
 
 use rustc_hash::FxHashMap;
+use sugarplum_ipc::ServerMessage;
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
     BackingType, ColorSpaceId, DesktopPoint, EventMask, HostTime, MessageId, OrderPlace, Pid,
     PixelScale, PortKind, WindowId, WindowTags,
 };
-use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::support::{

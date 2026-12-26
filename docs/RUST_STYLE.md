@@ -19,7 +19,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 ## Naming
 
-- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-protocol`, `sugarplum-windowserver-base`, and `sugarplum-windowserver-mach`. New runtime paths, log file names, and thread names use `sugarplum`.
+- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-windowserver-base`, and `sugarplum-windowserver-mach`. New runtime paths, log file names, and thread names use `sugarplum`.
 - **Existing crates keep `sugarplum-`** until the project-wide rename: `sugarplum-sys`, `sugarplum-logging`, and `sugarplum-windowserver`.
 - **Environment variables keep their names:** existing `SUGARPLUM_*` and `DARLING_*` variables are unchanged (see [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md)).
 - **Preserved C ABI names:** the exported `aqua_appkit_*` C symbols stay as they are.
@@ -73,13 +73,13 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
      Give a kind of property list its own type over `Plist` when it appears in several places or has rules of its own, as `SerializedColorSpace` and `PressureConfiguration` do. When its values are needed, decode it into a struct instead. Otherwise plain `Plist` is right.
 
-   - **Decoded messages count as decoded.** The public request and reply structs of `sugarplum-mig` and `sugarplum-protocol` carry typed fields. Only the private structs that mirror the wire bytes, and C ABI signatures, hold raw words.
+   - **Decoded messages count as decoded.** The public request and reply structs of `sugarplum-mig` and `sugarplum-ipc` carry typed fields. Only the private structs that mirror the wire bytes, and C ABI signatures, hold raw words.
    - **Keep what you don't recognize.** Decode flags with `from_bits_retain` and give enums a catch-all variant when Apple's software chooses the value, so an unknown one is carried as sent.
    - **Raw is right** for counts, lengths and indexes, and for a value nobody understands yet. Say "not understood" or "as sent" in its comment, and give it a type once its meaning is known.
 5. **Crate boundaries:**
    - `sugarplum-models`: pure shared data, IDs, geometry, and runtime path resolution.
    - `sugarplum-keyboard`: which Mac key a Linux key is, which modifier it holds and what it types: the evdev key map, `uchr` keyboard layouts and the characters of key events (no I/O; builds and tests on macOS and Linux). It depends on `sugarplum-models` only.
-   - `sugarplum-protocol`: the messages on WindowServer's socket as plain enums, and their encoding: `encode` and the sans-IO `MessageDecoder`. Declare a payload of bytes with `serde_bytes`, and add no field that a message doesn't use.
+   - `sugarplum-ipc`: the messages on WindowServer's socket as plain enums, and their encoding: `encode` and the sans-IO `MessageDecoder`. Declare a payload of bytes with `serde_bytes`, and add no field that a message doesn't use.
    - `sugarplum-mig`: Big Sur WindowServer's Mach (MIG) wire format: message layouts, the generated routine table, request validation and typed routines (no I/O; builds and tests on macOS and Linux).
    - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors. It also tells LaunchServices which app is in front, for WindowServer.
    - `sugarplum-windowserver-base`: sans-IO `WindowServer` state machine: typed operations that change the session, which report what they led to as `Effects::events` (no Smithay, no sockets; builds and tests on macOS). It takes the modifier of each key from `sugarplum-keyboard`. It knows nothing of Mach and does not depend on `sugarplum-mig`.
@@ -144,7 +144,7 @@ Read every variable through [`sugarplum_models::env`](../crates/models/src/env.r
 
 The lint levels come from the workspace. Each crate root only states whether it may use `unsafe`, because the workspace default is `deny`:
 
-- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-protocol`, `sugarplum-windowserver-base`, `sugarplum-windowserver-mach`, `sugarplum-logging`, `sugarplum-mig` and `sugarplum-mach-relay`.
+- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-windowserver-base`, `sugarplum-windowserver-mach`, `sugarplum-logging`, `sugarplum-mig` and `sugarplum-mach-relay`.
 - `#![allow(unsafe_code)]`: `sugarplum-sys` and `sugarplum-windowserver`.
 - `sugarplum-layer-readback` allows it on the items that need it.
 

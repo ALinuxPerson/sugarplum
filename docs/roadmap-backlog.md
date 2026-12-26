@@ -35,7 +35,7 @@ SkyLight keeps state in each app process that Apple's WindowServer shares betwee
 
 WindowServer now allocates connection and window IDs, answers cross-process bounds, metadata and hit queries, decides window geometry, stacking and status-item placement, and owns the session’s Spaces model, keyboard modifiers, pointer position, mouse buttons, click counts and event timestamps. It sends the logical display mode at registration and reports the visible Dock bounds on request. See the [handoff](../HANDOFF.md) for verification.
 
-1. **Replies.** The [IPC protocol](../crates/protocol/src/lib.rs) carries synchronous query replies and geometry updates from the server.
+1. **Replies.** The [IPC protocol](../crates/ipc/src/lib.rs) carries synchronous query replies and geometry updates from the server.
 2. **Window registry.** Global window and connection IDs. Geometry, order, level, opacity, tags, backing type and resolution live in the server, so window queries and hit testing cover every app.
 3. **Layout and placement.** The server chooses the initial origin, preserves it for shapes in window coordinates, and applies level and stacking policy, including [shared status slots](archive/checkpoints.md#shared-status-items-on-drm).
 4. **Spaces.** The [WindowServer model](../crates/windowserver-base/src/spaces.rs) serves all processes through [Mach messages](reference/windowserver-mig/displays-and-spaces.md).
@@ -65,7 +65,7 @@ This is a Darling subsystem, so the [rules for Darling changes](../AGENTS.md#dar
 
 The Rust crates grew around Apple's C ABI, and its integer conventions spread into code that does not need them. Clean this up after [goal 25](#25-windowserver-owns-shared-state), before later goals add more IPC messages and SkyLight calls. The list below is not exhaustive: more cleanups and refactors may turn up along the way.
 
-1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in the shared IPC crate (now [`sugarplum-protocol`](../crates/protocol/src/lib.rs)). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
+1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in the shared IPC crate (now [`sugarplum-ipc`](../crates/ipc/src/lib.rs)). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
 2. **Enums for other integer sets.** Space types, window and surface placement, screenshot reply codes, event kinds, event field numbers and CGError values. Name or share the remaining bare constants, such as button codes and the XKB offset.
 3. **Smaller cleanups.** Return `Result` instead of collapsing it to `bool`, replace unclear boolean parameters and parallel arrays, and reject unknown compositor arguments.
 4. **Review the rest.** The first survey did not review `sugarplum-sys` or `sugarplum-logging`, and only searched the DRM and winit backends.
@@ -94,7 +94,7 @@ The spike showed that Apple's SkyLight in a second process can connect to `com.a
 
 - **Message table, generated.** The server code is in SkyLight, so Big Sur's SkyLight holds the server's dispatch table: message ID, routine, argument and reply sizes. Extract it with a script and generate the decoders from it. Fill in each routine's field layout from recordings on the Big Sur VM, with the [audit's](bigsur-reference-audit.md) DTrace tooling.
 - **Thin Mach relay inside Darling.** It registers `com.apple.windowserver.active`, owns the real Mach ports, turns port rights and out-of-line memory into handles, and forwards raw messages to the compositor. It decodes nothing. It needs `unsafe`, so it joins `sugarplum-sys` or gets its own entry in [AGENTS.md](../AGENTS.md#repository-layout).
-- **Handlers in `sugarplum-windowserver-mach`.** Decoding and every decision live in the I/O-free crates: the handlers in this one, and the shared state they change in `sugarplum-windowserver-base` ([goal 25](#25-windowserver-owns-shared-state)). Today the handlers are reached through `sugarplum-protocol`'s `ClientMessage` (a transaction is applied by re-entering `apply` with `ClientMessage::Level` and `ClientMessage::Order`). Decide early whether the generated decoders produce `ClientMessage`, or the handlers take model types and both decoders call them.
+- **Handlers in `sugarplum-windowserver-mach`.** Decoding and every decision live in the I/O-free crates: the handlers in this one, and the shared state they change in `sugarplum-windowserver-base` ([goal 25](#25-windowserver-owns-shared-state)). Today the handlers are reached through `sugarplum-ipc`'s `ClientMessage` (a transaction is applied by re-entering `apply` with `ClientMessage::Level` and `ClientMessage::Order`). Decide early whether the generated decoders produce `ClientMessage`, or the handlers take model types and both decoders call them.
 - **Pixel path.** Keep one small overlay that overrides only `SLSSetWindowLayerContext` and does today's software readback. [Goal 28](#28-apples-render-server-behind-windowserver) replaces it.
 - **Transition.** Apps on either SkyLight reach the same server state, so runners move one app at a time and `paired` keeps working throughout.
 

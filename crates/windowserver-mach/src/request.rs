@@ -5,6 +5,7 @@
 //! not written yet is answered `MIG_BAD_ID`, which makes the client's stub fail cleanly, and is logged by
 //! name at `info` the first time each routine reaches each connection, after that at `debug`.
 
+use sugarplum_ipc::ServerMessage;
 use sugarplum_mig::handshake::NewConnectionPort;
 use sugarplum_mig::message::{MigError, error_reply};
 use sugarplum_mig::request::{self, Call, Rejection};
@@ -12,7 +13,6 @@ use sugarplum_mig::routine::{ReplyMessage, RequestMessage, routine_by_id};
 use sugarplum_mig::session::{InitialEnableOfDisplayUpdates, StatusReply};
 use sugarplum_mig::window::{WordsReply, WordsRoutine};
 use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
-use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::Backings;
 
 use crate::{
@@ -246,11 +246,11 @@ impl<B: Backings> MachWindowServer<B> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use sugarplum_ipc::ClientMessage;
     use sugarplum_mig::connection::SessionUser;
     use sugarplum_mig::handshake::{ClientFlags, GetSessionPort};
     use sugarplum_mig::message::{Message, MessageBuilder};
     use sugarplum_models::{DesktopSize, PortHandle};
-    use sugarplum_protocol::ClientMessage;
     use sugarplum_windowserver_base::{Config, WindowKey};
 
     use super::*;

@@ -7,8 +7,8 @@ use std::thread;
 use std::time::Instant;
 
 use rustc_hash::FxHashSet;
+use sugarplum_ipc::{MessageDecoder, ServerMessage};
 use sugarplum_models::{MessageId, Pid, PortHandle};
-use sugarplum_protocol::{MessageDecoder, ServerMessage};
 use sugarplum_sys::mach::{self as kernel, ReceiveRight};
 
 use super::pending::Completion;

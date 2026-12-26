@@ -11,8 +11,8 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
+use sugarplum_ipc::{MessageDecoder, ServerMessage, encode};
 use sugarplum_models::{ConnectionId, PortHandle};
-use sugarplum_protocol::{MessageDecoder, ServerMessage, encode};
 use sugarplum_windowserver_base::Backings;
 use sugarplum_windowserver_mach::{Delivery, MachWindowServer, Outgoing};
 
@@ -350,6 +350,7 @@ mod tests {
     use std::rc::Rc;
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use sugarplum_ipc::ClientMessage;
     use sugarplum_mig::connection::SessionUser;
     use sugarplum_mig::formats::region::Region;
     use sugarplum_mig::handshake::{
@@ -364,7 +365,6 @@ mod tests {
         PixelSize, PortKind, ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId,
         WindowTags,
     };
-    use sugarplum_protocol::ClientMessage;
     use sugarplum_windowserver_base::{Config, Input, WindowKey};
 
     use super::*;
@@ -736,9 +736,9 @@ mod tests {
 
     #[test]
     fn a_front_app_report_goes_to_the_control_socket_and_its_answer_comes_back() {
+        use sugarplum_ipc::mach::FrontAppOutcome;
         use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
         use sugarplum_models::{ProcessSerialNumber, ReturnCode};
-        use sugarplum_protocol::mach::FrontAppOutcome;
         let mut harness = Harness::new();
         let (_, control) = harness.connect();
         control.write_in(&get_session_port(50, 1));

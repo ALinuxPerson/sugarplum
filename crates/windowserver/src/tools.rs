@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode};
 use sugarplum_models::{ScreenshotError, ScreenshotFlags};
-use sugarplum_protocol::{ClientMessage, MessageDecoder, ServerMessage, encode};
 use sugarplum_windowserver_mach::is_valid_name;
 
 /// What to ask a running server for.

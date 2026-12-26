@@ -1,5 +1,6 @@
 //! The server, its Mach clients and their requests, for the tests of every module.
 
+use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_mig::connection::event_stream::{NotificationRecord, StreamRecord};
 use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
@@ -10,7 +11,6 @@ use sugarplum_models::{
     BackingType, ConnectionId, DesktopSize, MessageId, OrderMode, OrderPlace, Pid, PortHandle,
     PortKind, Seq, Stride, WindowId, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, WindowKey};
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 

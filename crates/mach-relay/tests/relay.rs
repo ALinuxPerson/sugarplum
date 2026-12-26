@@ -33,6 +33,8 @@ mod imp {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use sugarplum_ipc::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
+    use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode};
     use sugarplum_mach_relay::relay::{Config, Relay};
     use sugarplum_mig::handshake::{GetSessionPort, NewConnectionPort};
     use sugarplum_mig::message::{
@@ -43,8 +45,6 @@ mod imp {
     use sugarplum_models::{
         MemoryAccess, MessageId, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq,
     };
-    use sugarplum_protocol::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
-    use sugarplum_protocol::{ClientMessage, MessageDecoder, ServerMessage, encode};
     use sugarplum_sys::launch_services;
     use sugarplum_sys::mach::{
         self as kernel, Descriptor, Destination, Mapping, OutgoingMessage, ReceiveRight,

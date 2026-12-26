@@ -7,8 +7,8 @@
 //! gets a right to map the object the way the server said when it made it ([`MemoryAccess`]).
 
 use rustc_hash::FxHashMap;
+use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{MemoryAccess, PortHandle, Seq};
-use sugarplum_protocol::ClientMessage;
 use sugarplum_sys::mach::{Access, MachError, MemoryObject, SendRight};
 
 use super::{Arc, Inner, Origin, Socket, State, lock};

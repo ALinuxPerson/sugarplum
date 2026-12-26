@@ -123,11 +123,11 @@ impl<B: Backings> MachWindowServer<B> {
 
 #[cfg(test)]
 mod tests {
+    use sugarplum_ipc::ServerMessage;
     use sugarplum_mig::message::Message;
     use sugarplum_mig::routine::RequestMessage;
     use sugarplum_mig::shmem::GetEventShmem;
     use sugarplum_models::{DesktopPoint, EvdevCode, HostTime, MemoryAccess, PortHandle, PortKind};
-    use sugarplum_protocol::ServerMessage;
     use sugarplum_windowserver_base::Input;
 
     use super::*;

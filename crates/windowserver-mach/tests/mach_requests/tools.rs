@@ -1,7 +1,7 @@
 //! The harness's tools: screenshots and the window list.
 
+use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{ConnectionId, Pid, PixelSize, ScreenshotError, ScreenshotFlags, Stride};
-use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_mach::{Delivery, Outgoing};
 
 use crate::support::{client_with_window, presenter, server};

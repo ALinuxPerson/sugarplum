@@ -40,7 +40,7 @@
 //! The main queue never waits for the compositor. A **writer thread** (started off the main queue, by a dispatch
 //! block) owns the socket: it connects, reconnects (at most once per [`presenter::RECONNECT_INTERVAL`]), sends the
 //! frames the two schedules queued and writes nothing else; one **reader thread** per connection takes what the compositor
-//! says (the display, frame acknowledgements, [`WindowGone`](sugarplum_protocol::ServerMessage::WindowGone)). The
+//! says (the display, frame acknowledgements, [`WindowGone`](sugarplum_ipc::ServerMessage::WindowGone)). The
 //! main queue only locks short critical sections and hands frames to the writer through a bounded queue in which a newer
 //! frame of a window replaces an unsent older one.
 //!

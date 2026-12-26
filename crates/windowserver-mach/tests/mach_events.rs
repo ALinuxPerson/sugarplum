@@ -10,6 +10,8 @@ mod synthetic_layout;
 use std::time::Duration;
 
 use evdev::KeyCode;
+use sugarplum_ipc::mach::FrontAppOutcome;
+use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_mig::connection::event_stream::{EventRecord, FieldId, FieldValue, StreamRecord};
 use sugarplum_mig::connection::{
     GetPortStreamOutofline, SessionUser, SetBackgroundEventMaskAndShape, SetKeyTranslationTable,
@@ -28,8 +30,6 @@ use sugarplum_models::{
     EventType, HostTime, OrderMode, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber,
     ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
 };
-use sugarplum_protocol::mach::FrontAppOutcome;
-use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::{FRONT_REPORT_TIMEOUT, MachWindowServer, Outgoing};
 

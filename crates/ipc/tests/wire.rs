@@ -4,14 +4,14 @@ use std::fmt::Debug;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use sugarplum_ipc::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
+use sugarplum_ipc::{
+    ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
+};
 use sugarplum_models::{
     DesktopSize, DisplayConfig, DisplayScale, MemoryAccess, MessageId, Pid, PixelSize, PortHandle,
     PortKind, ProcessSerialNumber, RefreshRate, ReturnCode, ScreenshotError, ScreenshotFlags, Seq,
     Stride, WindowId,
-};
-use sugarplum_protocol::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
-use sugarplum_protocol::{
-    ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
 };
 
 const LARGEST: u32 = u32::MAX;

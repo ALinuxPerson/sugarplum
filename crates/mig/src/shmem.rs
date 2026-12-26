@@ -2,7 +2,7 @@
 //!
 //! Apple's client maps what these routines return. The server stubs make a memory entry for each page
 //! (`mach_make_memory_entry_64`) and reply with the send rights, `MOVE_SEND` in every recorded reply. WindowServer
-//! here has the relay own the pages (`sugarplum_protocol`'s memory messages) and names them by handle.
+//! here has the relay own the pages (`sugarplum_ipc`'s memory messages) and names them by handle.
 //!
 //! Sizes come from the stubs' `mach_make_memory_entry_64` calls, in SkyLight (`_XGetEventShmem`) and CoreDisplay
 //! (`_CGXGetDisplayShmem`, `CoreDisplay_CopyRealtimeDisplayInfoShmem`), both 20G1443. Of what the pages contain, only the

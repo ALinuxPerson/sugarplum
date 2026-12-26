@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use color::{AlphaColor, Rgba8};
 use rustc_hash::FxHashMap;
+use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_mig::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
 };
@@ -33,7 +34,6 @@ use sugarplum_models::{
     PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId,
     WindowLevel, WindowLocal, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::limits::{
     MAX_BACKING_READS_PER_CONNECTION, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES,

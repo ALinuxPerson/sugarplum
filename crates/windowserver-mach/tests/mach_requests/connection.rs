@@ -1,6 +1,7 @@
 //! The connection-level routines: the session's dictionary, structural regions, and what a connection keeps and how much.
 
 use euclid::{point2, size2};
+use sugarplum_ipc::ServerMessage;
 use sugarplum_mig::connection::{
     CursorImage, DisableUpdateForConnection, IsCursorRegistered, ReenableUpdateForConnectionSync,
     RegisterCursorImages, SessionUser,
@@ -11,7 +12,6 @@ use sugarplum_mig::window::TerminateWindow;
 use sugarplum_models::{
     ConnectionId, DesktopSize, Pid, PortHandle, PortKind, SymbolicHotKey, UpdateSeed, WindowId,
 };
-use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::Config;
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing, limits};
 

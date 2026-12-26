@@ -13,9 +13,9 @@
 
 use std::time::Duration;
 
+use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::mach::FrontAppOutcome;
 use sugarplum_models::{ConnectionId, HostTime, Pid, ProcessSerialNumber, ReturnCode, Seq};
-use sugarplum_protocol::ServerMessage;
-use sugarplum_protocol::mach::FrontAppOutcome;
 use sugarplum_windowserver_base::Backings;
 
 use crate::events::EventQueue;

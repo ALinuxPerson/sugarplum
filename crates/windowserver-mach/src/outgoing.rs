@@ -1,7 +1,7 @@
 //! What the server has the compositor do after a call.
 
+use sugarplum_ipc::ServerMessage;
 use sugarplum_models::ConnectionId;
-use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::Hotkey;
 
 use crate::{ScreenshotRequest, WindowListRequest};

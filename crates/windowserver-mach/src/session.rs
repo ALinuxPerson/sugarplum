@@ -396,11 +396,11 @@ pub(super) fn devices() -> Answer {
 
 #[cfg(test)]
 mod tests {
+    use sugarplum_ipc::ServerMessage;
     use sugarplum_mig::connection::DisplayChangedSeedCheckValidity;
     use sugarplum_mig::message::Message;
     use sugarplum_mig::session::display_state::{DisplayStateSeed, DisplaySystemState};
     use sugarplum_models::{DesktopSize, DisplayChangedSeed, DisplayScale, PortKind};
-    use sugarplum_protocol::ServerMessage;
     use sugarplum_windowserver_base::{Config, WindowServer};
 
     use super::*;

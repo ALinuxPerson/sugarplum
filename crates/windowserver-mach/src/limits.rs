@@ -59,7 +59,7 @@ pub const MAX_QUEUED_EVENTS: usize = 256;
 pub const MAX_QUEUED_EVENT_BYTES: usize = 64 * 1024;
 /// The bytes of one window's pixel object (`GetWindowBackingPort`), and so the most one read of it returns: the protocol's
 /// payload limit. Observed: 122880.
-pub const MAX_BACKING_BYTES_PER_WINDOW: usize = sugarplum_protocol::mach::MAX_PAYLOAD_LEN;
+pub const MAX_BACKING_BYTES_PER_WINDOW: usize = sugarplum_ipc::mach::MAX_PAYLOAD_LEN;
 /// The bytes of all of one connection's pixel objects, each of which the server keeps a copy of. Observed: 737280 (6
 /// windows).
 pub const MAX_BACKING_BYTES_PER_CONNECTION: usize = 64 * 1024 * 1024;

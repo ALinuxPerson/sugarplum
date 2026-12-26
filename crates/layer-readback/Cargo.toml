@@ -11,9 +11,9 @@ workspace = true
 crate-type = ["staticlib", "rlib"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
+sugarplum-ipc.workspace = true
 sugarplum-logging.workspace = true
 sugarplum-models.workspace = true
-sugarplum-protocol.workspace = true
 sugarplum-sys = { workspace = true, features = ["frameworks"] }
 
 euclid.workspace = true

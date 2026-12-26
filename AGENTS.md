@@ -52,7 +52,7 @@ Guidance for coding agents working on Sugarplum.
 
 ## Build & Verification Workflows
 
-**After modifying Rust code, run Clippy** with warnings as errors before reporting the work done: `just check` for the macOS-buildable crates, and `just build-windowserver --check` for the compositor or a crate it builds with (`sugarplum-windowserver`, `sugarplum-windowserver-base`, `sugarplum-windowserver-mach`, `sugarplum-keyboard`, `sugarplum-mig`, `sugarplum-models`, `sugarplum-protocol`, `sugarplum-logging`).
+**After modifying Rust code, run Clippy** with warnings as errors before reporting the work done: `just check` for the macOS-buildable crates, and `just build-windowserver --check` for the compositor or a crate it builds with (`sugarplum-windowserver`, `sugarplum-windowserver-base`, `sugarplum-windowserver-mach`, `sugarplum-keyboard`, `sugarplum-mig`, `sugarplum-models`, `sugarplum-ipc`, `sugarplum-logging`).
 
 1. **Offline Checks (run locally on macOS)**:
    ```bash

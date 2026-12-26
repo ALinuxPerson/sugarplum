@@ -2,8 +2,8 @@
 //!
 //! The fixture is `fixtures/calculator-windows.txt`: Calculator's window requests from the Big Sur recording
 //! `goal27-mig-paired-3` in the relay's forwarded form (`harness/macos-probe/mig-fixture.py`), each with the reply
-//! WindowServer built; recorded bytes only, with the requests the recording cut short listed in its header. Only the
-//! window id and the connection id are rewritten, from Big Sur's to the ones this server allocates.
+//! WindowServer built; recorded bytes only, with the requests the recording cut short listed in its header. Only the ids of
+//! windows, structural regions and the connection are rewritten, from Big Sur's to the ones this server allocates.
 
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::ServerMessage;
@@ -17,7 +17,8 @@ use sugarplum_windowserver_base::WindowServer;
 
 use crate::support::{
     NoPixels, ask, client_window, client_with_window, connect, flush, order, presenter, recorded,
-    release, reply, retcode, send, server, shaped_client, status, window_region, word, words_reply,
+    region_of_bands, release, reply, retcode, send, server, shaped_client, status, window_region,
+    word, words_reply,
 };
 
 /// Where a routine's body keeps the window id: after the NDR record, except for `SetWindowListTags` (the number of
@@ -49,15 +50,40 @@ fn with_window(request: &[u8], from: u32, to: WindowId) -> Vec<u8> {
     bytes
 }
 
+/// Where a routine's body keeps the id of a structural region, for those that name one.
+const fn region_word(id: MessageId) -> Option<usize> {
+    match id.0 {
+        29593 => Some(36),
+        29594 | 29595 | 29598 | 29599 | 29601 => Some(8),
+        _ => None,
+    }
+}
+
+/// Rewrite the structural region of a request, if it names one, from the range that starts at `theirs` to the one at `ours`.
+fn with_region(mut request: Vec<u8>, [theirs, ours]: [u64; 2]) -> Vec<u8> {
+    let message = Message::parse(&request).unwrap();
+    let Some(word) = region_word(message.header.id) else {
+        return request;
+    };
+    let at = message.body.as_ptr() as usize - request.as_ptr() as usize + word;
+    let id = u64::from_le_bytes(request[at..at + 8].try_into().unwrap());
+    let id = id.checked_sub(theirs).unwrap() + ours;
+    request[at..at + 8].copy_from_slice(&id.to_le_bytes());
+    request
+}
+
 #[test]
 fn calculators_recorded_window_setup_builds_its_windows() {
     const CREATE_WINDOW: MessageId = MessageId(29463);
+    const RESERVE_REGIONS: MessageId = MessageId(29645);
     let mut server = server();
     let pid = 4321;
     let client = connect(&mut server, pid, "com.apple.calculator");
     // Big Sur's id of each window, by our id, as CreateWindow's reply gives them in the recording.
     let mut ours: FxHashMap<u32, WindowId> = FxHashMap::default();
     let mut created = Vec::new();
+    // The first structural region id of the reserved range, Big Sur's and ours.
+    let mut ranges = [0; 2];
     for (token, recorded) in recorded(include_str!("../fixtures/calculator-windows.txt"))
         .iter()
         .enumerate()
@@ -129,7 +155,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
             bytes[at..at + 4].copy_from_slice(&client.0.to_le_bytes());
             bytes
         } else {
-            request
+            with_region(request, ranges)
         };
         let fx = send(
             &mut server,
@@ -142,6 +168,10 @@ fn calculators_recorded_window_setup_builds_its_windows() {
         let answered = reply(&fx);
         let their = Message::parse(&recorded.reply).unwrap();
         let mine = Message::parse(&answered).unwrap();
+        if recorded.id == RESERVE_REGIONS {
+            ranges = [&their, &mine]
+                .map(|reply| u64::from_le_bytes(reply.body[12..20].try_into().unwrap()));
+        }
         // Every recorded success is a success here, with a reply of the recorded size.
         assert_eq!(retcode(&answered), 0, "routine {} refused", recorded.id);
         assert_eq!(
@@ -973,19 +1003,6 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
             .iter()
             .all(|w| w["title"].as_str() != Some("Calculator"))
     );
-}
-
-fn region_of_bands(
-    bands: i32,
-) -> sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal> {
-    // INT_MIN, an empty first band, then one band of one span per row: 16 bytes for each.
-    let mut words: Vec<i32> = vec![i32::MIN, 2, 0];
-    for row in 0..bands {
-        words.extend([4, 0, 10, row + 1]);
-    }
-    words.extend([2, i32::MAX]);
-    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-    sugarplum_skylight_protocol::formats::region::Region::decode(&bytes).unwrap()
 }
 
 #[test]

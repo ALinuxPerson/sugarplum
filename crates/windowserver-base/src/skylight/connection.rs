@@ -304,14 +304,18 @@ impl Handler for CompleteServiceReq {
 
 /// Queue a show or hide request for the process it names; the target finds it with `DequeueHideOrShowServiceReq`. Nothing
 /// wakes the target yet: that needs the event path.
+///
+/// Big Sur has no queue: one request waits for each process, and a newer one replaces it. The limit is ours, with Big Sur's
+/// status for a request that it can't deliver.
 impl Handler for AppShowHideOp {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         let psn = self.psn;
-        // The target gets another operation than the one asked for: 7 arrived as 3 (6 samples) and 2 as 2 (4). What the
-        // numbers mean, and how Big Sur derives one from the other, is not known.
+        // Asked for: 2 to hide, 3 and 7 to show, 4 to hide the others and 6 to show all, as 3 does for psn 0:0. The target
+        // gets 2 to hide and 3 to show. Ours passes the others on to the named process as they are, which Big Sur doesn't: it
+        // carries 4 and 6 out for every process concerned, and answers 5 and any other number with 0 and does nothing.
         let op = match self.op {
             7 => 3,
             2 => 2,
@@ -320,24 +324,21 @@ impl Handler for AppShowHideOp {
                 unrecorded
             }
         };
-        // A request for a psn with no application is refused, not queued; so is one for a target whose queue is full.
         let target = cx.server.connections.application(psn);
-        let queued = target
-            .and_then(|(target, _)| cx.server.connections.app_mut(target))
-            .is_some_and(|target| {
-                if target.service_requests.len() >= MAX_SERVICE_REQUESTS_PER_TARGET {
-                    return false;
-                }
-                let id = cx.server.next_service_request;
-                cx.server.next_service_request = ServiceRequestId(id.0.wrapping_add(1));
-                target
-                    .service_requests
-                    .push_back(ServiceRequest { id, op, psn });
-                true
-            });
-        if !queued {
-            peer_warn!(cx.server, cx.client, "show or hide request refused", op = self.op, psn = %psn, "AppShowHideOp refused: no application for the process or its queue is full");
+        let target = target.and_then(|(target, _)| cx.server.connections.app_mut(target));
+        let Some(target) = target else {
+            // Not a refusal: Big Sur answers 0 too for a process that does not exist.
+            peer_warn!(cx.server, cx.client, "show or hide request for an unknown process", op = self.op, psn = %psn, "AppShowHideOp for an unknown process");
+            return Ok(());
+        };
+        if target.service_requests.len() >= MAX_SERVICE_REQUESTS_PER_TARGET {
+            let reason = Reason::ShowHideLimit { op: self.op, psn };
+            return Err(reason.with(ReturnCode::PROC_NOT_FOUND));
         }
+        let id = cx.server.next_service_request;
+        cx.server.next_service_request = ServiceRequestId(id.0.wrapping_add(1));
+        let request = ServiceRequest { id, op, psn };
+        target.service_requests.push_back(request);
         Ok(())
     }
 }

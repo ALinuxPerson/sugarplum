@@ -191,14 +191,16 @@ request! {
 request! {
     /// `AppShowHideOp` (29343): ask another process to show or hide.
     ///
-    /// - **Reply:** a status.
+    /// - **Reply:** a status: 0 also for a process that does not exist, and -600 if the request can't be delivered.
     /// - **Samples:** 10. The operation is 7 in 6 and 2 in 4, and the targets are TextEdit (`0x2f02f`) and Calculator
     ///   (`0x33033`). All have a reply port, and the recordings have no `rep` for them.
     ///
-    /// The server queues a service request for the target.
+    /// The target takes the request with [`DequeueHideOrShowServiceReq`]. On Big Sur one request waits for each process, and
+    /// a newer one replaces it.
     #[derive(Copy)]
     AppShowHideOp = 29343 -> () {
-        /// The operation, not decoded: 7 or 2.
+        /// The operation: 2 hides the process, 3 and 7 show it, 4 hides the others and 6 shows all, as 3 does for psn 0:0. 5
+        /// and any other number do nothing and are answered with 0.
         op: u32,
         /// The target process.
         psn: ProcessSerialNumber,
@@ -465,8 +467,7 @@ request! {
     /// `DequeueHideOrShowServiceReq` (29448): take the next show or hide request for this process.
     ///
     /// - **Reply:** [`DequeueHideOrShowServiceReqReply`](super::DequeueHideOrShowServiceReqReply).
-    /// - **Samples:** 10. The operation is 3 in 6 and 2 in 4; it is not the request's own operation word, which is 7
-    ///   where this one is 3.
+    /// - **Samples:** 10. The operation is 3 in 6 and 2 in 4, where [`AppShowHideOp`] had 7 and 2.
     DequeueHideOrShowServiceReq = 29448 -> DequeueHideOrShowServiceReqReply
 }
 request! {
@@ -780,23 +781,28 @@ request! {
 request! {
     /// `AddStructuralRegionOfType` (29593): add a structural region (a hit-test or tracking area) to a window.
     ///
-    /// - **Request:** complex, the shape is out of line: a kind, the window, three words that are not decoded, the
-    ///   region's byte count, a word, and the region's id (`u64`, from [`ReserveStructuralRegionIDRange`]).
-    /// - **Reply:** none.
-    /// - **Samples:** 1194. The kind is 1 and the word before the id 0 in all. The third of the words that are not
-    ///   decoded is nonzero in some requests of the open-and-save panel service, which also names window 0.
+    /// - **Request:** complex, the shape is out of line: a kind, the window, a parent region's id (`u64`), a layer context's
+    ///   id, the region's byte count, a word with a flag, and the region's id (`u64`, from
+    ///   [`ReserveStructuralRegionIDRange`]).
+    /// - **Reply:** none. The server has a status for each request that it refuses, but the client sends no reply port.
+    /// - **Samples:** 1194. The kind is 1, and the parent and the word with the flag are 0 in all. The layer context is nonzero
+    ///   in some requests of the open-and-save panel service, which also names window 0.
+    ///
+    /// At most one of the parent and the layer context may be set, and window 0 needs one of them.
     #[derive(Eq)]
     AddStructuralRegionOfType = 29593 -> () {
-        /// The region type: 1 in the samples.
+        /// The region type: 0 for a structural region and 1 for a tracking region. The server refuses a higher one.
         kind: u32,
         /// The window it belongs to.
         wid: WindowId,
-        /// The three words after the window, carried and sent back unchanged.
+        /// The three words after the window, carried and sent back unchanged: the first two are the id of the region this one
+        /// goes inside, as a `u64`, and the third is the id of a layer context. Each is 0 for none.
         undecoded: UndecodedWords<3>,
         /// The shape in window coordinates: the recorded shapes include the title bar's buttons at 7 6 to 61 22 and boxes starting
         /// at -4, and extend to 330 in a window whose frame was 326 wide at x=171, so they are not desktop coordinates.
         shape: Region<WindowLocal> as OutOfLine,
-        /// The word after the byte count, 0 in the samples.
+        /// The word after the byte count, 0 in the samples. Its low byte says that the shape has its origin at the bottom; the
+        /// rest is padding.
         after_count: u32,
         /// The id.
         id: StructuralRegionId,

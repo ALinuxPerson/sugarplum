@@ -93,6 +93,8 @@ pub(super) enum Reason {
     CursorLimit,
     #[error("over the limit of times a connection can take the keys")]
     KeyFocusLimit,
+    #[error("over the limit of show and hide requests that wait for process {psn}: operation {op}")]
+    ShowHideLimit { op: u32, psn: ProcessSerialNumber },
     #[error("over the limit of color spaces, with one of {bytes} bytes")]
     ColorSpaceLimit { bytes: usize },
 
@@ -180,6 +182,28 @@ pub(super) enum Reason {
     NoRegion(StructuralRegionId),
     #[error("structural region {0} is another process's")]
     OtherRegion(StructuralRegionId),
+    #[error("structural region {id} for window {wid} is in no range the connection reserved")]
+    UnreservedRegion {
+        id: StructuralRegionId,
+        wid: WindowId,
+    },
+    #[error("structural region {id} for window {wid}, which does not exist")]
+    RegionOfNoWindow {
+        id: StructuralRegionId,
+        wid: WindowId,
+    },
+    #[error("structural region {id} for window {wid}, which is not the sender's")]
+    RegionOfOtherWindow {
+        id: StructuralRegionId,
+        wid: WindowId,
+    },
+    #[error("over the limit of shape bytes: structural region {id} has {bytes}")]
+    RegionShape {
+        id: StructuralRegionId,
+        bytes: usize,
+    },
+    #[error("over the limit of structural regions: {id} for a connection that has {held}")]
+    RegionLimit { id: StructuralRegionId, held: usize },
     #[error("a pressure configuration of {bytes} bytes that is not valid")]
     PressureConfiguration { bytes: usize },
     #[error("a reserved word is {0}, not 0")]
@@ -232,6 +256,12 @@ impl Reason {
             Self::SurfaceLimit { .. } => Some("surface limit"),
             Self::CursorLimit => Some("cursor limit"),
             Self::KeyFocusLimit => Some("key focus limit"),
+            Self::ShowHideLimit { .. } => Some("show or hide request refused"),
+            Self::UnreservedRegion { .. }
+            | Self::RegionOfNoWindow { .. }
+            | Self::RegionOfOtherWindow { .. }
+            | Self::RegionShape { .. }
+            | Self::RegionLimit { .. } => Some("structural region refused"),
             Self::ColorSpaceLimit { .. } => Some("color space limit"),
             Self::LongColorSpace { .. } | Self::UnreadableColorSpace { .. } => {
                 Some("color space refused")

@@ -168,7 +168,7 @@ reply! {
     /// Our server answers zeros when no request waits.
     DequeueHideOrShowServiceReqReply for DequeueHideOrShowServiceReq, 52 bytes
     status body {
-        /// The operation.
+        /// The operation: 2 to hide and 3 to show.
         op: u32,
         /// The id to complete the request by.
         id: ServiceRequestId,

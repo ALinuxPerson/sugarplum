@@ -8,7 +8,10 @@ use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::WindowServer;
 use tracing::Level;
 
-use crate::support::{NoPixels, connect, reply, retcode, send, server, window_region};
+use crate::support::{
+    NoPixels, client_with_window, connect, region, region_of_bands, register_application, reply,
+    reserve, retcode, send, server, window_region, word,
+};
 
 #[test]
 fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
@@ -93,8 +96,13 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Seen {
 /// The id of the first connection to a server.
 const FIRST: ConnectionId = ConnectionId(0x1_0001);
 
-/// The lines about refusals that a scenario logs. It is run twice, and only the second run counts.
+/// The lines about refusals that a scenario logs.
 fn refusals(scenario: impl Fn()) -> Vec<(Level, String)> {
+    logged("Mach request refused", scenario)
+}
+
+/// The lines with this message that a scenario logs. It is run twice, and only the second run counts.
+fn logged(message: &str, scenario: impl Fn()) -> Vec<(Level, String)> {
     use tracing_subscriber::layer::SubscriberExt;
     let seen = Seen::default();
     let subscriber = tracing_subscriber::registry().with(seen.clone());
@@ -107,7 +115,7 @@ fn refusals(scenario: impl Fn()) -> Vec<(Level, String)> {
         scenario();
     });
     let mut lines = std::mem::take(&mut *seen.0.lock().unwrap());
-    lines.retain(|(_, line)| line.starts_with("Mach request refused"));
+    lines.retain(|(_, line)| line.starts_with(message));
     lines
 }
 
@@ -190,4 +198,108 @@ fn any_other_refusal_is_logged_at_debug() {
         GetWindowLevel::ID
     );
     assert_eq!(lines, [(Level::DEBUG, line)]);
+}
+
+#[test]
+fn a_refused_structural_region_warns_once_and_says_which_check_it_failed() {
+    use sugarplum_skylight_protocol::connection::AddStructuralRegionOfType;
+    use sugarplum_windowserver_base::limits::{
+        MAX_BLOB_BYTES, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
+    };
+    let lines = refusals(|| {
+        let mut server = server();
+        let (client, wid) = client_with_window(&mut server, 2500);
+        let (_, other) = client_with_window(&mut server, 2501);
+        let first = u64::from(word(&reserve(&mut server, client, 2500, 5000), 12));
+        assert_eq!((first, wid, other), (1, WindowId(100), WindowId(101)));
+        let small = || window_region(10, 10);
+        let large = region_of_bands(MAX_BLOB_BYTES as i32 / 16);
+        let mut add = |request: AddStructuralRegionOfType| {
+            // The client sends no reply port.
+            let payload = request.encode();
+            let _ = send(&mut server, client, 2500, 0, PortKind::Connection, &payload);
+        };
+        add(region(5001, wid, small()));
+        add(region(1, WindowId(999), small()));
+        add(region(1, other, small()));
+        add(region(1, wid, large));
+        for id in 1..=MAX_STRUCTURAL_REGIONS_PER_CONNECTION as u64 + 1 {
+            add(region(id, wid, small()));
+        }
+        add(region(5001, wid, small()));
+    });
+    let line = |code: i32, reason: &str| {
+        format!(
+            "Mach request refused routine=\"AddStructuralRegionOfType\" id=29593 cid={FIRST} pid=2500 code={code} reason={reason}"
+        )
+    };
+    let unreserved = "structural region 5001 for window 100 is in no range the connection reserved";
+    let unreserved = line(1001, unreserved);
+    let expected = [
+        (Level::WARN, unreserved.clone()),
+        (
+            Level::DEBUG,
+            line(
+                1010,
+                "structural region 1 for window 999, which does not exist",
+            ),
+        ),
+        (
+            Level::DEBUG,
+            line(
+                1001,
+                "structural region 1 for window 101, which is not the sender's",
+            ),
+        ),
+        (
+            Level::DEBUG,
+            line(
+                1000,
+                "over the limit of shape bytes: structural region 1 has 65556",
+            ),
+        ),
+        (
+            Level::DEBUG,
+            line(
+                1000,
+                "over the limit of structural regions: 4097 for a connection that has 4096",
+            ),
+        ),
+        (Level::DEBUG, unreserved),
+    ];
+    assert_eq!(lines, expected);
+}
+
+#[test]
+fn an_unknown_process_and_a_full_queue_are_two_warnings_of_show_or_hide_requests() {
+    use sugarplum_skylight_protocol::connection::AppShowHideOp;
+    use sugarplum_windowserver_base::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
+    let scenario = || {
+        let mut server = server();
+        let client = connect(&mut server, 2500, "com.apple.calculator");
+        let process = |low| ProcessSerialNumber { high: 0, low };
+        register_application(&mut server, client, 2500, process(0x2f02f));
+        let mut ask = |low| {
+            let psn = process(low);
+            let payload = AppShowHideOp { op: 7, psn }.encode();
+            let _ = send(&mut server, client, 2500, 5, PortKind::Connection, &payload);
+        };
+        for low in [0x5001, 0x6001] {
+            ask(low);
+        }
+        for _ in 0..MAX_SERVICE_REQUESTS_PER_TARGET + 2 {
+            ask(0x2f02f);
+        }
+    };
+    let full = format!(
+        "Mach request refused routine=\"AppShowHideOp\" id=29343 cid={FIRST} pid=2500 code=-600 reason=over the limit of show and hide requests that wait for process 0x0:0x2f02f: operation 7"
+    );
+    let expected = [(Level::WARN, full.clone()), (Level::DEBUG, full)];
+    assert_eq!(refusals(scenario), expected);
+    let line = |psn| format!("AppShowHideOp for an unknown process op=7 psn={psn}");
+    let expected = [
+        (Level::WARN, line("0x0:0x5001")),
+        (Level::DEBUG, line("0x0:0x6001")),
+    ];
+    assert_eq!(logged("AppShowHideOp", scenario), expected);
 }

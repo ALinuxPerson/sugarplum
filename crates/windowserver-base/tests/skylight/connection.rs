@@ -15,8 +15,8 @@ use sugarplum_skylight_protocol::window::TerminateWindow;
 use sugarplum_windowserver_base::{Config, Outgoing, WindowServer, limits};
 
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, reply, retcode, send, server, status,
-    window_region, word, words_reply,
+    NoPixels, ask, client_with_window, connect, region, region_of_bands, register_application,
+    reply, reserve, retcode, send, server, status, window_region, word, words_reply,
 };
 
 #[test]
@@ -94,22 +94,6 @@ fn tell(server: &mut WindowServer<NoPixels>, client: ConnectionId, pid: u32, req
     assert!(fx.deliveries.is_empty());
 }
 
-fn reserve(
-    server: &mut WindowServer<NoPixels>,
-    client: ConnectionId,
-    pid: u32,
-    count: u32,
-) -> Vec<u8> {
-    use sugarplum_skylight_protocol::connection::ReserveStructuralRegionIDRange;
-    ask(
-        server,
-        client,
-        pid,
-        30,
-        &RequestMessage::encode(&ReserveStructuralRegionIDRange { count, zero: 0 }),
-    )
-}
-
 fn add_region(
     server: &mut WindowServer<NoPixels>,
     client: ConnectionId,
@@ -117,15 +101,7 @@ fn add_region(
     wid: WindowId,
     id: u64,
 ) {
-    use sugarplum_skylight_protocol::connection::{AddStructuralRegionOfType, UndecodedWords};
-    let request = AddStructuralRegionOfType {
-        kind: 1,
-        wid,
-        shape: window_region(10, 10),
-        undecoded: UndecodedWords([0; 3]),
-        after_count: 0,
-        id: sugarplum_models::StructuralRegionId(id),
-    };
+    let request = region(id, wid, window_region(10, 10));
     tell(server, client, pid, &RequestMessage::encode(&request));
 }
 
@@ -694,20 +670,98 @@ fn ids_and_show_or_hide_requests_are_answered_with_these_whole_messages() {
     assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), nothing);
 }
 
-/// Register an application of the process with this number.
-fn register_application(
-    server: &mut WindowServer<NoPixels>,
-    client: ConnectionId,
-    pid: u32,
-    psn: sugarplum_models::ProcessSerialNumber,
-) {
-    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
-    let create = CreateApplication {
-        psn,
-        pid: Pid(pid),
-        name: "TextEdit".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+#[test]
+fn a_structural_region_is_refused_with_big_surs_statuses_in_its_order() {
+    use sugarplum_windowserver_base::limits::{
+        MAX_BLOB_BYTES, MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
     };
-    assert_eq!(status(server, client, pid, &create), 0);
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 1850);
+    let (_, other) = client_with_window(&mut server, 1851);
+    let ids = MAX_RESERVED_STRUCTURAL_IDS;
+    let first = u64::from(word(&reserve(&mut server, client, 1850, ids as u32), 12));
+    let outside = first + ids;
+    let small = || window_region(10, 10);
+    let large = || region_of_bands(MAX_BLOB_BYTES as i32 / 16);
+    let none = WindowId(0xffff);
+    add_region(&mut server, client, 1850, wid, first);
+    // The status with a reply port. Without one nothing is sent, and a refused region is not stored either way.
+    let mut answer = |request, stored: usize| {
+        let request = RequestMessage::encode(&request);
+        let answer = ask(&mut server, client, 1850, 5, &request);
+        assert_eq!(answer.len(), 36);
+        tell(&mut server, client, 1850, &request);
+        assert_eq!(server.structural_regions().count(), stored);
+        retcode(&answer)
+    };
+    let id = first + 1;
+    assert_eq!(answer(region(outside, wid, small()), 1), 1001);
+    assert_eq!(answer(region(id, none, small()), 1), 1010);
+    assert_eq!(answer(region(id, other, small()), 1), 1001);
+    assert_eq!(answer(region(id, wid, large()), 1), 1000);
+    assert_eq!(answer(region(id, WindowId::NONE, large()), 1), 1000);
+    // The id is looked at before the window, and the window before the shape.
+    assert_eq!(answer(region(outside, none, large()), 1), 1001);
+    assert_eq!(answer(region(id, none, large()), 1), 1010);
+    assert_eq!(answer(region(id, other, large()), 1), 1001);
+    // A refused region doesn't replace the one that has its id.
+    assert_eq!(answer(region(first, other, small()), 1), 1001);
+    // Up to the limit, and one more. A region that replaces another still can.
+    for added in 1..MAX_STRUCTURAL_REGIONS_PER_CONNECTION {
+        let new = region(first + added as u64, WindowId::NONE, small());
+        assert_eq!(answer(new, added + 1), 0);
+    }
+    let held = MAX_STRUCTURAL_REGIONS_PER_CONNECTION;
+    let past = first + held as u64;
+    assert_eq!(answer(region(past, wid, small()), held), 1000);
+    assert_eq!(answer(region(first, WindowId::NONE, small()), held), 0);
+    let replaced = server.structural_regions().find(|(id, _)| id.0 == first);
+    assert_eq!(replaced.unwrap().1.wid, WindowId::NONE);
+}
+
+#[test]
+fn a_show_or_hide_request_is_refused_for_a_full_queue_but_not_for_an_unknown_process() {
+    use sugarplum_models::ProcessSerialNumber;
+    use sugarplum_skylight_protocol::connection::{AppShowHideOp, DequeueHideOrShowServiceReq};
+    use sugarplum_windowserver_base::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
+    let mut server = server();
+    let (client, _) = client_with_window(&mut server, 2180);
+    let process = |low| ProcessSerialNumber { high: 0, low };
+    let psn = process(0x2f02f);
+    register_application(&mut server, client, 2180, psn);
+    let waiting = |server: &WindowServer<NoPixels>| {
+        let app = server.app_connection(client).unwrap();
+        app.service_requests.len()
+    };
+    // Big Sur's status for a process that does not exist is 0.
+    let unknown = AppShowHideOp {
+        op: 2,
+        psn: process(0x999),
+    };
+    assert_eq!(status(&mut server, client, 2180, &unknown), 0);
+    assert_eq!(waiting(&server), 0);
+    let hide = AppShowHideOp { op: 2, psn };
+    for _ in 0..MAX_SERVICE_REQUESTS_PER_TARGET {
+        assert_eq!(status(&mut server, client, 2180, &hide), 0);
+    }
+    assert_eq!(status(&mut server, client, 2180, &hide), -600);
+    tell(&mut server, client, 2180, &hide.encode());
+    assert_eq!(waiting(&server), MAX_SERVICE_REQUESTS_PER_TARGET);
+    // The refused ones took no id: the ids of those that were queued follow each other, also past them.
+    let dequeue = |server: &mut _| {
+        let next = ask(
+            server,
+            client,
+            2180,
+            5,
+            &DequeueHideOrShowServiceReq.encode(),
+        );
+        word(&next, 16)
+    };
+    assert_eq!(dequeue(&mut server), 1);
+    assert_eq!(status(&mut server, client, 2180, &hide), 0);
+    for id in 2..=MAX_SERVICE_REQUESTS_PER_TARGET as u32 + 1 {
+        assert_eq!(dequeue(&mut server), id);
+    }
+    assert_eq!(waiting(&server), 0);
 }

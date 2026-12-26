@@ -430,13 +430,16 @@ Asks another process to show or hide itself. The target collects the request wit
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
-| request | 32 | u32 | operation: 7 in 6 samples, 2 in 4. Which is show and which is hide is not decoded | [mac] |
+| request | 32 | u32 | operation: 2 hide, 3 and 7 show, 4 hide all others, 6 show all; 7 in 6 samples and 2 in 4 | [binary] |
 | request | 36 | u32 | target psn, high word | [mac] |
 | request | 40 | u32 | target psn, low word | [mac] |
 
 - The recordings hold no reply because the probe misses this stub; every request carries a reply port. [mac]
+- Operation 3 for psn 0:0 is the same as 6. Operation 5, and every other number, does nothing and is answered with 0. [binary]
+- Status for 2, 3 and 7: **0 for a process that does not exist**, and -600 when the process cannot be asked: it is not the type of app that can be hidden, or telling it failed. 2 is also -600 when no other such app is visible. Status for 4 and 6: 1011 when no app was asked, which for 4 includes a process that does not exist. [binary]
+- There is no queue. One request waits per process: a newer one replaces it, and a second hide while a hide waits is 0 without telling the process again. The process is told with a notification of kind 16 on all its connections. [binary]
 
-Our server: stored. Queued for the target (at most 256), status 0 even when the target is unknown. The target is not woken. The operation reaches it as in the recordings: see [DequeueHideOrShowServiceReq](#dequeuehideorshowservicereq).
+Our server: stored. Queued for the target (at most 256; the next is refused with -600), and status 0 when the target is unknown, as on Big Sur. The target is not woken. 7 reaches it as 3; every other operation is queued for the named process as it is, which is not what Big Sur does with 4, 5, 6 and unknown numbers.
 
 ### DequeueHideOrShowServiceReq
 
@@ -446,14 +449,15 @@ Takes the next show or hide request for this process.
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
-| reply | 36 | u32 | operation: 3 in 6 samples, 2 in 4 | [mac] |
-| reply | 40 | u32 | request id, passed to [CompleteServiceReq](#completeservicereq) | [mac] |
+| reply | 36 | u32 | operation: 2 hide, 3 show; 3 in 6 samples and 2 in 4 | [binary] |
+| reply | 40 | u32 | request id, passed to [CompleteServiceReq](#completeservicereq): a counter times 4, plus 1 for a hide | [binary] |
 | reply | 44 | u32 | psn, high word | [mac] |
 | reply | 48 | u32 | psn, low word | [mac] |
 
-- An [AppShowHideOp](#appshowhideop) of 7 arrived here as 3 and one of 2 as 2, for the same psns in the same order, in all 10. What the numbers mean and how one follows from the other is unknown. [mac]
+- An [AppShowHideOp](#appshowhideop) of 7 arrived here as 3 and one of 2 as 2, for the same psns in the same order, in all 10. [mac] The server only asks a process to hide (2) or to show (3), so both kinds of show arrive as 3. [binary]
+- Status -600 for a connection whose process is not registered. With no request waiting, the reply repeats the last operation, with a new id. [binary]
 
-Our server: stored. The oldest queued request, or zeros when there is none. An operation of 7 is delivered as 3 and one of 2 as 2; any other is passed on unchanged and logged.
+Our server: stored. The oldest queued request, or zeros when there is none. An operation of 7 is delivered as 3 and one of 2 as 2; any other is passed on unchanged and logged. The ids count up by one, so a hide has no mark.
 
 ### CompleteServiceReq
 
@@ -464,6 +468,8 @@ Says that a show or hide request is done.
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 32 | u32 | request id from [DequeueHideOrShowServiceReq](#dequeuehideorshowservicereq) | [mac] |
-| request | 36 | u32 | 0 in every sample; unknown | [mac] |
+| request | 36 | u32 | 0 when it is done, as in every sample; for anything else the server only logs | [binary] |
+
+- The low bit of the id tells the server whether this was a hide. [binary] It records the process as hidden or shown only now, not at the request. [inferred]
 
 Our server: stored, in name only: it keeps nothing, as dequeueing already removed the request.

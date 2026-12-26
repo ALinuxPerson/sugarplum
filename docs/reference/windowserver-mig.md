@@ -118,9 +118,10 @@ What the region holds is checked after that, and the error for it varies.
 | 1001 | `kCGErrorIllegalArgument` | for example, an unknown backing type [binary] |
 | 1002 | `kCGErrorInvalidConnection` | for example, a connection that does not exist [binary] |
 | 1007 | `kCGErrorRangeCheck` | for example, a hot key id that is too high, or one that is not registered [binary] |
+| 1008 | `kCGErrorTypeCheck` | for example, a structural region of an unknown type [binary] |
 | 1010 | `kCGErrorInvalidOperation` | for example, a Space that does not exist [binary] |
 | 1011 | `kCGErrorNoneAvailable` | a special key that another process has [binary] |
-| -600 | `procNotFound` | our server: unknown process |
+| -600 | `procNotFound` | for example, an app that cannot be asked to hide [binary]; in our server also an unknown process |
 | -50 | `paramErr` | our server: a process of another connection |
 
 ## Routines by id

@@ -39,43 +39,44 @@ impl Handler for ReserveStructuralRegionIDRange {
     }
 }
 
-/// The id lies in a range this connection reserved, the window is the sender's (or 0, which is no window) and the connection
-/// holds a bounded number of regions. A refused request has no reply port: nothing is stored.
+/// The checks and their statuses are Big Sur's, in its order, but for the two limits, which are ours and have its status for a
+/// shape or a region it can't make. The client sends no reply port, so only the log says that a request is refused.
+///
+/// Big Sur checks more: the type, that an id is used once, and the parent region or layer context that a region without a
+/// window needs. Here window 0 is always accepted, and an id that is used again replaces its region.
 impl Handler for AddStructuralRegionOfType {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let app = cx.app()?;
-        let in_range = app
+        let (id, wid) = (self.id, self.wid);
+        if !app
             .structural_ranges
             .iter()
-            .any(|range| range.contains(&self.id));
-        let holds = cx
-            .server
-            .structural
-            .values()
-            .filter(|region| region.owner == cx.client)
-            .count();
-        let replaces = cx.server.structural.contains_key(&self.id);
-        let own_window =
-            self.wid == WindowId::NONE || cx.server.owns_window(cx.client, cx.pid, self.wid);
-        if !in_range
-            || !own_window
-            || (!replaces && holds >= MAX_STRUCTURAL_REGIONS_PER_CONNECTION)
-            || self.shape.encode().len() > MAX_BLOB_BYTES
+            .any(|range| range.contains(&id))
         {
-            peer_warn!(
-                cx.server,
-                cx.client,
-                "structural region refused",
-                cid = cx.client.0,
-                id = self.id.0,
-                wid = self.wid.0,
-                in_range,
-                own_window,
-                "AddStructuralRegionOfType refused"
-            );
-            return Ok(());
+            let reason = Reason::UnreservedRegion { id, wid };
+            return Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        }
+        if wid != WindowId::NONE {
+            if cx.server.find_window(wid).is_none() {
+                let reason = Reason::RegionOfNoWindow { id, wid };
+                return Err(reason.with(ReturnCode::CG_INVALID_OPERATION));
+            }
+            if !cx.server.owns_window(cx.client, cx.pid, wid) {
+                let reason = Reason::RegionOfOtherWindow { id, wid };
+                return Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+            }
+        }
+        let bytes = self.shape.encode().len();
+        if bytes > MAX_BLOB_BYTES {
+            return Err(Reason::RegionShape { id, bytes }.with(ReturnCode::CG_FAILURE));
+        }
+        let regions = &cx.server.structural;
+        let own = regions.values().filter(|region| region.owner == cx.client);
+        let held = own.count();
+        if held >= MAX_STRUCTURAL_REGIONS_PER_CONNECTION && !regions.contains_key(&id) {
+            return Err(Reason::RegionLimit { id, held }.with(ReturnCode::CG_FAILURE));
         }
         cx.server.structural.insert(
             self.id,

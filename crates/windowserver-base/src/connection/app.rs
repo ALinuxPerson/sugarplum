@@ -82,7 +82,8 @@ pub struct AppConnection {
 pub struct ServiceRequest {
     /// The request number the client completes it by.
     pub id: ServiceRequestId,
-    /// The operation as the target gets it, which is not always the one `AppShowHideOp` sent (not decoded).
+    /// The operation as the target gets it: 2 to hide and 3 to show. The numbers of `AppShowHideOp` that Big Sur never gives to
+    /// a target are kept as they were sent.
     pub op: u32,
     /// The process that asked is not recorded; the target is the queue's owner.
     pub psn: ProcessSerialNumber,

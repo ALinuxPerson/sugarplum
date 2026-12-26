@@ -565,18 +565,23 @@ Adds a structural region.
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 28 | ool | shape, a [region](formats.md#regions) in window coordinates | [mac] |
-| request | 52 | u32 | type, 1 in every sample; unknown | [mac] |
+| request | 52 | u32 | type: 0 a plain structural region, 1 a tracking region; 1 in every sample | [binary] |
 | request | 56 | u32 | window id, 0 in 56 of 1194 samples | [mac] |
-| request | 60 | u32 | 0 in every sample; unknown | [mac] |
-| request | 64 | u32 | 0 in every sample; unknown | [mac] |
+| request | 60 | u64 | id of the region this one goes inside, or 0; 0 in every sample | [binary] |
 | request | 68 | u32 | layer context id when the window id is 0, otherwise 0 | [mac] |
 | request | 72 | u32 | byte count of the shape, 36 in every sample | [mac] |
-| request | 76 | u32 | 0 in every sample; unknown | [mac] |
+| request | 76 | u8 | not 0 if the shape's y axis points up, so that the server flips it; 0 in every sample. Then 3 bytes of padding | [binary] |
 | request | 80 | u64 | region id | [mac] |
 
 - In all 56 requests without a window, the word at 68 is an id that the same run passed to SetWindowLayerContext. [mac]
+- The server has a status for each request it refuses, but the client sends no reply port and never learns it. The checks are in this order: [binary]
+  1. 1001 for an id outside the ranges the connection reserved. An id that passes is used up, so a second region cannot have it.
+  2. 1008 for a type above 1.
+  3. 1001 for both a region at 60 and a layer context at 68.
+  4. With neither of them: 1010 for a window that does not exist (window 0 too), and 1001 for one the connection has no rights to. With one of them: 1001 if it is unknown or its window is another than the one named, and 1010 if the connection may not change it.
+  5. 1000 for an empty or unreadable shape, and when the region cannot be made.
 
-Our server: stored. Refuses an id outside the connection's ranges and a window that the sender does not own. At most 4096 per connection. Events do not use the regions, and the layer context id is not read.
+Our server: stored. Refused with the same statuses: 1001 for an id outside the connection's ranges, 1010 for a window that does not exist and 1001 for one that the sender does not own, then 1000 for a shape over the size limit or more than 4096 regions per connection. The other checks are missing: it accepts window 0 without a layer context, any type, and an id that is in use, whose region it replaces. Events do not use the regions, and the words at 60 to 76 are not read.
 
 ### StructuralRegionSetShape
 

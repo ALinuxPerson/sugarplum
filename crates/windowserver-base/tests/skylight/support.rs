@@ -3,10 +3,12 @@
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
     BackingType, BufferGeneration, ConnectionId, DesktopSize, FrameNumber, MessageId, OrderMode,
-    OrderPlace, Pid, PortKind, Stride, WindowId, WindowTags,
+    OrderPlace, Pid, PortKind, Stride, StructuralRegionId, WindowId, WindowTags,
 };
-use sugarplum_skylight_protocol::connection::SessionUser;
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
+use sugarplum_skylight_protocol::connection::{
+    AddStructuralRegionOfType, SessionUser, UndecodedWords,
+};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::window::{OrderWindow, TerminateWindow};
@@ -265,4 +267,69 @@ pub(crate) fn words_reply<R: RequestMessage>(words: &[u32]) -> Vec<u8> {
     let mut whole = vec![0, size, 0, 0, 0, id, 0, 1, 0];
     whole.extend(words);
     whole.into_iter().flat_map(u32::to_le_bytes).collect()
+}
+
+/// A region of so many bands of one span each: 16 bytes for each band.
+pub(crate) fn region_of_bands(
+    bands: i32,
+) -> sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal> {
+    // INT_MIN, an empty first band, then one band of one span per row.
+    let mut words: Vec<i32> = vec![i32::MIN, 2, 0];
+    for row in 0..bands {
+        words.extend([4, 0, 10, row + 1]);
+    }
+    words.extend([2, i32::MAX]);
+    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+    sugarplum_skylight_protocol::formats::region::Region::decode(&bytes).unwrap()
+}
+
+/// Reserve so many structural region ids.
+pub(crate) fn reserve(
+    server: &mut WindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+    count: u32,
+) -> Vec<u8> {
+    use sugarplum_skylight_protocol::connection::ReserveStructuralRegionIDRange;
+    ask(
+        server,
+        client,
+        pid,
+        30,
+        &RequestMessage::encode(&ReserveStructuralRegionIDRange { count, zero: 0 }),
+    )
+}
+
+/// The request to add a tracking region.
+pub(crate) const fn region(
+    id: u64,
+    wid: WindowId,
+    shape: sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal>,
+) -> AddStructuralRegionOfType {
+    AddStructuralRegionOfType {
+        kind: 1,
+        wid,
+        shape,
+        undecoded: UndecodedWords([0; 3]),
+        after_count: 0,
+        id: StructuralRegionId(id),
+    }
+}
+
+/// Register an application of the process with this number.
+pub(crate) fn register_application(
+    server: &mut WindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+    psn: sugarplum_models::ProcessSerialNumber,
+) {
+    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
+    let create = CreateApplication {
+        psn,
+        pid: Pid(pid),
+        name: "TextEdit".into(),
+        constants: [Word(0); 3],
+        trailer: [Word(0); 3],
+    };
+    assert_eq!(status(server, client, pid, &create), 0);
 }

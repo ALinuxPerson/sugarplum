@@ -213,7 +213,7 @@ impl Words for CursorImage {
     }
 }
 
-/// Words of a request that are not understood: kept as sent.
+/// Words of a request that are kept as sent, and that nothing reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UndecodedWords<const N: usize>(pub [u32; N]);
 

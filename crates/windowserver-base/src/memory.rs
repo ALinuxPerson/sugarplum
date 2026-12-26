@@ -64,6 +64,16 @@ impl Memory {
         self.deferred.remove(&client);
     }
 
+    /// Forget the pages made for a process. Returns each with the socket it was made on, by socket and then by handle.
+    pub fn remove_pages(&mut self, pid: Pid) -> Vec<(ConnectionId, PortHandle)> {
+        let removed = self.pages.extract_if(|&(_, owner, _), _| owner == pid);
+        let mut removed: Vec<_> = removed
+            .map(|((socket, _, _), handle)| (socket, handle))
+            .collect();
+        removed.sort_by_key(|&(socket, handle)| (socket, handle.0));
+        removed
+    }
+
     /// The page of the scoreboard made on a socket.
     pub fn scoreboard(&self, client: ConnectionId) -> Option<PortHandle> {
         self.scoreboards
@@ -237,18 +247,9 @@ impl<B: Backings> WindowServer<B> {
     /// Drop the pages made for a process whose last connection is gone: the relay is told to destroy each, on the socket
     /// that made it (unless that socket is gone too, which drops its objects with it).
     pub(crate) fn drop_pages(&mut self, pid: Pid, fx: &mut Outgoing) {
-        let mut dropped: Vec<_> = self
-            .memory
-            .pages
-            .iter()
-            .filter(|&(&(_, owner, _), _)| owner == pid)
-            .map(|(&key, &handle)| (key, handle))
-            .collect();
-        dropped.sort_by_key(|&((socket, _, _), handle)| (socket, handle.0));
-        for (key, handle) in dropped {
-            self.memory.pages.remove(&key);
-            if self.connections.contains(key.0) {
-                fx.send(key.0, ServerMessage::MachMemoryDestroy { handle });
+        for (socket, handle) in self.memory.remove_pages(pid) {
+            if self.connections.contains(socket) {
+                self.memory_destroy(socket, handle, fx);
             }
         }
     }
@@ -259,6 +260,7 @@ mod tests {
     use sugarplum_models::DesktopPoint;
 
     use super::*;
+    use crate::skylight::request::tests::server;
 
     #[test]
     fn a_new_place_of_the_pointer_is_for_each_open_scoreboard_that_holds_another() {
@@ -283,5 +285,31 @@ mod tests {
             memory.move_cursor(at(8)),
             [(second, page(1)), (late, page(2))]
         );
+    }
+
+    #[test]
+    fn a_process_that_left_has_its_pages_destroyed_on_each_open_socket() {
+        let mut server = server();
+        let sockets = [(); 2].map(|()| server.connect().unwrap());
+        let closed = ConnectionId(1);
+        let (left, stays) = (Pid(10), Pid(20));
+        let page = |index| PortHandle::memory(index).unwrap();
+        let pages = &mut server.memory.pages;
+        for socket in [closed, sockets[1], sockets[0]] {
+            pages.insert((socket, left, Page::EventSource), page(2));
+            pages.insert((socket, stays, Page::EventSource), page(1));
+            pages.insert((socket, left, Page::DisplayState), page(0));
+        }
+        let mut fx = Outgoing::default();
+        server.drop_pages(left, &mut fx);
+        let destroyed = fx.deliveries.iter().map(|sent| match sent.message {
+            ServerMessage::MachMemoryDestroy { handle } => (sent.to, handle),
+            ref other => panic!("{other:?}"),
+        });
+        let expected = sockets.map(|socket| [(socket, page(0)), (socket, page(2))]);
+        assert_eq!(destroyed.collect::<Vec<_>>(), expected.concat());
+        let kept = &server.memory.pages;
+        assert_eq!(kept.len(), 3);
+        assert!(kept.keys().all(|&(_, pid, _)| pid == stays));
     }
 }

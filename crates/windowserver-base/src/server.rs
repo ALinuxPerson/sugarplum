@@ -311,7 +311,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Where the pointer is.
     pub const fn pointer_position(&self) -> DesktopPoint {
-        self.pointer.position
+        self.pointer.position()
     }
 
     /// Where to draw the cursor: at the pointer, or `None` while an app hides it.
@@ -571,8 +571,8 @@ mod tests {
     use sugarplum_skylight_protocol::shmem::GetEventShmem;
 
     use super::*;
-    use crate::DockPlace;
     use crate::skylight::request::tests::{new_client, send, sender, server};
+    use crate::{DockPlace, InputAction};
 
     const DOCK_PLACE: DockPlace = DockPlace {
         rect: Rect::new(point2(40.0, 730.0), size2(1200.0, 70.0)),
@@ -623,8 +623,14 @@ mod tests {
         assert_ne!(server.dock_place(), before);
         let space = server.create_connection_space(client, SpaceType::System, String::new());
         assert!(space.is_some());
-        server.set_background(client, EventMask::empty(), None, &mut fx);
-        assert!(server.background.shapes.contains_key(&client));
+        // An app hears once that the pointer is over its region.
+        let position = server.pointer_position();
+        let entered = |server: &mut WindowServer<_>| {
+            let background = &mut server.background;
+            background.set_shape(client, EventMask::MOUSE_ENTERED, None, position)
+        };
+        assert_eq!(entered(&mut server), Some(InputAction::Entered));
+        assert_eq!(entered(&mut server), None);
         let bounds = DesktopRect::new(0, 0, 60, 24);
         let wid = server.create_window(client, pid, bounds, &mut fx).unwrap();
         server.activate(pid, &mut fx);
@@ -640,7 +646,7 @@ mod tests {
         assert!(!server.is_universal_owner(client));
         assert_eq!(server.dock_place(), before);
         assert_eq!(server.spaces(SpaceMask::ALL), [SpaceId::USER]);
-        assert!(server.background.shapes.is_empty());
+        assert_eq!(entered(&mut server), Some(InputAction::Entered));
         assert!(server.find_window(wid).is_none());
         assert_eq!(server.active_pid(), None);
         assert!(!server.is_connected(pid));

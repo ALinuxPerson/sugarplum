@@ -54,6 +54,12 @@ impl FrontReports {
         self.relay.take_if(|relay| *relay == client);
     }
 
+    /// Forget a connection that closed, with the records held for it. Returns whether it was the relay's control socket.
+    pub fn forget_connection(&mut self, client: ConnectionId) -> bool {
+        self.held.take_if(|held| held.client == client);
+        self.relay.take_if(|relay| *relay == client).is_some()
+    }
+
     /// The queue that takes the records of `client` while they are held.
     pub(crate) fn queue_of(&mut self, client: ConnectionId) -> Option<&mut EventQueue> {
         self.held
@@ -180,10 +186,8 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         out: &mut Vec<Delivery>,
     ) {
-        let reports = &mut self.front_reports;
-        reports.held.take_if(|held| held.client == client);
-        if reports.relay.take_if(|relay| *relay == client).is_some() {
-            if let Some(held) = &reports.held {
+        if self.front_reports.forget_connection(client) {
+            if let Some(held) = &self.front_reports.held {
                 tracing::warn!(pid = held.pid.0, psn = %held.psn, "the relay left with a front app report unanswered");
             }
             self.release_held(out);

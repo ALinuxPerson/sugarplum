@@ -23,16 +23,16 @@ pub(crate) enum BackgroundRegion {
 
 /// What one app set with `SLSSetBackgroundEventMask` and `SLSSetBackgroundEventMaskAndShape`.
 #[derive(Debug)]
-pub(crate) struct Shape {
+struct Shape {
     /// The events it wants, which can be none: the region is kept for the next mask.
-    pub mask: EventMask,
-    pub region: BackgroundRegion,
+    mask: EventMask,
+    region: BackgroundRegion,
     /// Whether the pointer was over the region the last time it was looked at.
-    pub inside: bool,
+    inside: bool,
 }
 
 impl Shape {
-    pub fn contains(&self, point: DesktopPoint) -> bool {
+    fn contains(&self, point: DesktopPoint) -> bool {
         match &self.region {
             BackgroundRegion::Screen => true,
             BackgroundRegion::Rects(rects) => rects.iter().any(|rect| {
@@ -45,7 +45,7 @@ impl Shape {
     }
 
     /// Whether the mask has `event`.
-    pub const fn wants(&self, event: EventType) -> bool {
+    const fn wants(&self, event: EventType) -> bool {
         self.mask.intersects(event.mask())
     }
 }
@@ -53,13 +53,50 @@ impl Shape {
 /// Every app's background event shapes, by connection.
 #[derive(Debug, Default)]
 pub(crate) struct Background {
-    pub shapes: BTreeMap<ConnectionId, Shape>,
+    shapes: BTreeMap<ConnectionId, Shape>,
     /// Which apps were sent each button's press and for which window, so its release reaches them
     /// wherever the pointer has gone.
     pressed: Vec<(MouseButton, ConnectionId, Option<Target>)>,
 }
 
 impl Background {
+    /// Set the background events an app wants, and where it wants them. With no `region` the one it has stays, whatever its
+    /// mask was: the whole screen until it sets another.
+    ///
+    /// Returns the crossing that the app is to be told of, if its mask asks for it: it is sent [`InputAction::Entered`] for a
+    /// shape set under the pointer, as if the pointer had just arrived, and [`InputAction::Exited`] if the pointer was over
+    /// the old one and is not over this one.
+    pub fn set_shape(
+        &mut self,
+        client: ConnectionId,
+        mask: EventMask,
+        region: Option<BackgroundRegion>,
+        pointer: DesktopPoint,
+    ) -> Option<InputAction> {
+        let old = self.shapes.remove(&client);
+        // An app that wanted nothing was told of no crossing.
+        let was = old
+            .as_ref()
+            .is_some_and(|shape| shape.inside && !shape.mask.is_empty());
+        let mut shape = Shape {
+            mask,
+            region: region
+                .or_else(|| old.map(|old| old.region))
+                .unwrap_or_default(),
+            inside: false,
+        };
+        shape.inside = shape.contains(pointer);
+        let action = if shape.inside {
+            InputAction::Entered
+        } else {
+            InputAction::Exited
+        };
+        let told =
+            shape.inside != was && event_type(action, None).is_some_and(|event| shape.wants(event));
+        self.shapes.insert(client, shape);
+        told.then_some(action)
+    }
+
     pub fn remove_client(&mut self, client: ConnectionId) {
         self.shapes.remove(&client);
         self.pressed.retain(|&(_, owner, _)| owner != client);
@@ -76,10 +113,7 @@ fn open_menu_window(scene: &Scene, client: ConnectionId) -> Option<WindowKey> {
 }
 
 /// The event type an action is, if background events can carry it.
-pub(crate) const fn event_type(
-    action: InputAction,
-    pressed: Option<MouseButton>,
-) -> Option<EventType> {
+const fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option<EventType> {
     Some(match action {
         InputAction::Entered => EventType::MOUSE_ENTERED,
         InputAction::Exited => EventType::MOUSE_EXITED,

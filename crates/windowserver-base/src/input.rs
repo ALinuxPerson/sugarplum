@@ -420,7 +420,7 @@ impl<B: Backings> WindowServer<B> {
         };
         self.pointer.button(button, pressed, timestamp);
         let target = if pressed {
-            self.target_at(self.pointer.position)
+            self.target_at(self.pointer.position())
         } else {
             self.keyboard.held.get(&Press::Button(button)).copied()
         };
@@ -586,8 +586,8 @@ impl<B: Backings> WindowServer<B> {
         InputEvent {
             wid: WindowId::NONE,
             owner: ConnectionId::default(),
-            position: self.pointer.position,
-            window_position: self.pointer.position.cast_unit(),
+            position: self.pointer.position(),
+            window_position: self.pointer.position().cast_unit(),
             modifiers: self.keyboard.reported_modifiers(),
             action,
             snapshot: self.pointer.snapshot(button),

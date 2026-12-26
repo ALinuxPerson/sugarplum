@@ -20,7 +20,8 @@ struct Click {
 /// The pointer's position and buttons.
 #[derive(Default)]
 pub(crate) struct Pointer {
-    pub position: DesktopPoint,
+    /// Changed by [`Pointer::move_to`], which shows an obscured cursor again.
+    position: DesktopPoint,
     /// The position including movement smaller than a point.
     exact: (f64, f64),
     buttons: MouseButtons,
@@ -34,6 +35,11 @@ pub(crate) struct Pointer {
 }
 
 impl Pointer {
+    /// Where the pointer is, also while the cursor is hidden.
+    pub const fn position(&self) -> DesktopPoint {
+        self.position
+    }
+
     /// Hide the cursor until the pointer is somewhere else. Returns whether it was shown.
     pub const fn obscure(&mut self) -> bool {
         !std::mem::replace(&mut self.obscured, true)

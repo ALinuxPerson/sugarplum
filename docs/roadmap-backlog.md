@@ -137,7 +137,7 @@ Questions: Does `CARenderServerStart` run with no Metal device and no display, a
 
 ### 29. Split into repositories under SugarplumProject
 
-**Status:** in progress ([#128](https://github.com/SugarplumProject/sugarplum/issues/128)). Layout decided and steps 1 to 4 done on December 26, 2026.
+**Status:** done on December 27, 2026 ([#128](https://github.com/SugarplumProject/sugarplum/issues/128)). A fresh clone with empty Docker volumes builds everything and passes `paired`, and each repository passes its own checks alone.
 
 Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https://github.com/SugarplumProject) organization, which we own, and split this repository into a few that are useful on their own. Our Darling patches become commits in real forks of Darling. A metarepo ties it all together and pins a tested combination as Git submodules. All repositories are public, and so is the project board.
 
@@ -156,7 +156,7 @@ Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https:/
 - **The builds are split** along the future borders: [`scripts/build-mach-o.sh`](https://github.com/SugarplumProject/rust/blob/main/scripts/build-mach-o.sh) (`rust`), the scripts in [`compat/`](https://github.com/SugarplumProject/compat/blob/main/README.md), which build with nothing else checked out, and [`harness/probes/build.sh`](../harness/probes/build.sh). The metarepo tells each where to write and where Apple's files are. The few lines that reject chained fixups may be repeated in each repository. The readback library's symbol table holds the path it was built in, so its hash changes when `rust` moves.
 - **The message table** lives with the documentation. Its generator stays in the harness and also writes `table.rs`, which `rust` keeps, so that `rust` builds alone.
 - **Reference and code** can no longer change in one commit. The rule in [AGENTS.md](../AGENTS.md#tooling--repo-conventions) becomes two linked commits.
-- **Issues live only in the metarepo.** They are disabled in every other repository, the forks included. Each README and the repository's website link lead to the metarepo's issues. References in the other repositories, in files and in commit messages, name it in full: `SugarplumProject/sugarplum#128`.
+- **Issues live only in the metarepo.** They are disabled in every other repository, the forks included. Each README and the repository's website link lead to the metarepo's issues, except that `rust`'s website link leads to its [API documentation](https://sugarplumproject.github.io/rust/). References in the other repositories, in files and in commit messages, name it in full: `SugarplumProject/sugarplum#128`.
 - **Project board.** It belonged to a user account, so it was recreated as the organization's [public board](https://github.com/orgs/SugarplumProject/projects/1).
 - **Markdown links** are checked by [lychee](https://github.com/lycheeverse/lychee) from each repository's `flake.nix` (`just check-links`). Links between future repositories become web links when their target is extracted, and lychee can check those too.
 - **Licenses.** The new repositories use MPL-2.0 like this one. The forks keep Darling's licenses, and the files we add keep their own headers.
@@ -174,7 +174,7 @@ Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https:/
 
 ### 30. Protocol reference and internals notes as books
 
-**Status:** not started, blocked by goal 29 ([#129](https://github.com/SugarplumProject/sugarplum/issues/129)).
+**Status:** not started ([#129](https://github.com/SugarplumProject/sugarplum/issues/129)).
 
 Publish the WindowServer protocol reference and the macOS internals notes as two [mdBook](https://rust-lang.github.io/mdBook/) sites, one from each repository of [goal 29](#29-split-into-repositories-under-sugarplumproject), so that people can read them without browsing the source. They stay plain Markdown, and the evidence tags, such as **[mac]** and **[binary]**, are explained at the front of each.
 

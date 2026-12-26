@@ -56,7 +56,8 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// Move a window. A status item stays in its place in the menu bar.
+    /// Move a window as its app asks: alone, without those that are attached to it in a movement group, as on Big Sur. A status
+    /// item stays in its place in the menu bar.
     pub(crate) fn move_window(&mut self, key: WindowKey, origin: DesktopPoint, fx: &mut Outgoing) {
         let (pid, wid) = key;
         let Some(win) = self.scene.get(key) else {
@@ -74,6 +75,70 @@ impl<B: Backings> WindowServer<B> {
             wid = wid.0,
             pos = %format_args!("({},{})", origin.x, origin.y),
             "window moved"
+        );
+    }
+
+    /// Attach the window `member` to `parent`, with which it moves from then on. Nothing changes if `client` may not change both,
+    /// or if [`Scene::join_movement_group`](crate::scene::Scene::join_movement_group) refuses.
+    pub(crate) fn add_to_movement_group(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        parent: WindowId,
+        member: WindowId,
+    ) {
+        let attached = self.may_change_window(client, pid, parent)
+            && self.may_change_window(client, pid, member)
+            && self.scene.join_movement_group((pid, parent), (pid, member));
+        tracing::debug!(
+            pid = pid.0,
+            parent = parent.0,
+            member = member.0,
+            attached,
+            "movement group add"
+        );
+    }
+
+    /// Detach the window `member` from `parent`. Nothing changes if `client` may not change both, or if it is not attached to
+    /// that one.
+    pub(crate) fn remove_from_movement_group(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        parent: WindowId,
+        member: WindowId,
+    ) {
+        let detached = self.may_change_window(client, pid, parent)
+            && self.may_change_window(client, pid, member)
+            && self
+                .scene
+                .leave_movement_group((pid, parent), (pid, member));
+        tracing::debug!(
+            pid = pid.0,
+            parent = parent.0,
+            member = member.0,
+            detached,
+            "movement group remove"
+        );
+    }
+
+    /// Detach every window attached to `parent`. Nothing changes if `client` may not change that one.
+    pub(crate) fn clear_movement_group(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        parent: WindowId,
+    ) {
+        let detached = if self.may_change_window(client, pid, parent) {
+            self.scene.clear_movement_group((pid, parent))
+        } else {
+            0
+        };
+        tracing::debug!(
+            pid = pid.0,
+            parent = parent.0,
+            detached,
+            "movement group clear"
         );
     }
 

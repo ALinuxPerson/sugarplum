@@ -902,10 +902,9 @@ fn window_properties_regions_and_titles_are_bounded() {
 }
 
 #[test]
-fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_show() {
+fn ordered_state_and_property_deletion_answer_as_the_recordings_show() {
     use sugarplum_skylight_protocol::window::{
-        DeleteWindowProperty, GetWindowMovementGroup, OrderFrontConditionally, PropertyValue,
-        SetWindowProperty,
+        DeleteWindowProperty, OrderFrontConditionally, PropertyValue, SetWindowProperty,
     };
     let mut server = server();
     let (client, wid) = shaped_client(&mut server, 2300, 100, 100);
@@ -933,22 +932,6 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
         0
     );
     assert_eq!(ordered(&mut server), 1);
-    // The movement group is the empty group: 206 of 218 recorded replies are empty and the rest name another window.
-    let group = ask(
-        &mut server,
-        client,
-        2300,
-        82,
-        &RequestMessage::encode(&GetWindowMovementGroup { wid }),
-    );
-    assert_eq!(
-        Message::parse(&group)
-            .unwrap()
-            .region(0)
-            .map_or(0, <[u8]>::len),
-        0,
-        "the out-of-line array is empty"
-    );
     // Deleting a property the server acts on puts the state back: a fade set up and deleted does not fade the order-out.
     let set = |server: &mut WindowServer<NoPixels>, key: &str, value| {
         let request = SetWindowProperty {
@@ -1176,6 +1159,83 @@ fn an_ordering_group_is_answered_as_recorded() {
     assert_eq!(group(&mut server, client, 1200, foreign), []);
     let unknown = GetWindowOrderingGroup { wid: WindowId(999) };
     assert_eq!(status(&mut server, client, 1200, &unknown), 1000);
+}
+
+#[test]
+fn a_movement_group_is_answered_as_recorded_and_changed_only_by_its_owner() {
+    use sugarplum_skylight_protocol::window::{
+        AddWindowToWindowMovementGroup, ClearWindowMovementGroup, GetWindowMovementGroup,
+        GetWindowTags, RemoveWindowFromWindowMovementGroup,
+    };
+    const PID: u32 = 1200;
+    let mut server = server();
+    // The recorded parent 3f with 47, 48 and 49, and 4b on 49.
+    let (client, parent) = client_with_window(&mut server, PID);
+    let mut window = || client_window(&mut server, client, PID);
+    let [first, second, sheet, menu] = [window(), window(), window(), window()];
+    let (other, foreign) = client_with_window(&mut server, 1300);
+    let add = |wid, member| AddWindowToWindowMovementGroup { wid, member };
+    let remove = |wid, member| RemoveWindowFromWindowMovementGroup { wid, member };
+    let group = |server: &mut WindowServer<NoPixels>, wid| -> Vec<WindowId> {
+        // Any client may ask.
+        let request = GetWindowMovementGroup { wid }.encode();
+        let answer = ask(server, other, 1300, 5, &request);
+        let message = Message::parse(&answer).unwrap();
+        assert_eq!(message.header.size, 56);
+        let words = message.region(0).unwrap().as_chunks().0.iter();
+        words.map(|&id| WindowId(u32::from_le_bytes(id))).collect()
+    };
+    let tags = |server: &mut WindowServer<NoPixels>, wid| {
+        let request = GetWindowTags { wid }.encode();
+        word(&ask(server, client, PID, 6, &request), 12)
+    };
+    assert_eq!(group(&mut server, parent), []);
+    for (wid, member) in [
+        (parent, first),
+        (parent, second),
+        (parent, sheet),
+        (sheet, menu),
+    ] {
+        assert_eq!(status(&mut server, client, PID, &add(wid, member)), 0);
+    }
+    // Only its own, in the order they were added.
+    assert_eq!(group(&mut server, parent), [first, second, sheet]);
+    assert_eq!(group(&mut server, sheet), [menu]);
+    assert_eq!(
+        (tags(&mut server, menu), tags(&mut server, parent)),
+        (0x80, 0)
+    );
+
+    // The status says nothing of a window that does not exist or is another connection's: nothing happens.
+    let unknown = WindowId(999);
+    for (from, pid, wid, member) in [
+        (client, PID, parent, foreign),
+        (client, PID, foreign, parent),
+        (client, PID, parent, unknown),
+        (client, PID, unknown, parent),
+        (other, 1300, foreign, first),
+    ] {
+        assert_eq!(status(&mut server, from, pid, &add(wid, member)), 0);
+    }
+    assert_eq!(status(&mut server, other, 1300, &remove(sheet, menu)), 0);
+    let clear = ClearWindowMovementGroup { wid: parent };
+    assert_eq!(status(&mut server, other, 1300, &clear), 0);
+    assert_eq!(group(&mut server, foreign), []);
+    assert_eq!(group(&mut server, parent), [first, second, sheet]);
+
+    // A member is removed from its own parent only.
+    assert_eq!(status(&mut server, client, PID, &remove(parent, menu)), 0);
+    assert_eq!(group(&mut server, sheet), [menu]);
+    assert_eq!(status(&mut server, client, PID, &remove(parent, first)), 0);
+    assert_eq!(group(&mut server, parent), [second, sheet]);
+    // A window that goes leaves its members to its parent.
+    let _ = release(&mut server, client, PID, sheet);
+    assert_eq!(group(&mut server, parent), [second, menu]);
+    assert_eq!(status(&mut server, client, PID, &clear), 0);
+    assert_eq!(group(&mut server, parent), []);
+    assert_eq!(tags(&mut server, menu), 0);
+    let gone = GetWindowMovementGroup { wid: sheet };
+    assert_eq!(status(&mut server, client, PID, &gone), 1001);
 }
 
 #[test]

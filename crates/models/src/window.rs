@@ -267,6 +267,12 @@ bitflags::bitflags! {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, derive_more::From, derive_more::Into)]
 pub struct WindowTags(pub [u8; 16]);
 
+/// The tag that the server sets itself.
+impl WindowTags {
+    /// The window is attached to a parent in a movement group. Big Sur's server sets it and takes it away again.
+    pub const MOVES_WITH_PARENT: Self = Self::bit(7);
+}
+
 /// The tags that decide whether a click on the window activates its app. The bits are those Big Sur 20G1443's `SLSSet...`
 /// setters use; the semantics are from their names.
 impl WindowTags {

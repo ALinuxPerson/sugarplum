@@ -1,14 +1,16 @@
 //! Where a window is on the desktop, and what it is placed by and with.
 
-use sugarplum_models::{DesktopRect, DisplayUuid};
+use sugarplum_models::{DesktopRect, DisplayUuid, ReturnCode};
 use sugarplum_skylight_protocol::window::{
-    CopyManagedDisplayForWindow, CopyManagedDisplayForWindowReply, GetWindowMovementGroup,
-    GetWindowSnappingRects2, GetWindowSnappingRects2Reply, GetWindowTransform,
-    MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply, PackagesSetWindowConstraints,
+    AddWindowToWindowMovementGroup, ClearWindowMovementGroup, CopyManagedDisplayForWindow,
+    CopyManagedDisplayForWindowReply, GetWindowMovementGroup, GetWindowSnappingRects2,
+    GetWindowSnappingRects2Reply, GetWindowTransform, MoveWindowOnMatchingDisplayChangedSeed,
+    MovementGroupReply, PackagesSetWindowConstraints, RemoveWindowFromWindowMovementGroup,
     SetWindowTransform, SnappingEdges, SnappingRect,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::skylight::refusal::Reason;
 use crate::skylight::window::handler::{WindowHandler, on_window, stored};
 use crate::skylight::window::helpers::window_transform;
 use crate::{Backings, Window, WindowKey, WindowTransform};
@@ -80,16 +82,50 @@ impl WindowHandler for SetWindowTransform {
     }
 }
 
-/// Provisional: the group is empty in 206 of 218 recorded replies (`goal27-mig-paired*`); in the other 12 it holds one
-/// window, which is not the one asked about in the 6 of them whose region the recording kept (0x49 gives 0x4b, 0x4a gives
-/// 0x4c). Which windows join a group is not known, so the answer is the empty group.
-impl WindowHandler for GetWindowMovementGroup {
-    on_window!(Read, Provisional);
+/// For any window of any process, and with status 1001 for one that does not exist.
+impl Handler for GetWindowMovementGroup {
+    const OUTCOME: Outcome = Outcome::Answered;
 
-    fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let Some(key) = cx.server.find_window(self.wid).map(Window::key) else {
+            return Err(Reason::NoWindow(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        };
+        let members = cx.server.scene.movement_group(key);
         Ok(MovementGroupReply {
-            windows: Vec::new(),
+            windows: members.iter().map(|&(_, wid)| wid).collect(),
         })
+    }
+}
+
+/// The status is 0 whether anything happened or not, as on Big Sur.
+impl Handler for AddWindowToWindowMovementGroup {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server
+            .add_to_movement_group(cx.client, cx.pid, self.wid, self.member);
+        Ok(())
+    }
+}
+
+/// As for [`AddWindowToWindowMovementGroup`], the status is always 0.
+impl Handler for RemoveWindowFromWindowMovementGroup {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server
+            .remove_from_movement_group(cx.client, cx.pid, self.wid, self.member);
+        Ok(())
+    }
+}
+
+/// As for [`AddWindowToWindowMovementGroup`], the status is always 0.
+impl Handler for ClearWindowMovementGroup {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server.clear_movement_group(cx.client, cx.pid, self.wid);
+        Ok(())
     }
 }
 

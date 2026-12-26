@@ -126,7 +126,7 @@ What the region holds is checked after that, and the error for it varies.
 
 ## Routines by id
 
-The 181 routines that are typed. All but seven of them are in the recordings, eight only in `goal27-mig-menu3`, 19 only in `goal27-mig-dock` and nine only in `goal27-mig-status-items`. RemoveSurface and RemoveAllSurfaces are known from the binary, and the other five from the binary and from our runs: SetWindowListAlpha and ConnectionSetSpinning with TextEdit, ManagedDisplaySetRoleWindow and TrackingRegionSetForceConfig with Finder, SetSurfaceResolution with Dock.
+The 185 routines that are typed. All but nine of them are in the recordings, eight only in `goal27-mig-menu3`, 19 only in `goal27-mig-dock` and nine only in `goal27-mig-status-items`. RemoveSurface, RemoveAllSurfaces and ClearWindowMovementGroup are known from the binary, and the other six from the binary and from our runs: GetNextToFrontProcess with Dock and other apps, SetWindowListAlpha and ConnectionSetSpinning with TextEdit, ManagedDisplaySetRoleWindow and TrackingRegionSetForceConfig with Finder, SetSurfaceResolution with Dock.
 
 | Id | Routine |
 | --- | --- |
@@ -194,6 +194,7 @@ The 181 routines that are typed. All but seven of them are in the recordings, ei
 | 29343 | [AppShowHideOp](windowserver-mig/connections.md#appshowhideop) |
 | 29344 | [RegisterForKey](windowserver-mig/events.md#registerforkey) |
 | 29348 | [ExitSpecialKeyMode](windowserver-mig/events.md#exitspecialkeymode) |
+| 29349 | [GetNextToFrontProcess](windowserver-mig/connections.md#getnexttofrontprocess) |
 | 29351 | [SetAuxConn](windowserver-mig/connections.md#setauxconn) |
 | 29355 | [DeleteWindowRegion](windowserver-mig/windows.md#deletewindowregion) |
 | 29367 | [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering) |
@@ -209,6 +210,9 @@ The 181 routines that are typed. All but seven of them are in the recordings, ei
 | 29382 | [GetConnectionProperty](windowserver-mig/connections.md#getconnectionproperty) |
 | 29387 | [GetWindowMovementGroup](windowserver-mig/windows.md#getwindowmovementgroup) |
 | 29388 | [GetWindowOrderingGroup](windowserver-mig/windows.md#getwindoworderinggroup) |
+| 29389 | [ClearWindowMovementGroup](windowserver-mig/windows.md#clearwindowmovementgroup) |
+| 29390 | [AddWindowToWindowMovementGroup](windowserver-mig/windows.md#addwindowtowindowmovementgroup) |
+| 29391 | [RemoveWindowFromWindowMovementGroup](windowserver-mig/windows.md#removewindowfromwindowmovementgroup) |
 | 29393 | [AddWindowToWindowOrderingGroup](windowserver-mig/windows.md#addwindowtowindoworderinggroup) |
 | 29394 | [RemoveWindowFromWindowOrderingGroup](windowserver-mig/windows.md#removewindowfromwindoworderinggroup) |
 | 29400 | [SetHotKey](windowserver-mig/events.md#sethotkey) |
@@ -314,7 +318,7 @@ The 181 routines that are typed. All but seven of them are in the recordings, ei
 
 ## Recorded but not typed
 
-17 routines are in the four recordings of `paired`, but our server does not handle them (`unhandled`). `@` marks an offset. Everything here is [mac] unless a cell says otherwise.
+15 routines are in the four recordings of `paired`, but our server does not handle them (`unhandled`). `@` marks an offset. Everything here is [mac] unless a cell says otherwise.
 
 | Id | Routine | Port | Samples | Request, reply (bytes) | What is known |
 | --- | --- | --- | --- | --- | --- |
@@ -322,8 +326,6 @@ The 181 routines that are typed. All but seven of them are in the recordings, ei
 | 29320 | PostEventRecordTo | connection | 8 | 404, 36 | psn @32, byte count 360 @40, then an event in the [event stream](windowserver-mig/formats.md#event-stream) format @44 |
 | 29340 | GetTypingFocusProcess | connection | 34 | 24, 40 | Reply: a pid @36 |
 | 29386 | SetWindowOriginRelativeToWindow | connection | 24 | 52, one-way | Window id @32, another window id @36, `f32` x and y @40, 0 @48 |
-| 29390 | AddWindowToWindowMovementGroup | connection | 24 | 40, one-way | Window id @32, id of the window that joins its group @36 |
-| 29391 | RemoveWindowFromWindowMovementGroup | connection | 16 | 40, one-way | Window id @32, id of the window that leaves its group @36 |
 | 29459 | HWCaptureWindowListToIOSurface | connection | 44 | 80, 52 | Request: a count of 1 @64, window id @68, options 0xa00 or 0x30900 @72. Reply: one port (`MOVE_SEND`), a byte 0 @48 |
 | 29464 | SetWindowLayerContext | connection | 36 | 40, one-way | Window id @32, layer context id @36. Under Darling the readback library takes this call over in the client ([why](../internals/windowserver-mig.md#layer-contexts-without-a-render-server)) |
 | 29563 | CopyPackagesPersistenceDictionary | connection | 8 | 24, 56 | Reply: binary plist (`Management Data`, `Space Properties`), byte count @52 |
@@ -336,11 +338,10 @@ The 181 routines that are typed. All but seven of them are in the recordings, ei
 | 29833 | EventTapSendDataProcessedAck | session | 1116 | 44, one-way | Tap id @40 |
 | 29841 | CopyWindowDescriptionList | session | 103 | 40, 56 | 1 or 0 @32, 0 @36. Reply: binary plist, a list of dictionaries with the `kCGWindow…` keys; byte count @52 |
 
-Two more were seen only when Calculator ran on our server, and are in no recording:
+One more was seen only when Calculator ran on our server, and is in no recording:
 
 | Id | Routine | Request, largest reply (bytes) | What is known |
 | --- | --- | --- | --- |
-| 29349 | GetNextToFrontProcess | 24, 44 | Unhandled; the app goes on without it. [run] |
 | 29443 | CreateLayerContext | 24, 52 | Sent only when no render server is registered. The reply has a context id and a port. [binary] The readback library takes the call over in the client ([why](../internals/windowserver-mig.md#layer-contexts-without-a-render-server)). |
 
 ## Known unknowns
@@ -362,7 +363,7 @@ GetDisplaySystemState still has one as well ([#110](https://github.com/ALinuxPer
 
 GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerson/sugarplum/issues/120)), although its [entry](windowserver-mig/events.md#getportstreamoutofline) says answered: the server builds the stream itself, in layouts copied from recorded events.
 
-**Other stand-ins**, in [#108](https://github.com/ALinuxPerson/sugarplum/issues/108): [SessionDeathWatchPort](windowserver-mig/connections.md#sessiondeathwatchport), [ReorderWindows](windowserver-mig/windows.md#reorderwindows), [GetWindowMovementGroup](windowserver-mig/windows.md#getwindowmovementgroup), [EnsureSpaceSwitchToActiveProcess](windowserver-mig/displays-and-spaces.md#ensurespaceswitchtoactiveprocess), [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport), [GetEventShmem](windowserver-mig/events.md#geteventshmem), [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem), [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem).
+**Other stand-ins**, in [#108](https://github.com/ALinuxPerson/sugarplum/issues/108): [SessionDeathWatchPort](windowserver-mig/connections.md#sessiondeathwatchport), [ReorderWindows](windowserver-mig/windows.md#reorderwindows), [EnsureSpaceSwitchToActiveProcess](windowserver-mig/displays-and-spaces.md#ensurespaceswitchtoactiveprocess), [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport), [GetEventShmem](windowserver-mig/events.md#geteventshmem), [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem), [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem).
 
 **Accepted and not acted on:** [SetMouseFocusWindow](windowserver-mig/events.md#setmousefocuswindow), [ForceWaitCursorActive](windowserver-mig/events.md#forcewaitcursoractive), [ShowCursor](windowserver-mig/events.md#showcursor), [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering), [SetActiveMenuBarDisplayIdentifier](windowserver-mig/displays-and-spaces.md#setactivemenubardisplayidentifier), [SetPressureConfigurationOverride](windowserver-mig/events.md#setpressureconfigurationoverride), [TrackingRegionSetForceConfig](windowserver-mig/events.md#trackingregionsetforceconfig), [InterruptMenuBarReveal](windowserver-mig/displays-and-spaces.md#interruptmenubarreveal), [ReassociateWindowsSpacesByGeometry](windowserver-mig/displays-and-spaces.md#reassociatewindowsspacesbygeometry). [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) always allows.
 
@@ -370,6 +371,7 @@ GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerso
 
 - [CopySpacesForWindows](windowserver-mig/displays-and-spaces.md#copyspacesforwindows) ignores the mask: with mask 0x40007 it sends a Space where Big Sur sent none, in all 4 samples.
 - [GetWindowSnappingRects2](windowserver-mig/windows.md#getwindowsnappingrects2) sends the whole frame of a window that is partly covered, where Big Sur sends the parts that can be seen. It ignores the two ways an app can leave a window out.
+- [GetNextToFrontProcess](windowserver-mig/connections.md#getnexttofrontprocess) knows neither which apps are hidden nor which are UI elements, and leaves out an app that was never in front.
 - [ReleaseKeyFocusWithID](windowserver-mig/connections.md#releasekeyfocuswithid) refuses the id of another connection, which Big Sur releases.
 - [SetWindowTransform](windowserver-mig/windows.md#setwindowtransform) keeps a transform that turns, shears or mirrors a window, but the window is then drawn as if it had none.
 

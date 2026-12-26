@@ -98,7 +98,8 @@ impl<B: Backings> WindowServer<B> {
     /// space is the one in the record on screen (the whole bar without one). Every item from the
     /// first that does not fit is hidden: neither drawn nor hit, and sent no frame. Items that stay
     /// visible do not move. An item that is shown or hidden is an [`Event::StatusItemShown`], which comes
-    /// before its [`Event::StatusItemPlaced`].
+    /// before its [`Event::StatusItemPlaced`]. An item that moves takes the windows of its movement group
+    /// along, except other items.
     pub(crate) fn layout_status(&mut self, notify: Option<WindowKey>, fx: &mut Outgoing) {
         let width = self.config.desktop.width;
         let room = self
@@ -110,6 +111,7 @@ impl<B: Backings> WindowServer<B> {
             });
         let mut used = 0u32;
         let mut fits = true;
+        let mut moved = Vec::new();
         for item in self.status_items.iter_mut() {
             let key @ (pid, wid) = item.key;
             let Some(win) = self.scene.get_mut(key) else {
@@ -150,13 +152,40 @@ impl<B: Backings> WindowServer<B> {
                 "status frame"
             );
             fx.events.push(Event::StatusItemPlaced { key, owner, rect });
+            if frame.origin != slot {
+                moved.push((key, frame.origin, slot));
+            }
+        }
+        for (item, from, to) in moved {
+            let is_item = |key| self.status_items.contains(key);
+            for key in self.scene.moving_with(item, is_item) {
+                let Some(origin) = self.scene.get(key).map(|win| win.rect().origin) else {
+                    continue;
+                };
+                // A client chooses where a window is, up to the last point that fits.
+                let origin = DesktopPoint::new(
+                    origin.x.saturating_add(to.x.saturating_sub(from.x)),
+                    origin.y.saturating_add(to.y.saturating_sub(from.y)),
+                );
+                self.scene.move_to(key, origin);
+                fx.redraw = true;
+                tracing::info!(
+                    pid = key.0.0,
+                    wid = key.1.0,
+                    pos = %format_args!("({},{})", origin.x, origin.y),
+                    item = item.1.0,
+                    "window moved with a status item"
+                );
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::{DesktopLength, DesktopRect, FrontOptions, StatusItemFlags};
+    use sugarplum_models::{
+        DesktopLength, DesktopRect, FrontOptions, StatusItemFlags, StatusItemPriority,
+    };
 
     use super::*;
     use crate::skylight::request::tests::{NoPixels, server};
@@ -270,5 +299,74 @@ mod tests {
         let fx = register(&mut server, late, StatusItemRegistration::default());
         assert_eq!(shown_reports(&fx), []);
         assert!(status_frames(&fx).is_empty());
+    }
+
+    #[test]
+    fn what_is_attached_to_an_item_moves_with_it_at_any_depth() {
+        let mut server = server();
+        let first = item_window(&mut server, 20);
+        let (client, item) = item_window(&mut server, 30);
+        let pid = item.0;
+        let mut window = |x, y| {
+            let bounds = DesktopRect::new(x, y, 100, 200);
+            let wid = server.create_window(client, pid, bounds, &mut Outgoing::default());
+            (pid, wid.expect("created"))
+        };
+        let [menu, submenu, far, alone] =
+            [(10, 24), (110, 40), (i32::MIN, 24), (300, 24)].map(|(x, y)| window(x, y));
+        // Another item of the same app, which has a menu of its own.
+        let [second, second_menu] = [window(0, 0), window(500, 24)];
+        for (parent, member) in [
+            (item, menu),
+            (menu, submenu),
+            (item, far),
+            (item, second),
+            (second, second_menu),
+        ] {
+            server.add_to_movement_group(client, pid, parent.1, member.1);
+        }
+        let origins = |server: &Server| {
+            [item, menu, submenu, far, alone, second, second_menu]
+                .map(|key| server.window(key).unwrap().rect().origin.x)
+        };
+        // An item that registers moves to its first place, 1220 of 1280 points, from 0.
+        let fx = register(
+            &mut server,
+            (client, item),
+            StatusItemRegistration::default(),
+        );
+        assert!(fx.redraw);
+        assert_eq!(
+            origins(&server),
+            [1220, 1230, 1330, i32::MIN + 1220, 300, 1220, 1720]
+        );
+        // The next one is left of it: it takes its own menu along, and the first stays.
+        let _ = register(
+            &mut server,
+            (client, second),
+            StatusItemRegistration::default(),
+        );
+        assert_eq!(
+            origins(&server),
+            [1220, 1230, 1330, i32::MIN + 1220, 300, 1120, 1620]
+        );
+        // An item to the right of both pushes them 60 points to the left, each with what is attached to it.
+        let right = StatusItemRegistration {
+            priority: StatusItemPriority(StatusItemPriority::ORDINARY.0 + 1),
+            ..StatusItemRegistration::default()
+        };
+        let _ = register(&mut server, first, right);
+        assert_eq!(
+            origins(&server),
+            [1160, 1170, 1270, i32::MIN + 1160, 300, 1060, 1560]
+        );
+        // An app that moves a window moves that one only, and an item not at all.
+        let mut fx = Outgoing::default();
+        server.move_window(menu, DesktopPoint::new(5, 30), &mut fx);
+        server.move_window(item, DesktopPoint::new(5, 30), &mut fx);
+        assert_eq!(
+            origins(&server),
+            [1160, 5, 1270, i32::MIN + 1160, 300, 1060, 1560]
+        );
     }
 }

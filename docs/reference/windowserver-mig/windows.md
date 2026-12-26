@@ -25,7 +25,7 @@ Makes a window. It is not on screen until it is ordered in.
 | reply | 52 | u32 | connection id of the owner | [mac] |
 | reply | 56 | u32 | 0x30007 in every sample; unknown | [mac] |
 | reply | 60 | u32 | 1 in every sample; unknown | [mac] |
-| reply | 64 | u32 | color space id, 0xdf7d28d9 in every sample | [mac] |
+| reply | 64 | u32 | color space id, 0xdf7d28d9 in every sample of `paired`, 0 for Dock's 3 windows in `goal27-mig-dock` and for some in `goal27-mig-status-items`; the rule is not known | [mac] |
 
 - Flags, backing type and shape go together: 0x94 with type 2 and 1280×24, 0x20d with type 2 and 1×1, 0 with type 5 and an empty region. [mac]
 - Errors: 1000 for a region that is missing or malformed, 1001 for another backing type. [binary]
@@ -762,7 +762,7 @@ Our server: provisional. Does nothing. [#108](https://github.com/ALinuxPerson/su
 
 `29387` · connection port · request 36 bytes · reply 56 bytes · 218 samples
 
-Gets the windows that move together with a window.
+Gets the windows that are attached to a window and move with it.
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
@@ -770,9 +770,55 @@ Gets the windows that move together with a window.
 | reply | 28 | ool | `u32` window ids | [mac] |
 | reply | 52 | u32 | byte count: 0 in 206 samples, 4 in 12 | [mac] |
 
-- The answers fit AddWindowToWindowMovementGroup, which is [not typed](../windowserver-mig.md#recorded-but-not-typed): after a client added window 0x4b to 0x49, asking about 0x49 gave 0x4b. [mac]
+- Only the windows attached to this one itself, in the order they were added, and not the window or those attached further down. [binary] After a client [added](#addwindowtowindowmovementgroup) window 0x4b to 0x49, asking about 0x49 gave 0x4b. [mac]
 
-Our server: provisional. Always empty. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: answered.
+
+### AddWindowToWindowMovementGroup
+
+`29390` · connection port · request 40 bytes · one-way, no reply · 24 samples, and 2 in `goal27-mig-status-items`
+
+Attaches a window to a parent, with which it moves from then on. AppKit sends it for child windows and for the menu of a status item.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | id of the parent | [mac] |
+| request | 36 | u32 | id of the window to attach | [mac] |
+
+- The sender needs rights to both windows; otherwise nothing happens. A window has one parent, and a new one takes the place of the old one. [binary]
+- A window that gets its first parent gets tag bit 7 (`0x80`), and loses it with its last. [binary]
+- The group moves when the server moves the parent itself: while the user drags it, or when a status item gets another place in the bar. A move that an app asks for ([MoveWindowOnMatchingDisplayChangedSeed](#movewindowonmatchingdisplaychangedseed)) moves the one window, and `SLSMoveWindowWithGroup`, a transaction with operation 0x15, moves the group. [binary]
+- When a window goes, those attached to it are attached to its own parent, if it has one. [binary] An ordering group only comes apart.
+
+Our server: answered. A window cannot be attached to itself or to one below it. The group follows a status item that moves; the server does not drag windows, and does not read operation 0x15.
+
+### RemoveWindowFromWindowMovementGroup
+
+`29391` · connection port · request 40 bytes · one-way, no reply · 16 samples
+
+Detaches a window from its parent.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | id of the parent | [mac] |
+| request | 36 | u32 | id of the window to detach | [mac] |
+
+- Nothing happens if the window has another parent or none. [binary]
+- Big Sur also takes the window out of the Spaces that it was in because of its parent. [binary]
+
+Our server: answered. The window's Spaces stay as they are.
+
+### ClearWindowMovementGroup
+
+`29389` · connection port · request 36 bytes · one-way, no reply · in no recording
+
+Detaches every window that is attached to this one. [binary]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [binary] |
+
+Our server: answered.
 
 ### GetWindowOrderingGroup
 

@@ -1,6 +1,6 @@
 use sugarplum_models::{DesktopRect, TransformPlacement, WindowId, WindowLocal};
 use sugarplum_skylight_protocol_base::message::Message;
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol_base::routine::{Reply, ReplyMessage, RequestMessage};
 
 use super::*;
 use crate::tests::recorded_request;
@@ -148,4 +148,42 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
     // A window that does not exist: no frame, which is not the frame of an empty window.
     let bytes = reply(0, 0).encode();
     assert_eq!(bytes[bytes.len() - 32..], [0xff; 32]);
+}
+
+#[test]
+fn movement_groups_are_changed_and_answered_as_recorded() {
+    // `goal27-mig-paired-3`: TextEdit's window 0x3f gets its first child window, which it loses later.
+    let (wid, member) = (WindowId(0x3f), WindowId(0x47));
+    let add = AddWindowToWindowMovementGroup { wid, member };
+    let recorded = recorded_request(AddWindowToWindowMovementGroup::ID, &[0, 1, 0x3f, 0x47]);
+    let message = Message::parse(&recorded).unwrap();
+    assert_eq!(AddWindowToWindowMovementGroup::decode(&message), Ok(add));
+    assert_eq!(add.encode(), recorded);
+
+    let remove = RemoveWindowFromWindowMovementGroup { wid, member };
+    let recorded = recorded_request(RemoveWindowFromWindowMovementGroup::ID, &[0, 1, 0x3f, 0x47]);
+    let message = Message::parse(&recorded).unwrap();
+    assert_eq!(
+        RemoveWindowFromWindowMovementGroup::decode(&message),
+        Ok(remove)
+    );
+    assert_eq!(remove.encode(), recorded);
+    // The recorded replies are a status of 0, with garbage for the NDR record.
+    let status = Reply::<AddWindowToWindowMovementGroup>::payload(&()).unwrap();
+    assert_eq!((status.len(), &status[32..]), (36, &[0; 4][..]));
+
+    // No recording has it: the request of the stub, 36 bytes.
+    let clear = ClearWindowMovementGroup { wid }.encode();
+    let expected = recorded_request(ClearWindowMovementGroup::ID, &[0, 1, 0x3f]);
+    assert_eq!((clear.len(), clear), (36, expected));
+
+    // The reply after 0x4b was attached to 0x49: one window out of line and a count of 4 bytes.
+    let group = MovementGroupReply {
+        windows: vec![WindowId(0x4b)],
+    }
+    .encode();
+    let message = Message::parse(&group).unwrap();
+    assert_eq!(message.header.size, 56);
+    assert_eq!(message.region(0), Some(&[0x4b, 0, 0, 0][..]));
+    assert_eq!(message.body[8..], [4, 0, 0, 0]);
 }

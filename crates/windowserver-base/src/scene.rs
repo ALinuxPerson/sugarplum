@@ -2,6 +2,7 @@
 
 mod appearance;
 mod groups;
+mod movement;
 mod ordering;
 mod stacking;
 mod surfaces;
@@ -15,6 +16,7 @@ use sugarplum_models::{
 };
 
 use crate::scene::groups::OrderingGroups;
+use crate::scene::movement::MovementGroups;
 use crate::scene::stacking::Stacking;
 use crate::scene::window::Windows;
 
@@ -24,7 +26,7 @@ pub use window::{Window, WindowAttributes, WindowKey};
 
 pub(crate) use window::{BackingGeneration, DEFAULT_COLOR_SPACE};
 
-/// Every window, with its place in the stack and its ordering group.
+/// Every window, with its place in the stack, its ordering group and its movement group.
 ///
 /// It knows the connection that owns a window as a number, but not whether that connection is open. What a change means for
 /// clients, pixels and the screen is up to the caller.
@@ -33,6 +35,7 @@ pub(crate) struct Scene {
     /// Has every window, and none that is gone.
     stacking: Stacking,
     groups: OrderingGroups,
+    movement: MovementGroups,
     /// The number of the next surface, whichever window it is for. None is used twice, so a late request cannot reach
     /// another surface than it meant.
     next_surface: SurfaceId,
@@ -44,6 +47,7 @@ impl Default for Scene {
             windows: Windows::default(),
             stacking: Stacking::default(),
             groups: OrderingGroups::default(),
+            movement: MovementGroups::default(),
             next_surface: SurfaceId(1),
         }
     }
@@ -73,11 +77,13 @@ impl Scene {
         Some(wid)
     }
 
-    /// Remove a window. Those attached to it are attached to nothing from now on.
+    /// Remove a window. Those attached to it in its ordering group are attached to nothing from now on, and those in its
+    /// movement group to its own parent there, if it has one.
     pub fn remove(&mut self, key: WindowKey) -> Option<Window> {
         let win = self.windows.remove(key)?;
         self.stacking.remove(key);
         self.groups.detach_all(key);
+        self.forget_movement(key);
         Some(win)
     }
 
@@ -87,6 +93,7 @@ impl Scene {
         self.stacking.retain(&self.windows);
         for win in &removed {
             self.groups.detach_all(win.key());
+            self.forget_movement(win.key());
         }
         removed
     }

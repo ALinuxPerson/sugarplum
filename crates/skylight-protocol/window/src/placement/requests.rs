@@ -71,12 +71,52 @@ request! {
 }
 
 request! {
-    /// `GetWindowMovementGroup` (29387): the windows that move with a window.
+    /// `GetWindowMovementGroup` (29387): the windows that are attached to a window and move with it.
     ///
-    /// - **Reply:** [`MovementGroupReply`](super::MovementGroupReply).
+    /// - **Reply:** [`MovementGroupReply`](super::MovementGroupReply), or status 1001 for a window that does not exist.
     /// - **Samples:** 218.
     #[derive(Copy)]
     GetWindowMovementGroup = 29387 -> MovementGroupReply {
+        /// The window.
+        wid: WindowId,
+    }
+}
+
+request! {
+    /// `AddWindowToWindowMovementGroup` (29390): attach a window to a parent, with which it moves from then on.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 24, and 2 in `goal27-mig-status-items`.
+    #[derive(Copy, Eq)]
+    AddWindowToWindowMovementGroup = 29390 -> () {
+        /// The parent.
+        wid: WindowId,
+        /// The window to attach.
+        member: WindowId,
+    }
+}
+
+request! {
+    /// `RemoveWindowFromWindowMovementGroup` (29391): detach a window from the parent that it moves with.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 16.
+    #[derive(Copy, Eq)]
+    RemoveWindowFromWindowMovementGroup = 29391 -> () {
+        /// The parent.
+        wid: WindowId,
+        /// The window to detach.
+        member: WindowId,
+    }
+}
+
+request! {
+    /// `ClearWindowMovementGroup` (29389): detach every window that moves with a window.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** none; the layout is from the stub.
+    #[derive(Copy, Eq)]
+    ClearWindowMovementGroup = 29389 -> () {
         /// The window.
         wid: WindowId,
     }

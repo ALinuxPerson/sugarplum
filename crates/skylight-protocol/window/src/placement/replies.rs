@@ -28,17 +28,18 @@ pub enum WindowTransformReply {
     },
 }
 
-/// The reply to [`GetWindowMovementGroup`](super::GetWindowMovementGroup): the windows of the group.
+/// The reply to [`GetWindowMovementGroup`](super::GetWindowMovementGroup): the windows attached to the one asked about.
 ///
 /// - **Layout:** 56 bytes, complex: the window ids as an out-of-line array of `u32`s, then a word that is the array's
 ///   length in bytes.
 /// - **Samples:** 218: an empty array in 206 and one window in 12. In the 6 of those 12 whose region the dump kept, the
-///   window is not the one asked about (0x49 gives 0x4b, 0x4a gives 0x4c).
+///   window is the one that [`AddWindowToWindowMovementGroup`](super::AddWindowToWindowMovementGroup) attached to the one
+///   asked about (0x49 gives 0x4b, 0x4a gives 0x4c).
 ///
-/// Which windows join a group is not known: the server answers the empty group, provisionally.
+/// The window itself is not in the reply, and neither are those attached to the ones that are.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MovementGroupReply {
-    /// The windows.
+    /// The windows, in the order they were attached.
     pub windows: Vec<WindowId>,
 }
 

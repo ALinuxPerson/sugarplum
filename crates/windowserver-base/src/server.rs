@@ -19,18 +19,16 @@ use crate::color_spaces::ColorSpaces;
 use crate::connection::Connections;
 use crate::display_description::DisplayDescription;
 use crate::front_report::FrontReports;
-use crate::groups::OrderingGroups;
 use crate::input::{Keyboard, Target};
 use crate::key_focus::KeyFocusStack;
 use crate::memory::Memory;
 use crate::menu_bar::{self, MenuBars};
 use crate::pointer::Pointer;
+use crate::scene::{OrderingGroups, Stacking, Windows};
 use crate::session::SessionState;
 use crate::spaces::Spaces;
-use crate::stacking::Stacking;
 use crate::status_items::StatusItems;
 use crate::structural_regions::StructuralRegion;
-use crate::window::Windows;
 use crate::{
     AppConnection, Backings, DockPlace, Event, Input, MenuBarView, Outgoing, Window, WindowKey,
     tools,

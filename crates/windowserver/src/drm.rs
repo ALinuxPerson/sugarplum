@@ -40,7 +40,7 @@ use sugarplum_windowserver_base::{
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
 use crate::ipc::IpcServer;
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, SceneRenderer};
 use crate::screenshot::{self, Failure};
 
 /// The transform that puts (0, 0) at the top left of the scanout buffer. A dmabuf render target
@@ -52,7 +52,7 @@ type Surface = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
 struct State {
     compositor: Compositor,
     renderer: GlesRenderer,
-    scene: Scene<GlesTexture>,
+    scene: SceneRenderer<GlesTexture>,
     surface: Surface,
     drm: DrmDevice,
     session: LibSeatSession,
@@ -270,7 +270,7 @@ pub fn run(
     let mut state = State {
         compositor,
         renderer,
-        scene: Scene::default(),
+        scene: SceneRenderer::default(),
         surface,
         drm,
         session: session.clone(),

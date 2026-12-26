@@ -28,7 +28,6 @@ mod display_description;
 mod event;
 mod event_queue;
 mod front_report;
-mod groups;
 mod input;
 mod key_focus;
 pub mod limits;
@@ -38,17 +37,14 @@ mod operations;
 mod outgoing;
 mod pointer;
 mod presenter;
+mod scene;
 mod server;
 mod session;
 mod skylight;
 mod spaces;
-mod stacking;
 mod status_items;
 mod structural_regions;
-mod surfaces;
 mod tools;
-mod transform;
-mod window;
 mod window_list;
 
 pub use backing::Backings;
@@ -58,16 +54,16 @@ pub use input::{Hotkey, Input, is_modifier};
 pub use menu_bar::MenuBarView;
 pub use operations::DockPlace;
 pub use outgoing::{Delivery, Outgoing};
+pub use scene::{
+    Surface, SurfaceContent, SurfaceState, Window, WindowAttributes, WindowKey, WindowTransform,
+};
 pub use server::{Config, FADE_STEP, WindowServer};
 pub use structural_regions::StructuralRegion;
-pub use surfaces::{Surface, SurfaceContent, SurfaceState};
 pub use tools::{FileName, ScreenshotRequest, WindowListRequest};
-pub use transform::WindowTransform;
-pub use window::{Window, WindowAttributes, WindowKey};
 
 pub(crate) use background::BackgroundRegion;
 pub(crate) use event::Event;
 pub(crate) use input::{HitStart, InputAction, InputEvent};
 pub(crate) use key_focus::{KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
+pub(crate) use scene::TransformError;
 pub(crate) use spaces::{ManagedDisplay, SpaceRecord};
-pub(crate) use transform::TransformError;

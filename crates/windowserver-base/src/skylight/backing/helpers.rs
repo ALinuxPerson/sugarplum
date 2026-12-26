@@ -11,7 +11,7 @@ use sugarplum_skylight_protocol::formats::region::Region;
 
 use crate::limits::MAX_BACKING_READS_PER_CONNECTION;
 use crate::memory::BackingRead;
-use crate::window::BackingGeneration;
+use crate::scene::BackingGeneration;
 use crate::{Backings, Outgoing, Window, WindowKey, WindowServer};
 
 /// The size of an info page, and the unit a pixel object's size is rounded up to.

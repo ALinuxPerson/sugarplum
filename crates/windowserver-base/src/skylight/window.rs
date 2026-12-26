@@ -41,6 +41,7 @@ use crate::limits::{
     MAX_BLOB_BYTES, MAX_NAMED_REGIONS_PER_WINDOW, MAX_PROPERTIES_PER_CONNECTION,
     MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES, MAX_WINDOWS_PER_CONNECTION,
 };
+use crate::scene::DEFAULT_COLOR_SPACE;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 use crate::skylight::refusal::{MEMORY_LIMIT, Reason, Refusal};
 use crate::skylight::window::handler::{WindowHandler, on_window};
@@ -48,7 +49,6 @@ use crate::skylight::window::helpers::{
     CREATE_FLAGS_WITH_ALPHA, fade_duration, over_shape_limit, right_holder, window_owner,
     window_transform,
 };
-use crate::window::DEFAULT_COLOR_SPACE;
 use crate::{Backings, Window, WindowKey, WindowTransform};
 
 pub(super) fn window_call<B: Backings>(

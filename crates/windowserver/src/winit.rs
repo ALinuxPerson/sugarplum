@@ -19,13 +19,13 @@ use sugarplum_windowserver_base::{Config, FADE_STEP, Input, WindowServer};
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
 use crate::ipc::IpcServer;
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, SceneRenderer};
 use crate::screenshot::{self, Failure};
 
 struct State {
     compositor: Compositor,
     backend: WinitGraphicsBackend<GlesRenderer>,
-    scene: Scene<GlesTexture>,
+    scene: SceneRenderer<GlesTexture>,
     layout: Layout,
     pointer: Option<Point<f64, Physical>>,
     /// Whether the host's cursor is hidden over our window, because an app hides it. The cursor is the host's to draw.
@@ -99,7 +99,7 @@ pub fn run(
     let mut state = State {
         compositor,
         backend,
-        scene: Scene::default(),
+        scene: SceneRenderer::default(),
         layout,
         pointer: None,
         cursor_hidden: false,

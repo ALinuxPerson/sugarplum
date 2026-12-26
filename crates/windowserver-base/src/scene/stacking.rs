@@ -1,6 +1,6 @@
 use sugarplum_models::{OrderPlace, WindowId, WindowLevel};
 
-use crate::window::Windows;
+use crate::scene::window::Windows;
 use crate::{Window, WindowKey};
 
 /// Which window is above which.

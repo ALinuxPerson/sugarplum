@@ -205,7 +205,7 @@ const fn fractional_upscale(src: i32, dst: i32) -> bool {
     src > 0 && dst > src && dst % src != 0
 }
 
-impl<T: Texture> Scene<T> {
+impl<T: Texture> SceneRenderer<T> {
     /// GLES selects one magnification filter per frame. Use nearest only
     /// when all magnified textures land on whole pixel multiples.
     pub fn filter<B: Backings>(&self, server: &WindowServer<B>, layout: &Layout) -> TextureFilter {
@@ -228,12 +228,12 @@ impl<T: Texture> Scene<T> {
 }
 
 /// Textures of one renderer: one per window plus the cursor.
-pub struct Scene<T> {
+pub struct SceneRenderer<T> {
     textures: FxHashMap<WindowKey, T>,
     cursor: Option<T>,
 }
 
-impl<T> Default for Scene<T> {
+impl<T> Default for SceneRenderer<T> {
     fn default() -> Self {
         Self {
             textures: FxHashMap::default(),
@@ -242,7 +242,7 @@ impl<T> Default for Scene<T> {
     }
 }
 
-impl<T> Scene<T> {
+impl<T> SceneRenderer<T> {
     /// Drop textures of windows that no longer exist.
     pub fn prune<B: Backings>(&mut self, server: &WindowServer<B>) {
         self.textures.retain(|&key, _| server.window(key).is_some());
@@ -356,7 +356,7 @@ fn pill_spans(
 /// highlighted title and the app's image window of titles over both.
 fn draw_menu_bar<F: Frame, B: Backings>(
     frame: &mut F,
-    scene: &Scene<F::TextureId>,
+    scene: &SceneRenderer<F::TextureId>,
     server: &WindowServer<B>,
     layout: &Layout,
 ) -> Result<(), F::Error> {
@@ -390,7 +390,7 @@ fn draw_texture<F: Frame>(
 
 fn draw_windows<'a, F: Frame>(
     frame: &mut F,
-    scene: &Scene<F::TextureId>,
+    scene: &SceneRenderer<F::TextureId>,
     layout: &Layout,
     windows: impl Iterator<Item = &'a Window>,
 ) -> Result<(), F::Error> {
@@ -406,7 +406,7 @@ fn draw_windows<'a, F: Frame>(
 /// the windows above the Dock's level and optionally the cursor (a logical desktop point) last.
 pub fn draw<F: Frame, B: Backings>(
     frame: &mut F,
-    scene: &Scene<F::TextureId>,
+    scene: &SceneRenderer<F::TextureId>,
     server: &WindowServer<B>,
     layout: &Layout,
     cursor_at: Option<DesktopPoint>,

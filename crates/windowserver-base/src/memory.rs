@@ -13,7 +13,7 @@ use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_skylight_protocol::shmem::{CursorLocation, Page};
 
-use crate::window::BackingGeneration;
+use crate::scene::BackingGeneration;
 use crate::{Backings, Outgoing, WindowKey, WindowServer};
 
 /// What a read of a window's pixel object is for.

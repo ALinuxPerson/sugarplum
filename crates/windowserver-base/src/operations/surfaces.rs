@@ -3,8 +3,7 @@
 use euclid::Rect;
 use sugarplum_models::{OrderPlace, PixelScale, SurfaceId, WindowLocal};
 
-use crate::surfaces::SurfaceState;
-use crate::{Backings, SurfaceContent, WindowKey, WindowServer};
+use crate::{Backings, SurfaceContent, SurfaceState, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Add a surface to a window, which is not ordered in and shows nothing. `None` if there is no such window.

@@ -13,8 +13,7 @@ use sugarplum_skylight_protocol::window::{
 use crate::limits::MAX_BLOB_BYTES;
 use crate::skylight::handler::Answer;
 use crate::skylight::refusal::Reason;
-use crate::window::WindowAttributes;
-use crate::{Backings, HitStart, Outgoing, Window, WindowKey, WindowServer};
+use crate::{Backings, HitStart, Outgoing, Window, WindowAttributes, WindowKey, WindowServer};
 
 /// The `CreateWindow` flags word of the windows that Big Sur answers have an alpha channel (see its handler).
 pub(super) const CREATE_FLAGS_WITH_ALPHA: u32 = 0x94;

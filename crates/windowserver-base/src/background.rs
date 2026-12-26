@@ -8,8 +8,7 @@ use sugarplum_models::{
 };
 
 use crate::input::Target;
-use crate::stacking::Stacking;
-use crate::window::Windows;
+use crate::scene::{Stacking, Windows};
 use crate::{Backings, Event, InputAction, Outgoing, Window, WindowKey, WindowServer};
 
 /// Where the pointer must be for an app to get its background events.

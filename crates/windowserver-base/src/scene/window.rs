@@ -13,8 +13,8 @@ use sugarplum_models::{
     TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 
-use crate::surfaces::{Surface, Surfaces};
-use crate::transform::{Transforms, WindowTransform};
+use crate::scene::surfaces::{Surface, Surfaces};
+use crate::scene::transform::{Transforms, WindowTransform};
 
 pub use attributes::{DEFAULT_COLOR_SPACE, WindowAttributes};
 pub(crate) use client_backing::{BackingGeneration, ClientBacking};

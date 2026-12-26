@@ -4,7 +4,7 @@ use sugarplum_models::{Pid, ProcessSerialNumber};
 use sugarplum_skylight_protocol_base::body::{LossyText, MAX_NAME};
 use sugarplum_skylight_protocol_base::request;
 
-use super::EventAppUnresponsiveStatusReply;
+use super::{EventAppUnresponsiveStatusReply, GetNextToFrontProcessReply};
 use crate::Word;
 
 request! {
@@ -49,6 +49,14 @@ request! {
         /// The window number, 0 in the recordings.
         window: Word,
     }
+}
+
+request! {
+    /// `GetNextToFrontProcess` (29349): the app that comes to the front if the front one leaves.
+    ///
+    /// - **Reply:** [`GetNextToFrontProcessReply`](super::GetNextToFrontProcessReply).
+    /// - **Samples:** none; the layout is from the stub.
+    GetNextToFrontProcess = 29349 -> GetNextToFrontProcessReply
 }
 
 request! {

@@ -6,7 +6,9 @@ use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{Config, WindowServer};
 
-use crate::support::{NoPixels, ask, client_with_window, connect, reply, retcode, send, server};
+use crate::support::{
+    NoPixels, ask, client_with_window, connect, reply, retcode, send, server, word,
+};
 
 #[test]
 fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
@@ -78,7 +80,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
 }
 
 #[test]
-fn an_application_psn_must_be_neither_reserved_nor_another_connections() {
+fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
     use sugarplum_skylight_protocol::session::{CreateApplication, Word};
     let mut server = server();
     let (first, _) = client_with_window(&mut server, 2200);
@@ -91,7 +93,7 @@ fn an_application_psn_must_be_neither_reserved_nor_another_connections() {
         trailer: [Word(0); 3],
     };
     // The reserved numbers (kNoProcess, kSystemProcess, kCurrentProcess) are no application's.
-    for low in 0..=2 {
+    for (low, code) in [(0, -108), (1, -304), (2, -304)] {
         let answer = ask(
             &mut server,
             first,
@@ -99,7 +101,7 @@ fn an_application_psn_must_be_neither_reserved_nor_another_connections() {
             70,
             &RequestMessage::encode(&create(2200, low)),
         );
-        assert_eq!(retcode(&answer), -304, "psn 0:{low}");
+        assert_eq!(retcode(&answer), code, "psn 0:{low}");
     }
     assert_eq!(
         retcode(&ask(
@@ -111,14 +113,12 @@ fn an_application_psn_must_be_neither_reserved_nor_another_connections() {
         )),
         0
     );
-    let answer = ask(
-        &mut server,
-        second,
-        2201,
-        72,
-        &RequestMessage::encode(&create(2201, 0x2e02e)),
-    );
-    assert_eq!(retcode(&answer), -304, "first come, first served");
+    // First come, first served: neither another connection nor the same one can register it again.
+    for (client, pid) in [(second, 2201), (first, 2200)] {
+        let request = create(pid, 0x2e02e).encode();
+        let answer = ask(&mut server, client, pid, 72, &request);
+        assert_eq!(retcode(&answer), -50, "pid {pid}");
+    }
     assert_eq!(
         retcode(&ask(
             &mut server,
@@ -147,6 +147,51 @@ fn application(server: &mut WindowServer<NoPixels>, client: ConnectionId, pid: u
 
 const fn psn(low: u32) -> ProcessSerialNumber {
     ProcessSerialNumber { high: 0, low }
+}
+
+#[test]
+fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
+    use sugarplum_skylight_protocol::session::{GetNextToFrontProcess, SetFrontProcess, Word};
+    let mut server = server();
+    let clients = [60, 61, 62, 63].map(|pid| connect(&mut server, pid, "com.apple.app"));
+    let [dock, finder, calculator, unregistered] = clients;
+    for (client, pid) in [(dock, 60), (finder, 61), (calculator, 62)] {
+        application(&mut server, client, pid, pid * 0x1001);
+    }
+    let front = |server: &mut _, client, pid| {
+        let request = SetFrontProcess {
+            psn: ProcessSerialNumber::CURRENT_PROCESS,
+            options: Word(0),
+            window: Word(0),
+        };
+        let _ = ask(server, client, pid, 72, &request.encode());
+    };
+    // The number, whose high word is 0 in all, of a reply with a status of 0.
+    let next = |server: &mut _| {
+        let answer = ask(server, dock, 60, 71, &GetNextToFrontProcess.encode());
+        assert_eq!(
+            (answer.len(), retcode(&answer), word(&answer, 12)),
+            (44, 0, 0)
+        );
+        word(&answer, 16)
+    };
+    assert_eq!(next(&mut server), 0, "nothing has been in front");
+    front(&mut server, finder, 61);
+    assert_eq!(next(&mut server), 0, "the front app itself is not the next");
+    front(&mut server, calculator, 62);
+    assert_eq!(next(&mut server), 61 * 0x1001);
+    front(&mut server, finder, 61);
+    assert_eq!(next(&mut server), 62 * 0x1001);
+    // One that registered no application has no number, so the next after it is meant.
+    front(&mut server, unregistered, 63);
+    front(&mut server, finder, 61);
+    assert_eq!(next(&mut server), 62 * 0x1001);
+    let _ = server.disconnect(calculator);
+    assert_eq!(next(&mut server), 0, "Dock was never in front");
+    // Without a front app the last one counts, if it is still there.
+    let _ = server.disconnect(finder);
+    assert_eq!(server.active_pid(), None);
+    assert_eq!(next(&mut server), 0);
 }
 
 #[test]

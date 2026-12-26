@@ -14,8 +14,8 @@ use crate::message::{Message, MessageError, MigError};
 use crate::routine::{Routine, routine_by_id, served_on};
 use crate::session::{
     CopySessionClientDictionary, CreateApplication, EventAppUnresponsiveStatus, GetAppearanceTheme,
-    GetDebugOptions, GetDevices, GetDockRectWithReason, GetSystemUIHasRTLDirection,
-    GetWindowServerTimebase, InitialEnableOfDisplayUpdates,
+    GetDebugOptions, GetDevices, GetDockRectWithReason, GetNextToFrontProcess,
+    GetSystemUIHasRTLDirection, GetWindowServerTimebase, InitialEnableOfDisplayUpdates,
     PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionWindowModificationNotifications, PostBroadcastNotification,
     ServerMightHaveAcceleration, SessionDeathWatchPort, SetConnectionNotifyInterests,
@@ -49,6 +49,7 @@ calls! {
         EnableOcclusionNotifications(PackagesEnableConnectionOcclusionNotifications),
         CreateApplication(CreateApplication),
         SetFrontProcess(SetFrontProcess),
+        GetNextToFrontProcess(GetNextToFrontProcess),
         GetAppearanceTheme(GetAppearanceTheme),
         GetSystemUIHasRTLDirection(GetSystemUIHasRTLDirection),
         ServerMightHaveAcceleration(ServerMightHaveAcceleration),

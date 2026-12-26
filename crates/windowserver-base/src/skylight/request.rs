@@ -106,6 +106,7 @@ impl<B: Backings> WindowServer<B> {
             SetNotifications,
             CreateApplication,
             SetFrontProcess,
+            GetNextToFrontProcess,
             GetDockRectWithReason,
             ServerMightHaveAcceleration,
             GetAppearanceTheme,

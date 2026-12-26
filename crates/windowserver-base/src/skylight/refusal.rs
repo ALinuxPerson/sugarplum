@@ -65,7 +65,7 @@ pub(super) enum Reason {
     ApplicationOfOtherPid { pid: Pid, psn: ProcessSerialNumber },
     #[error("an application with the reserved number {0}")]
     ReservedProcess(ProcessSerialNumber),
-    #[error("an application {0}, which another connection has registered")]
+    #[error("an application {0}, which is registered already")]
     TakenProcess(ProcessSerialNumber),
     #[error("another connection is the universal owner")]
     UniversalOwnerTaken,

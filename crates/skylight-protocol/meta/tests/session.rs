@@ -513,7 +513,7 @@ fn an_array_replys_count_is_in_the_unit_of_its_routine() {
 #[test]
 fn every_routine_is_in_the_table_under_its_name() {
     use sugarplum_skylight_protocol::routine::Routine;
-    let named: [(Option<&Routine>, &str); 19] = [
+    let named: [(Option<&Routine>, &str); 20] = [
         (
             SetProcessNotifyInterests::routine(),
             "SetProcessNotifyInterests",
@@ -534,6 +534,7 @@ fn every_routine_is_in_the_table_under_its_name() {
         ),
         (CreateApplication::routine(), "CreateApplication"),
         (SetFrontProcess::routine(), "SetFrontProcess"),
+        (GetNextToFrontProcess::routine(), "GetNextToFrontProcess"),
         (GetAppearanceTheme::routine(), "GetAppearanceTheme"),
         (
             GetSystemUIHasRTLDirection::routine(),

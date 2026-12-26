@@ -296,7 +296,10 @@ Registers the process as an app.
 | request | after | u32 | 0 in every sample; unknown | [mac] |
 | request | after | u32 | 16 in every sample; unknown | [mac] |
 
-Our server: stored. Keeps the psn and the name. A pid that is not the sender's, a reserved psn, or one that another connection registered gets -304.
+- Status -50 for a psn that is registered already, also by the same connection, and -108 for psn 0:0. [binary]
+- LaunchServices can reserve a psn for a pid, and then no other process gets it. One that nobody reserved goes to whoever asks first. [binary]
+
+Our server: stored. Keeps the psn and the name, with the same two statuses. A pid that is not the sender's or another reserved psn gets -304. It does not see what LaunchServices reserved, so the first to ask gets any other psn.
 
 ### SetProcessNotifyInterests
 
@@ -347,6 +350,21 @@ Makes a process the front one.
 | request | 44 | i32 | window number, 0 in every sample | [binary] |
 
 Our server: answered. Activates the app and queues its [activation events](formats.md#event-stream), which wait until LaunchServices [has been told](../../internals/launch-services.md#becoming-frontmost). An unknown psn gets -600.
+
+### GetNextToFrontProcess
+
+`29349` · connection port · request 24 bytes · reply 44 bytes · in no recording
+
+Gets the app that would come to the front if the front one left. Dock, Finder, TextEdit and Calculator ask for it, mostly as an app quits. [run]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 36 | u32 | psn, high word | [binary] |
+| reply | 40 | u32 | psn, low word | [binary] |
+
+- It is the first app after the front one in LaunchServices' front to back order that is not hidden, and psn 0:0 with status 0 if there is none. If the front process is not an ordinary app, it is the owner of the menu bar. [binary]
+
+Our server: answered. The app that was in front last, of those still connected. It does not know which apps are hidden or are UI elements, and leaves out an app that was never in front.
 
 ### GetKeyFocusProcess
 

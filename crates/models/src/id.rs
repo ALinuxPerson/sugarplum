@@ -285,6 +285,8 @@ impl ReturnCode {
     pub const PROC_NOT_FOUND: Self = Self(-600);
     /// `paramErr`.
     pub const PARAM_ERR: Self = Self(-50);
+    /// `memFullErr`: `CreateApplication`'s answer to the process serial number 0:0.
+    pub const MEM_FULL_ERR: Self = Self(-108);
 }
 
 macro_rules! uuid_newtype {

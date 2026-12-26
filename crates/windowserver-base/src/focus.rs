@@ -12,6 +12,8 @@ use crate::{KeyFocusNotice, WindowKey};
 pub(crate) struct Focus {
     /// The front app: it has the menu bar and, unless [`Self::key_window`] or [`Self::taken`] says otherwise, the keyboard.
     active: Option<Pid>,
+    /// The apps that have been in front, the latest first, until their last connection closes.
+    recent: Vec<Pid>,
     /// A window whose app gets the keys although the app is not the front one, such as a
     /// nonactivating panel that was clicked. Cleared when another app comes to the front.
     key_window: Option<WindowKey>,
@@ -35,13 +37,23 @@ impl Focus {
             return None;
         }
         self.key_window = None;
+        self.recent.retain(|&other| other != pid);
+        self.recent.insert(0, pid);
         Some(self.active.replace(pid))
     }
 
-    /// The front app is gone. The key window stays: a panel at or above the Dock's level keeps the keys when no window is left
-    /// that brings another app to the front.
-    pub const fn front_left(&mut self) {
-        self.active = None;
+    /// The last connection of an app closed. Returns whether it was the front one, in which case there is none now. The key
+    /// window stays: a panel at or above the Dock's level keeps the keys when no window is left that brings another app to the
+    /// front.
+    pub fn forget_process(&mut self, pid: Pid) -> bool {
+        self.recent.retain(|&other| other != pid);
+        self.active.take_if(|front| *front == pid).is_some()
+    }
+
+    /// The apps that have been in front and are not now, the latest first.
+    pub fn behind_front(&self) -> impl Iterator<Item = Pid> {
+        let behind = self.recent.iter().copied();
+        behind.filter(|&pid| self.active != Some(pid))
     }
 
     /// The window whose app gets the keys although it is not the front one, on screen or not.
@@ -152,9 +164,29 @@ mod tests {
     #[test]
     fn the_key_window_stays_when_the_front_app_is_gone() {
         let mut focus = with_key_window();
-        focus.front_left();
+        assert!(!focus.forget_process(OTHER));
+        assert_eq!(focus.active(), Some(FRONT));
+        assert!(focus.forget_process(FRONT));
         assert_eq!(focus.active(), None);
         assert_eq!(focus.key_window(), Some(PANEL));
+    }
+
+    #[test]
+    fn the_apps_behind_the_front_one_are_those_that_were_in_front_the_latest_first() {
+        let mut focus = Focus::default();
+        let third = Pid(30);
+        for pid in [FRONT, OTHER, third, FRONT] {
+            let _ = focus.activate(pid);
+        }
+        let behind = |focus: &Focus| focus.behind_front().collect::<Vec<_>>();
+        assert_eq!(behind(&focus), [third, OTHER]);
+        // One that goes is forgotten, whether it is in front or not.
+        let _ = focus.forget_process(third);
+        assert_eq!(behind(&focus), [OTHER]);
+        let _ = focus.forget_process(FRONT);
+        assert_eq!(behind(&focus), [OTHER]);
+        let _ = focus.activate(OTHER);
+        assert_eq!(behind(&focus), []);
     }
 
     #[test]

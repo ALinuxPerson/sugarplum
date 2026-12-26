@@ -35,8 +35,7 @@ impl<B: Backings> WindowServer<B> {
         }
         if !self.connections.is_connected(pid) {
             fx.events.push(Event::ProcessLeft(pid));
-            if self.focus.active() == Some(pid) {
-                self.focus.front_left();
+            if self.focus.forget_process(pid) {
                 if let Some((next, _)) = self.front_window() {
                     self.activate(next, fx);
                 } else {

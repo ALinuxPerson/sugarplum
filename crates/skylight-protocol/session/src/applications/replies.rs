@@ -4,7 +4,21 @@ mod impls;
 
 use std::time::Duration;
 
-use super::UnresponsiveFlags;
+use sugarplum_models::ProcessSerialNumber;
+use sugarplum_skylight_protocol_base::reply;
+
+use super::{GetNextToFrontProcess, UnresponsiveFlags};
+
+reply! {
+    /// The reply to [`GetNextToFrontProcess`](super::GetNextToFrontProcess): the next app after the front one.
+    ///
+    /// - **Layout:** 44 bytes: a status of 0 and the process serial number (high, low).
+    GetNextToFrontProcessReply for GetNextToFrontProcess, 44 bytes
+    status body {
+        /// The process, or 0:0 if there is none.
+        psn: ProcessSerialNumber,
+    }
+}
 
 /// The reply to [`EventAppUnresponsiveStatus`](super::EventAppUnresponsiveStatus): for how long the app has not taken
 /// its events, and how it is doing.

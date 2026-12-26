@@ -78,8 +78,8 @@ request! {
     /// The stub computes `new = (set & 0x24d01e) | ((!clear | 0xffdb2fe1) & old)` over the connection's word
     /// (disassembly of `_XSetNotifications`) and replies with the new word. The word starts as `0x10`, which the first
     /// recorded reply shows (set `0xd000` gave `0xd010`). Each bit asks for the process notifications of one kind
-    /// ([`ProcessNotification::interest`](crate::connection::event_stream::ProcessNotification::interest)), of which only the
-    /// ones about the key focus are known.
+    /// (`connection::event_stream::ProcessNotification::interest`), of which only the ones about the key focus
+    /// are known.
     #[derive(Copy, Eq)]
     SetNotifications = 29319 {
         /// The process.

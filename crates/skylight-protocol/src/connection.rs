@@ -169,7 +169,7 @@ bitflags! {
 wire!(bitflags Field: EventCaptureOptions);
 
 /// How many times the session's cursor was changed. A client compares the number it got for its cursor with the one in the
-/// [scoreboard](crate::shmem::Page::EventScoreboard), at 0x10, to see whether that cursor is still the current one.
+/// scoreboard (`shmem::Page::EventScoreboard`), at 0x10, to see whether that cursor is still the current one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CursorSeed(pub u32);
 

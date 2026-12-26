@@ -108,7 +108,7 @@
 //! It has the ids it decodes as `IDS`, a `decode` that is `None` for any other id, and an `encode`. A variant's documentation
 //! is a link to its request.
 //!
-//! [`Call`](crate::request::Call), which has every request, takes two more blocks: `groups` are variants that hold another
+//! `request::Call`, which has every request, takes two more blocks: `groups` are variants that hold another
 //! such enum, tried in order for an id that none of its own requests has, and `otherwise` is the variant for a request that
 //! is not decoded. `decode` never returns that one, and `encode` is `None` for it.
 //!

@@ -594,12 +594,11 @@ request! {
 request! {
     /// `GetRealtimeDisplayDataShmemPort` (29703): a memory entry with the realtime display data.
     ///
-    /// - **Request:** connection port. One word: the display id, which [`SetMenuBars`](crate::menu_bar::SetMenuBars)
-    ///   carries too.
+    /// - **Request:** connection port. One word: the display id, which `SetMenuBars` carries too.
     /// - **Reply:** [`display_data_port_reply`](super::display_data_port_reply).
     /// - **Samples:** 1235, all of display `0x5b81c5c0`.
     ///
-    /// The client maps 0x40 bytes of the page read-only ([`crate::shmem::Page::access`]); their contents are not known.
+    /// The client maps 0x40 bytes of the page read-only (`shmem::Page::access`); their contents are not known.
     #[derive(Copy)]
     GetRealtimeDisplayDataShmemPort = 29703 {
         /// The display.

@@ -25,7 +25,7 @@
 //! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
 //! | [`InlineBytes`] | [`Vec<u8>`] | counted bytes, padded to four |
 //! | [`InlineRegion`] | [`Region`] | counted bytes, padded to four |
-//! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`Plist`](crate::formats::plist::Plist), [`Region`], [`PropertyValue`](crate::window::PropertyValue) | a count, whose bytes are out of line |
+//! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`Plist`](crate::formats::plist::Plist), [`Region`], `window::PropertyValue` | a count, whose bytes are out of line |
 //! | [`OutOfLineList`] | [`Vec`] of [`Field`] | a count, whose words are out of line |
 //!
 //! # Descriptors

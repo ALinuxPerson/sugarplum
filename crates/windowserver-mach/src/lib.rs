@@ -17,8 +17,8 @@
 //! - `surface`: the surfaces of a window.
 //! - `backing`: the memory a client draws a window into.
 //!
-//! The rest belongs to no group of routines: `server` is [`MachWindowServer`] itself, `events` tells clients what happened,
-//! `memory` keeps the relay's memory objects, `presenter` takes the frames of an app's readback library, `front_report` tells
+//! The rest belongs to no group of routines: `server` is [`MachWindowServer`] itself, `outgoing` is what its calls return,
+//! `events` tells Apple's clients what happened and `socket` the others, `memory` keeps the relay's memory objects, `presenter` takes the frames of an app's readback library, `front_report` tells
 //! LaunchServices which app is in front, and [`limits`] bounds what a client can make the server hold. What a key types is
 //! [`sugarplum_keyboard`]'s business.
 
@@ -43,11 +43,13 @@ mod handshake;
 pub mod limits;
 mod memory;
 mod menu_bar;
+mod outgoing;
 mod presenter;
 mod request;
 mod server;
 mod session;
 mod shmem;
+mod socket;
 mod spaces;
 mod status_bar;
 mod surface;
@@ -56,5 +58,6 @@ mod window;
 
 pub use connection::{Application, MachConnection, StructuralRegion};
 pub use front_report::FRONT_REPORT_TIMEOUT;
+pub use outgoing::{Delivery, Outgoing};
 pub use server::MachWindowServer;
 pub use window::MachWindow;

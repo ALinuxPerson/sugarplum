@@ -1,12 +1,11 @@
 //! A window's life: how it is created, placed, titled, tagged and released.
 
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayUuid, Pid, PixelSize, Seq,
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayUuid, Pid, PixelSize,
     WindowId, WindowLevel, WindowRole, WindowTags,
 };
-use sugarplum_protocol::ClientMessage;
 
-use crate::{Backings, ChangeKind, Effects, WindowKey, WindowServer};
+use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
 
 /// Where a new window goes on an axis if the app asks for a spot off screen.
 const OFF_SCREEN_PLACEMENT: i32 = 120;
@@ -27,61 +26,21 @@ fn truncated_title(mut title: String) -> String {
 }
 
 impl<B: Backings> WindowServer<B> {
-    /// Create a window for `client`: allocate its id, place and record it as `ClientMessage::Create` says, and make
-    /// the client its owner. Shared by the socket protocol's `Create` and Apple's `CreateWindow`. Returns the new
-    /// window and whether the screen changed, or `None` if the client has the most windows it may.
-    pub(crate) fn create_window(
+    /// Create a window for `client` where it asks for it, or at 120, 120 if that is off screen, on top of the windows of the
+    /// default level. The window is on screen from its first frame, unless it is ordered out before. `None` if the client has
+    /// the most windows it may.
+    pub fn create_window(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         rect: DesktopRect,
         backing_type: BackingType,
         fx: &mut Effects,
-    ) -> Option<(WindowId, bool)> {
+    ) -> Option<WindowId> {
         let wid = self.windows.allocate(client)?;
-        let changed = self.apply(
-            pid,
-            Seq::default(),
-            ClientMessage::Create {
-                wid,
-                rect,
-                backing_type,
-            },
-            fx,
-        );
-        self.windows
-            .get_mut((pid, wid))
-            .expect("created window")
-            .owner = client;
-        Some((wid, changed))
-    }
-
-    /// Create a window for `client`, its owner, where [`ClientMessage::Create`] would place it, but not ordered in until the
-    /// client orders it: a frame that arrives first is stored, not mapped. Returns the new window and whether the screen
-    /// changed, or `None` if the client has the most windows it may.
-    pub fn create_window_ordered_out(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        rect: DesktopRect,
-        backing_type: BackingType,
-        fx: &mut Effects,
-    ) -> Option<(WindowId, bool)> {
-        let (wid, changed) = self.create_window(client, pid, rect, backing_type, fx)?;
-        if let Some(win) = self.windows.get_mut((pid, wid)) {
-            win.ordered = Some(false);
-        }
-        Some((wid, changed))
-    }
-
-    /// Record a new window where the app asked for it, or at [`OFF_SCREEN_PLACEMENT`].
-    pub(super) fn place_new_window(
-        &mut self,
-        key: WindowKey,
-        rect: DesktopRect,
-        backing_type: BackingType,
-    ) -> bool {
-        let (pid, wid) = key;
+        let key = (pid, wid);
+        // The stack takes a window that is not recorded yet for one of the default level, which it will have.
+        self.stacking.push(key, &self.windows);
         let desktop = self.config.desktop;
         let place = |pos: i32, extent: u32| {
             if (0..i64::from(extent)).contains(&i64::from(pos)) {
@@ -91,6 +50,7 @@ impl<B: Backings> WindowServer<B> {
             }
         };
         let win = self.windows.entry(key);
+        win.owner = client;
         win.rect = DesktopRect {
             origin: DesktopPoint::new(
                 place(rect.origin.x, desktop.width),
@@ -110,16 +70,51 @@ impl<B: Backings> WindowServer<B> {
             size = %format_args!("{}x{}", rect.size.width, rect.size.height),
             "window created"
         );
-        true
+        fx.redraw = true;
+        Some(wid)
     }
 
-    /// Give a window a new frame. A new size drops its pixels.
-    pub(super) fn shape_window(&mut self, key: WindowKey, rect: DesktopRect) -> bool {
+    /// [`Self::create_window`], but the window is not on screen until the client orders it in: a frame that arrives first is
+    /// stored, not mapped.
+    pub fn create_window_ordered_out(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        rect: DesktopRect,
+        backing_type: BackingType,
+        fx: &mut Effects,
+    ) -> Option<WindowId> {
+        let wid = self.create_window(client, pid, rect, backing_type, fx)?;
+        if let Some(win) = self.windows.get_mut((pid, wid)) {
+            win.ordered = Some(false);
+        }
+        Some(wid)
+    }
+
+    /// Give a window another size where it is. A new size drops its pixels, and the menu bar is laid out again if the window is
+    /// a status item.
+    pub fn resize_window(&mut self, key: WindowKey, size: DesktopSize, fx: &mut Effects) {
+        if let Some(origin) = self.windows.get(key).map(|win| win.rect.origin) {
+            self.shape_window(key, DesktopRect { origin, size }, fx);
+        }
+    }
+
+    /// Give a window a new frame. A new size drops its pixels. A status item stays in its place in the menu bar, which is laid
+    /// out again if the item has another size.
+    pub(crate) fn shape_window(&mut self, key: WindowKey, mut rect: DesktopRect, fx: &mut Effects) {
         let (pid, wid) = key;
-        let win = self.windows.entry(key);
-        if win.rect.size != rect.size {
+        let status = self.status_items.contains(key);
+        let Some(win) = self.windows.get_mut(key) else {
+            return;
+        };
+        let pixels_before = win.pixel_size();
+        let resized = win.rect.size != rect.size;
+        if resized {
             win.backing_size = PixelSize::default();
             self.backings.unmap(key);
+        }
+        if status {
+            rect.origin = win.rect.origin;
         }
         win.rect = rect;
         tracing::info!(
@@ -129,26 +124,49 @@ impl<B: Backings> WindowServer<B> {
             size = %format_args!("{}x{}", rect.size.width, rect.size.height),
             "window shaped"
         );
-        true
+        fx.redraw = true;
+        if status && resized {
+            self.layout_status(Some(key), fx);
+        }
+        self.report_new_size(key, pixels_before, fx);
     }
 
-    /// Move a window.
-    pub(super) fn move_window(&mut self, key: WindowKey, origin: DesktopPoint) -> bool {
+    /// Report a window whose size in pixels is no longer the one it had `before`.
+    pub(super) fn report_new_size(&self, key: WindowKey, before: PixelSize, fx: &mut Effects) {
+        if let Some(size) = self.windows.get(key).map(Window::pixel_size)
+            && size != before
+        {
+            fx.events.push(Event::WindowResized { key, size });
+        }
+    }
+
+    /// Move a window. A status item stays in its place in the menu bar.
+    pub fn move_window(&mut self, key: WindowKey, mut origin: DesktopPoint, fx: &mut Effects) {
         let (pid, wid) = key;
-        self.windows.entry(key).rect.origin = origin;
+        let status = self.status_items.contains(key);
+        let Some(win) = self.windows.get_mut(key) else {
+            return;
+        };
+        if status {
+            origin = win.rect.origin;
+        }
+        win.rect.origin = origin;
+        fx.redraw = true;
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
             pos = %format_args!("({},{})", origin.x, origin.y),
             "window moved"
         );
-        true
     }
 
     /// Title a window.
-    pub(super) fn title_window(&mut self, key: WindowKey, title: String) -> bool {
+    pub fn set_window_title(&mut self, key: WindowKey, title: String, fx: &mut Effects) {
         let (pid, wid) = key;
-        let win = self.windows.entry(key);
+        let Some(win) = self.windows.get_mut(key) else {
+            return;
+        };
+        fx.redraw = true;
         win.title = truncated_title(title);
         tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
         // Mark the extra before its first frame and before AppKit's
@@ -156,11 +174,10 @@ impl<B: Backings> WindowServer<B> {
         if win.title.starts_with("com.apple.menuextra.") {
             self.change_level(key, WindowLevel::Status);
         }
-        true
     }
 
-    /// Set or clear bits of a window's tags.
-    pub(super) fn set_tags(&mut self, key: WindowKey, mask: WindowTags, clear: bool) -> bool {
+    /// Set the bits of `mask` in a window's tags, or clear them.
+    pub fn set_window_tags(&mut self, key: WindowKey, mask: WindowTags, clear: bool) {
         let (pid, wid) = key;
         if let Some(win) = self.windows.get_mut(key) {
             if clear {
@@ -177,7 +194,6 @@ impl<B: Backings> WindowServer<B> {
                 "window tags"
             );
         }
-        false
     }
 
     /// Give a window a role on a display, in place of the window that had it, or give it to none with [`WindowId::NONE`]. It has
@@ -196,16 +212,12 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Remove a window and everything kept about it.
-    pub(super) fn release_window(
-        &mut self,
-        key: WindowKey,
-        status: bool,
-        fx: &mut Effects,
-    ) -> bool {
+    pub fn release_window(&mut self, key: WindowKey, fx: &mut Effects) {
         let (pid, wid) = key;
+        let status = self.status_items.contains(key);
         let front = self.is_active_front(key);
         if let Some(win) = self.windows.remove(key) {
-            fx.report(ChangeKind::WindowReleased {
+            fx.events.push(Event::WindowReleased {
                 key,
                 owner: win.owner,
             });
@@ -221,6 +233,6 @@ impl<B: Backings> WindowServer<B> {
         self.forget_input_focus(key);
         tracing::info!(pid = pid.0, wid = wid.0, "window released");
         self.pass_focus_on(front, fx);
-        true
+        fx.redraw = true;
     }
 }

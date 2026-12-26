@@ -1,16 +1,12 @@
-//! What is read off the screen: the Dock's place, what a window snaps to, screenshots and the window list.
+//! What is read off the screen: the Dock's place, and what a window snaps to.
 
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
-    ConnectionId, Desktop, DesktopRect, DockOrientation, DockReason, Pid, ScreenshotError,
-    ScreenshotFlags, Seq, WindowId, WindowLevel,
+    ConnectionId, Desktop, DesktopRect, DockOrientation, DockReason, WindowId, WindowLevel,
 };
-use sugarplum_protocol::{DockBounds, ServerMessage};
+use sugarplum_protocol::DockBounds;
 
-use crate::{
-    Backings, Effects, ScreenshotRequest, Window, WindowListRequest, WindowServer, screenshot,
-    window_list,
-};
+use crate::{Backings, Window, WindowServer};
 
 /// Where the Dock is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,57 +105,5 @@ impl<B: Backings> WindowServer<B> {
             rects.push(dock);
         }
         Some(rects)
-    }
-
-    /// Ask the caller for a screenshot.
-    pub(super) fn request_screenshot(
-        &self,
-        pid: Pid,
-        seq: Seq,
-        name: String,
-        flags: ScreenshotFlags,
-        fx: &mut Effects,
-    ) -> bool {
-        if screenshot::valid_name(&name) {
-            fx.screenshots.push(ScreenshotRequest {
-                pid,
-                seq,
-                name,
-                flags,
-            });
-        } else {
-            tracing::warn!("screenshot failed name={name:?} error=invalid name");
-            self.reply_screenshot(pid, seq, Err(ScreenshotError::Name), (0, 0), fx);
-        }
-        false
-    }
-
-    /// Ask the caller to write the window list.
-    pub(super) fn request_window_list(
-        &self,
-        pid: Pid,
-        seq: Seq,
-        name: String,
-        fx: &mut Effects,
-    ) -> bool {
-        if window_list::valid_name(&name) {
-            let (list, count) = self.window_list();
-            fx.window_lists.push(WindowListRequest {
-                pid,
-                seq,
-                name,
-                json: list.to_string(),
-                count,
-            });
-        } else {
-            tracing::warn!("window list failed name={name:?} error=invalid name");
-            let reply = ServerMessage::WindowList {
-                seq,
-                result: Err(ScreenshotError::Name),
-                count: 0,
-            };
-            self.notify(pid, reply, fx);
-        }
-        false
     }
 }

@@ -12,8 +12,7 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{
-    Backings, Change, ChangeKind, Config, Effects, Input, WindowKey, WindowListRequest,
-    WindowServer,
+    Backings, Config, Effects, Event, Input, WindowKey, WindowListRequest, WindowServer,
 };
 
 use crate::connection::{Clients, ColorSpaces, MachConnection, StructuralRegion};
@@ -21,12 +20,13 @@ use crate::front_report::FrontReports;
 use crate::memory::Memory;
 use crate::session::{DisplayDescription, SessionState};
 use crate::window::{MachWindow, WindowState};
+use crate::{Delivery, Outgoing, socket};
 
 /// The session's state machine for clients of both protocols: a [`WindowServer`], which knows the windows and speaks the
 /// socket protocol, and the state only Apple's SkyLight clients have, who speak Mach through the relay.
 ///
-/// Every call that changes the session goes through this type, because what the inner server wants to tell a Mach client
-/// is turned into events here. [`MachWindowServer::server`] is for reading.
+/// Every call that changes the session goes through this type, because what it leads to is turned into messages and records
+/// for the clients here. [`MachWindowServer::server`] is for reading.
 pub struct MachWindowServer<B> {
     pub(crate) server: WindowServer<B>,
     /// The user the compositor runs as, which the session dictionary names (`CopySessionClientDictionary`). This crate does
@@ -114,19 +114,7 @@ impl<B: Backings> MachWindowServer<B> {
         header: Header,
         message: ClientMessage,
         payload: &[u8],
-    ) -> Effects {
-        let mut fx = self.handle_message(client, header, message, payload);
-        self.route_mach(&mut fx);
-        fx
-    }
-
-    fn handle_message(
-        &mut self,
-        client: ConnectionId,
-        header: Header,
-        message: ClientMessage,
-        payload: &[u8],
-    ) -> Effects {
+    ) -> Outgoing {
         if let ClientMessage::Present = message {
             return self.attach_presenter(client, header);
         }
@@ -148,22 +136,17 @@ impl<B: Backings> MachWindowServer<B> {
             return self.mach_request(client, header, port, msgh_id, payload);
         }
         // Every other message is the socket protocol's.
-        let mut fx = self.server.handle(client, header, message, payload);
-        self.settle(&mut fx);
+        let mut fx = Outgoing::default();
+        self.change(&mut fx, |server, effects| {
+            *effects = server.handle(client, header, message, payload);
+        });
         fx
     }
 
     /// Remove a client and its windows.
-    pub fn disconnect(&mut self, client: ConnectionId) -> Effects {
-        let mut released = Vec::new();
-        self.front_report_client_left(client, &mut released);
-        let mut fx = self.disconnect_client(client);
-        fx.deliveries.splice(0..0, released);
-        self.route_mach(&mut fx);
-        fx
-    }
-
-    fn disconnect_client(&mut self, client: ConnectionId) -> Effects {
+    pub fn disconnect(&mut self, client: ConnectionId) -> Outgoing {
+        let mut fx = Outgoing::default();
+        self.front_report_client_left(client, &mut fx.deliveries);
         self.memory.forget(client);
         if let Some(presenting) = self.presenters.remove(&client) {
             self.client_backing_presenter_left(presenting);
@@ -182,23 +165,26 @@ impl<B: Backings> MachWindowServer<B> {
                 self.presenters.retain(|_, presenting| *presenting != pid);
             }
         }
-        let mut fx = self.server.disconnect(client);
         // The windows' memory objects go with their connection's socket, so the relay is not told to destroy them.
-        self.settle_with(&mut fx, |_, _, (pid, wid), _, fx| {
+        let released = |_: &mut Self, _, (pid, wid), _, fx: &mut Outgoing| {
             if let Some(presenter) = presenter {
                 fx.send(presenter, pid, ServerMessage::WindowGone { wid });
             }
+        };
+        self.change_with(&mut fx, released, |server, effects| {
+            *effects = server.disconnect(client);
         });
         fx
     }
 
     /// Route input that happened at `timestamp`.
-    pub fn input(&mut self, input: Input, timestamp: HostTime) -> Effects {
+    pub fn input(&mut self, input: Input, timestamp: HostTime) -> Outgoing {
         self.clock = self.clock.max(timestamp);
-        let mut fx = self.server.input(input, timestamp);
-        self.settle(&mut fx);
+        let mut fx = Outgoing::default();
+        self.change(&mut fx, |server, effects| {
+            *effects = server.input(input, timestamp);
+        });
         self.write_cursor_location(&mut fx);
-        self.route_mach(&mut fx);
         fx
     }
 
@@ -209,8 +195,12 @@ impl<B: Backings> MachWindowServer<B> {
         seq: Seq,
         result: Result<(), ScreenshotError>,
         size: (u32, u32),
-    ) -> Effects {
-        self.server.complete_screenshot(pid, seq, result, size)
+    ) -> Outgoing {
+        let mut fx = Outgoing::default();
+        self.change(&mut fx, |server, effects| {
+            *effects = server.complete_screenshot(pid, seq, result, size);
+        });
+        fx
     }
 
     /// Answer a window list request.
@@ -218,8 +208,12 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         request: &WindowListRequest,
         result: Result<(), ScreenshotError>,
-    ) -> Effects {
-        self.server.complete_window_list(request, result)
+    ) -> Outgoing {
+        let mut fx = Outgoing::default();
+        self.change(&mut fx, |server, effects| {
+            *effects = server.complete_window_list(request, result);
+        });
+        fx
     }
 
     /// Move the fades to `now`, as [`WindowServer::tick`] does. Returns whether anything changed.
@@ -271,59 +265,82 @@ impl<B: Backings> MachWindowServer<B> {
         self.presenters.contains_key(&client)
     }
 
-    /// Change the shared state as an accepted message says ([`WindowServer::apply`]), and what this layer keeps with it.
-    /// Returns whether the screen changed.
-    pub(crate) fn apply(
+    /// Change the session: call the inner server, then act on what that led to, event by event. Every call that has events
+    /// goes through here, as this makes the [`Effects`] such a call needs, so that a client has what follows from its request
+    /// by the time it is answered.
+    pub(crate) fn change<R>(
         &mut self,
-        pid: Pid,
-        seq: Seq,
-        message: ClientMessage,
-        fx: &mut Effects,
-    ) -> bool {
-        let changed = self.server.apply(pid, seq, message, fx);
-        self.settle(fx);
-        changed
+        fx: &mut Outgoing,
+        call: impl FnOnce(&mut WindowServer<B>, &mut Effects) -> R,
+    ) -> R {
+        self.change_with(fx, Self::window_released, call)
     }
 
-    /// Act on what a call of the inner server changed. This comes after every such call and before a reply is built, so the
-    /// client has what follows from its request by the time it is answered.
-    pub(crate) fn settle(&mut self, fx: &mut Effects) {
-        self.settle_with(fx, Self::window_released);
-    }
-
-    /// [`Self::settle`], with what to do for a window that is gone: `released` gets what was kept for it, its key and its
-    /// owner. Messages about a change go among the deliveries where the change happened.
-    fn settle_with(
+    /// [`Self::change`], with what to do for a window that is gone: `released` gets what was kept for it, its key and its
+    /// owner.
+    fn change_with<R>(
         &mut self,
-        fx: &mut Effects,
-        mut released: impl FnMut(&mut Self, Option<WindowState>, WindowKey, ConnectionId, &mut Effects),
-    ) {
-        if fx.changes.is_empty() {
-            return;
-        }
-        let changes = std::mem::take(&mut fx.changes);
-        let mut deliveries = std::mem::take(&mut fx.deliveries).into_iter();
-        let mut passed = 0;
-        for Change { position, kind } in changes {
-            let before = position.saturating_sub(passed);
-            fx.deliveries.extend(deliveries.by_ref().take(before));
-            passed += before;
-            match kind {
-                ChangeKind::WindowResized { key, size } => {
-                    self.client_backing_resized(key, size, fx);
+        fx: &mut Outgoing,
+        mut released: impl FnMut(&mut Self, Option<WindowState>, WindowKey, ConnectionId, &mut Outgoing),
+        call: impl FnOnce(&mut WindowServer<B>, &mut Effects) -> R,
+    ) -> R {
+        let mut effects = Effects::default();
+        let result = call(&mut self.server, &mut effects);
+        let Effects {
+            mut events,
+            redraw,
+            moved,
+            hotkey,
+        } = effects;
+        fx.redraw |= redraw;
+        fx.moved |= moved;
+        fx.hotkey = hotkey.or(fx.hotkey);
+        // Big Sur tells of every item a call shows or hides before it tells where any of them is.
+        events.sort_by_key(|event| !matches!(event, Event::StatusItemShown { .. }));
+        for event in events {
+            match event {
+                Event::Input { to, pid, event } if self.clients.is_mach(to) => {
+                    self.queue_input(to, pid, &event, &mut fx.deliveries);
                 }
-                ChangeKind::WindowReleased { key, owner } => {
+                Event::Input { to, pid, event } => socket::send_input(fx, to, pid, &event),
+                Event::AppActivation { to, pid, active } if self.clients.is_mach(to) => {
+                    self.queue_activation(to, pid, active, &mut fx.deliveries);
+                }
+                Event::AppActivation { to, pid, active } => {
+                    socket::send_activation(fx, to, pid, active);
+                }
+                Event::StatusItemShown { key, owner, shown } => {
+                    self.status_item_shown(key, owner, shown, fx);
+                }
+                Event::StatusItemPlaced { key, owner, rect } if self.clients.is_mach(owner) => {
+                    self.queue_window_moved(key, owner, rect, &mut fx.deliveries);
+                }
+                Event::StatusItemPlaced { key, owner, rect } => {
+                    socket::send_status_frame(fx, owner, key, rect);
+                }
+                Event::KeyFocus(notice) => self.key_focus_changed(notice, fx),
+                Event::WindowResized { key, size } => self.client_backing_resized(key, size, fx),
+                Event::WindowReleased { key, owner } => {
                     let state = self.windows.remove(&key);
                     released(self, state, key, owner, fx);
                 }
-                ChangeKind::ProcessLeft(pid) => self.drop_pages(pid, fx),
-                ChangeKind::KeyFocus(notice) => self.key_focus_changed(notice, fx),
-                ChangeKind::StatusItemShown { key, owner, shown } => {
-                    self.status_item_shown(key, owner, shown, fx);
-                }
+                Event::ProcessLeft(pid) => self.drop_pages(pid, fx),
+                Event::Message {
+                    to,
+                    pid,
+                    message,
+                    payload,
+                } => fx.deliveries.push(Delivery {
+                    to,
+                    pid,
+                    message,
+                    payload,
+                }),
+                Event::Screenshot(request) => fx.screenshots.push(request),
+                Event::WindowList(request) => fx.window_lists.push(request),
             }
         }
-        fx.deliveries.extend(deliveries);
+        result
     }
 
     /// A window's client released it: its memory objects and structural regions go, and its presenter is told.
@@ -332,7 +349,7 @@ impl<B: Backings> MachWindowServer<B> {
         state: Option<WindowState>,
         key: WindowKey,
         owner: ConnectionId,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let (pid, wid) = key;
         if let Some(state) = state {

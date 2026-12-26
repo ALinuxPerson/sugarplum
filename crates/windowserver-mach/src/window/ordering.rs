@@ -1,5 +1,5 @@
-//! Apple's routines that order and find windows. They end in the functions that the socket protocol and the pointer use, so
-//! there is one order and one answer to which window is at a point.
+//! Apple's routines that order and find windows. They end in the functions that the pointer uses too, so there is one order
+//! and one answer to which window is at a point.
 
 use sugarplum_mig::connection::array_reply;
 use sugarplum_mig::message::status_reply;
@@ -11,21 +11,20 @@ use sugarplum_mig::window::{
 use sugarplum_models::{
     ConnectionId, DesktopPoint, OrderMode, OrderPlace, Pid, ReturnCode, WindowId,
 };
-use sugarplum_protocol::ClientMessage;
-use sugarplum_windowserver_base::{Backings, Effects, HitStart};
+use sugarplum_windowserver_base::{Backings, HitStart};
 
-use crate::MachWindowServer;
 use crate::request::{Answer, reply};
+use crate::{MachWindowServer, Outgoing};
 
 impl<B: Backings> MachWindowServer<B> {
-    /// `OrderWindow`, as the socket path's `Order`. Only the owner of a window may order it: Apple's server asks for a right
+    /// `OrderWindow`. Only the owner of a window may order it: Apple's server asks for a right
     /// on the window, which here only its owner has.
     pub(super) fn order_window(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         request: OrderWindow,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let OrderWindow {
             wid,
@@ -35,12 +34,9 @@ impl<B: Backings> MachWindowServer<B> {
         let status = if !self.server.may_change_window(client, pid, wid) {
             ReturnCode::CG_FAILURE
         } else if let OrderMode::Place(place) = mode {
-            let message = ClientMessage::Order {
-                wid,
-                place,
-                relative_to: relative,
-            };
-            self.apply_request(pid, message, fx);
+            self.change(fx, |server, effects| {
+                server.order_window((pid, wid), place, relative, effects);
+            });
             ReturnCode::SUCCESS
         } else {
             ReturnCode::CG_ILLEGAL_ARGUMENT
@@ -56,20 +52,15 @@ impl<B: Backings> MachWindowServer<B> {
         reply(status_reply(OrderWindow::ID, status))
     }
 
-    /// `AddWindowToWindowOrderingGroup`, as the socket path's `AddToOrderingGroup`, which refuses a parent of another connection
-    /// and one that is attached to the window itself. The client hears nothing of it: the message has no reply.
+    /// `AddWindowToWindowOrderingGroup`. A parent of another connection and one that is attached to the window itself are refused.
+    /// The client hears nothing of it: the message has no reply.
     pub(super) fn add_to_ordering_group(
         &mut self,
         pid: Pid,
         request: AddWindowToWindowOrderingGroup,
-        fx: &mut Effects,
     ) -> Answer {
-        let message = ClientMessage::AddToOrderingGroup {
-            parent: request.parent,
-            child: request.wid,
-            ordering: request.ordering,
-        };
-        self.apply_request(pid, message, fx);
+        self.server
+            .add_to_ordering_group((pid, request.wid), request.parent, request.ordering);
         reply(done::<AddWindowToWindowOrderingGroup>())
     }
 

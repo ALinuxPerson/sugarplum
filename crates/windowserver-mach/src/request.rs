@@ -13,10 +13,11 @@ use sugarplum_mig::session::{InitialEnableOfDisplayUpdates, StatusReply};
 use sugarplum_mig::window::{WordsReply, WordsRoutine};
 use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
 use sugarplum_protocol::{Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Delivery, Effects};
+use sugarplum_windowserver_base::Backings;
 
 use crate::{
-    MachWindowServer, backing, connection, handshake, session, spaces, status_bar, window,
+    Delivery, MachWindowServer, Outgoing, backing, connection, handshake, session, spaces,
+    status_bar, window,
 };
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
@@ -107,8 +108,8 @@ impl<B: Backings> MachWindowServer<B> {
         port: PortKind,
         msgh_id: MessageId,
         payload: &[u8],
-    ) -> Effects {
-        let mut fx = Effects::default();
+    ) -> Outgoing {
+        let mut fx = Outgoing::default();
         // An id whose reply id overflows is no routine and gets no reply (none can be built).
         if msgh_id.checked_reply().is_none() {
             tracing::debug!(
@@ -125,7 +126,6 @@ impl<B: Backings> MachWindowServer<B> {
             self.front_reports.note_relay(client);
         }
         let answer = self.mach_answer(client, header.pid, port, msgh_id, payload, &mut fx);
-        self.settle(&mut fx);
         let reply = match answer {
             Ok(Some(reply)) => reply,
             Ok(None) => return fx,
@@ -153,7 +153,7 @@ impl<B: Backings> MachWindowServer<B> {
         port: PortKind,
         msgh_id: MessageId,
         payload: &[u8],
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let call = request::decode(port, msgh_id, payload).map_err(|rejection| {
             match rejection {
@@ -337,7 +337,7 @@ pub(crate) mod tests {
         who: Header,
         port: PortKind,
         payload: &[u8],
-    ) -> Effects {
+    ) -> Outgoing {
         let id = Message::parse(payload).unwrap().header.id;
         let message = ClientMessage::MachRequest {
             port,

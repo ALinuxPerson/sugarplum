@@ -3,15 +3,14 @@
 use sugarplum_models::{
     ConnectionId, FrontOptions, KeyFocusId, KeyFocusOptions, MouseButton, WindowLevel, WindowTags,
 };
-use sugarplum_protocol::ClientMessage;
 use sugarplum_windowserver_base::KeyFocusEvent::{
     self, Displaced, Returned, Taken, TypingGained, TypingLost,
 };
-use sugarplum_windowserver_base::{ChangeKind, Effects, Input, KeyFocusHolder};
+use sugarplum_windowserver_base::{Effects, Event, Input, KeyFocusHolder};
 
 use crate::support::{
     Client, Server, add_window_quietly, at, connect, events_to, inputs, key_event, left,
-    move_pointer, rect, request_front, send, two_apps,
+    move_pointer, rect, request_front, two_apps,
 };
 
 /// What Control Center sends for a click on one of its items.
@@ -33,10 +32,10 @@ const fn taker(client: Client) -> KeyFocusHolder {
 
 /// The notices in `fx`: whom to tell, what, who has it now and whether the typing focus goes with it.
 fn notices(fx: &Effects) -> Vec<(KeyFocusHolder, KeyFocusEvent, KeyFocusHolder, bool)> {
-    fx.changes
+    fx.events
         .iter()
-        .filter_map(|change| match change.kind {
-            ChangeKind::KeyFocus(notice) => {
+        .filter_map(|event| match event {
+            Event::KeyFocus(notice) => {
                 Some((notice.to, notice.event, notice.holder, notice.typing))
             }
             _ => None,
@@ -74,8 +73,8 @@ fn typed(server: &mut Server) -> Vec<ConnectionId> {
 /// The front app, and two others that take keys.
 fn three_apps() -> (Server, Client, Client, Client) {
     let (mut server, _, app, _, _) = two_apps();
-    let (first, _) = connect(&mut server, 30);
-    let (second, _) = connect(&mut server, 40);
+    let first = connect(&mut server, 30);
+    let second = connect(&mut server, 40);
     (server, app, first, second)
 }
 
@@ -230,13 +229,9 @@ fn a_connection_that_closes_releases_what_it_took() {
 fn a_new_front_app_takes_the_keys_back_unless_the_head_persists() {
     let (mut server, app, first, second) = three_apps();
     let activate = |server: &mut Server, client: Client| {
-        send(
-            server,
-            client,
-            request_front(client.pid, FrontOptions::empty()),
-        )
+        request_front(server, client, client.pid, FrontOptions::empty())
     };
-    let (other, _) = connect(&mut server, 10);
+    let other = connect(&mut server, 10);
     let _ = take(&mut server, first, RESUMES);
     let _ = take(&mut server, second, RESUMES);
     let fx = activate(&mut server, other);
@@ -269,7 +264,7 @@ fn a_new_front_app_takes_the_keys_back_unless_the_head_persists() {
 #[test]
 fn a_left_press_in_another_processs_window_ends_it() {
     let (mut server, _, app, _, _) = two_apps();
-    let (extra, _) = connect(&mut server, 30);
+    let extra = connect(&mut server, 30);
     let level = WindowLevel::PopUpMenu;
     let _ = add_window_quietly(&mut server, extra, "menu", level, rect(600, 100, 50, 50));
     let press = |server: &mut Server, x, button: MouseButton| {
@@ -308,14 +303,9 @@ fn a_press_in_a_window_that_does_not_activate_leaves_the_keys() {
         WindowTags::AVOIDS_ACTIVATION,
         WindowTags::PREVENTS_ACTIVATION,
     ] {
-        let (mut server, _, app, _, window) = two_apps();
-        let (extra, _) = connect(&mut server, 30);
-        let tags = ClientMessage::WindowTags {
-            wid: window.1,
-            mask: tag,
-            clear: false,
-        };
-        let _ = send(&mut server, app, tags);
+        let (mut server, _, _, _, window) = two_apps();
+        let extra = connect(&mut server, 30);
+        server.set_window_tags(window, tag, false);
         let _ = take(&mut server, extra, RESUMES);
         let _ = move_pointer(&mut server, 250, 120, at(1));
         assert_eq!(notices(&server.input(left(true), at(2))), []);
@@ -346,16 +336,11 @@ fn a_keys_release_goes_where_its_press_went() {
 #[test]
 fn a_taker_goes_before_a_clicked_panel_that_has_the_keys() {
     let (mut server, _, app, _, window) = two_apps();
-    let (panel, _) = connect(&mut server, 30);
-    let (extra, _) = connect(&mut server, 40);
+    let panel = connect(&mut server, 30);
+    let extra = connect(&mut server, 40);
     let level = WindowLevel::Floating;
     let key = add_window_quietly(&mut server, panel, "panel", level, rect(600, 100, 50, 50));
-    let tags = ClientMessage::WindowTags {
-        wid: key.1,
-        mask: WindowTags::PREVENTS_ACTIVATION,
-        clear: false,
-    };
-    let _ = send(&mut server, panel, tags);
+    server.set_window_tags(key, WindowTags::PREVENTS_ACTIVATION, false);
     let _ = move_pointer(&mut server, 620, 120, at(1));
     let _ = server.input(left(true), at(2));
     let _ = server.input(left(false), at(3));

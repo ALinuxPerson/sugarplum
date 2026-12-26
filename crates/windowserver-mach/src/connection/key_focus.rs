@@ -9,14 +9,12 @@ use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::done;
 use sugarplum_models::{ConnectionId, KeyFocusId, ProcessSerialNumber, ReturnCode};
-use sugarplum_windowserver_base::{
-    Backings, Effects, KeyFocusEvent, KeyFocusHolder, KeyFocusNotice,
-};
+use sugarplum_windowserver_base::{Backings, KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
 
 use super::MachConnection;
-use crate::MachWindowServer;
 use crate::limits::MAX_KEY_FOCUS_PER_CONNECTION;
 use crate::request::{Answer, reply};
+use crate::{MachWindowServer, Outgoing};
 
 impl<B: Backings> MachWindowServer<B> {
     /// `StealKeyFocusReturningID`.
@@ -24,7 +22,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         request: StealKeyFocusReturningID,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Vec<u8> {
         let refuse = |code| status_reply(StealKeyFocusReturningID::ID, code);
         if self.application_of(client).is_none() {
@@ -40,10 +38,12 @@ impl<B: Backings> MachWindowServer<B> {
             );
             return refuse(ReturnCode::CG_FAILURE);
         }
-        let Some(id) = self.server.take_key_focus(client, request.options, fx) else {
+        let taken = self.change(fx, |server, effects| {
+            server.take_key_focus(client, request.options, effects)
+        });
+        let Some(id) = taken else {
             return refuse(ReturnCode::CG_INVALID_OPERATION);
         };
-        self.settle(fx);
         ReplyMessage::encode(&StealKeyFocusReturningIDReply { id })
     }
 
@@ -53,7 +53,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         request: ReleaseKeyFocusWithID,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Vec<u8> {
         let refuse = |code| status_reply(ReleaseKeyFocusWithID::ID, code);
         if self.application_of(client).is_none() {
@@ -62,10 +62,12 @@ impl<B: Backings> MachWindowServer<B> {
         if request.id == KeyFocusId(0) {
             return refuse(ReturnCode::PARAM_ERR);
         }
-        if !self.server.release_key_focus(client, request.id, fx) {
+        let released = self.change(fx, |server, effects| {
+            server.release_key_focus(client, request.id, effects)
+        });
+        if !released {
             return refuse(ReturnCode::CG_INVALID_OPERATION);
         }
-        self.settle(fx);
         done::<ReleaseKeyFocusWithID>()
     }
 
@@ -83,7 +85,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// Tell a connection what a change of the key focus is for it, if it asked for that with `SetNotifications`. One that only
     /// asked to hear of the typing focus is told that instead.
-    pub(crate) fn key_focus_changed(&mut self, notice: KeyFocusNotice, fx: &mut Effects) {
+    pub(crate) fn key_focus_changed(&mut self, notice: KeyFocusNotice, fx: &mut Outgoing) {
         let receiver = match notice.to {
             KeyFocusHolder::Connection(to) => self.server.pid_of(to).map(|pid| (to, pid)),
             KeyFocusHolder::FrontApp(front) => front

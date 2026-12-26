@@ -22,15 +22,15 @@ use sugarplum_models::{
     ConnectionId, MemoryAccess, Pid, PixelScale, PixelSize, PortHandle, ReturnCode, Seq, Stride,
     WindowId, WindowLocal,
 };
-use sugarplum_windowserver_base::{Backings, Effects, Window, WindowKey};
+use sugarplum_windowserver_base::{Backings, Window, WindowKey};
 
-use crate::MachWindowServer;
 use crate::limits::{
     MAX_BACKING_BYTES_PER_CONNECTION, MAX_BACKING_BYTES_PER_WINDOW,
     MAX_BACKING_READS_PER_CONNECTION,
 };
 use crate::memory::BackingRead;
 use crate::request::{Answer, Outcome};
+use crate::{MachWindowServer, Outgoing};
 
 /// The size of an info page, and the unit a pixel object's size is rounded up to.
 const PAGE_SIZE: u32 = 0x1000;
@@ -123,7 +123,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         call: BackingCall,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         match call {
             BackingCall::Synchronize(request) => {
@@ -168,7 +168,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         wid: WindowId,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let id = sugarplum_mig::backing::GetWindowBackingInfo::ID;
         let failure = Ok(Some(status_reply(id, ReturnCode::CG_FAILURE)));
@@ -203,7 +203,7 @@ impl<B: Backings> MachWindowServer<B> {
         owner: ConnectionId,
         info: PortHandle,
         generation: BackingGeneration,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         #[expect(
             clippy::disallowed_methods,
@@ -219,7 +219,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         wid: WindowId,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let id = sugarplum_mig::backing::GetWindowBackingPort::ID;
         let failure = Ok(Some(status_reply(id, ReturnCode::CG_FAILURE)));
@@ -293,7 +293,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         request: &FlushRegion,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let wid = request.wid;
         let Some(win) = self.owned_window(client, (pid, wid)) else {
@@ -337,7 +337,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         key: WindowKey,
         rows: Range<u32>,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let backing = self.client_backing(key);
         let Some(pixels) = backing.pixels else {
@@ -362,8 +362,8 @@ impl<B: Backings> MachWindowServer<B> {
         token: Seq,
         ok: bool,
         bytes: &[u8],
-    ) -> Effects {
-        let mut fx = Effects::default();
+    ) -> Outgoing {
+        let mut fx = Outgoing::default();
         let Some(read) = self.memory.answered(client, token) else {
             peer_warn!(
                 self,
@@ -394,7 +394,7 @@ impl<B: Backings> MachWindowServer<B> {
         read: BackingRead,
         ok: bool,
         bytes: &[u8],
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let BackingRead {
             key,
@@ -461,7 +461,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         key: WindowKey,
         size: PixelSize,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let Some(state) = self.windows.get_mut(&key) else {
             return;
@@ -506,7 +506,7 @@ impl<B: Backings> MachWindowServer<B> {
         key: WindowKey,
         owner: ConnectionId,
         backing: &ClientBacking,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         for object in [backing.info, backing.pixels].into_iter().flatten() {
             self.memory_destroy(owner, object, fx);

@@ -3,21 +3,23 @@
 use sugarplum_mig::menu_bar::SetMenuBars;
 use sugarplum_mig::window::done;
 use sugarplum_models::{ConnectionId, Pid};
-use sugarplum_windowserver_base::{Backings, Effects};
+use sugarplum_windowserver_base::Backings;
 
-use crate::MachWindowServer;
 use crate::request::{Answer, reply};
+use crate::{MachWindowServer, Outgoing};
 
 impl<B: Backings> MachWindowServer<B> {
-    /// `SetMenuBars`, as the socket path's `MenuBars`.
+    /// `SetMenuBars`.
     pub(super) fn set_menu_bars(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         request: &SetMenuBars,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
-        fx.redraw |= self.server.set_menu_bar(client, pid, request.record(), fx);
+        self.change(fx, |server, effects| {
+            server.set_menu_bar(client, pid, request.record(), effects);
+        });
         reply(done::<SetMenuBars>())
     }
 }

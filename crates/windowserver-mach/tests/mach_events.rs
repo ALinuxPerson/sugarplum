@@ -26,8 +26,8 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::mach::FrontAppOutcome;
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
-use sugarplum_windowserver_mach::{FRONT_REPORT_TIMEOUT, MachWindowServer};
+use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
+use sugarplum_windowserver_mach::{FRONT_REPORT_TIMEOUT, MachWindowServer, Outgoing};
 
 /// The event port handle of every test client, and its connections' pids.
 const EVENT_PORT: PortHandle = PortHandle(3);
@@ -84,7 +84,7 @@ impl Rig {
         }
     }
 
-    fn send(&mut self, client: ConnectionId, pid: u32, port: PortKind, payload: &[u8]) -> Effects {
+    fn send(&mut self, client: ConnectionId, pid: u32, port: PortKind, payload: &[u8]) -> Outgoing {
         self.token += 1;
         let id = Message::parse(payload).unwrap().header.id;
         let message = ClientMessage::MachRequest {
@@ -203,7 +203,7 @@ impl Rig {
     }
 
     /// `GetPortStreamOutofline`: the records the reply carries, and what else the call did.
-    fn fetch(&mut self, app: &App) -> (Vec<StreamRecord>, Effects) {
+    fn fetch(&mut self, app: &App) -> (Vec<StreamRecord>, Outgoing) {
         let fx = self.send(
             app.client,
             app.pid,
@@ -265,12 +265,12 @@ impl Rig {
         down.clone()
     }
 
-    fn input(&mut self, input: Input, since_start: Duration) -> Effects {
+    fn input(&mut self, input: Input, since_start: Duration) -> Outgoing {
         self.server.input(input, HostTime::new(since_start))
     }
 }
 
-fn reply(fx: &Effects) -> Vec<u8> {
+fn reply(fx: &Outgoing) -> Vec<u8> {
     let replies: Vec<_> = fx
         .deliveries
         .iter()
@@ -290,7 +290,7 @@ fn word(reply: &[u8], at: usize) -> u32 {
     )
 }
 
-fn wakes(fx: &Effects, to: ConnectionId) -> usize {
+fn wakes(fx: &Outgoing, to: ConnectionId) -> usize {
     fx.deliveries
         .iter()
         .filter(|d| {
@@ -1216,7 +1216,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
 }
 
 /// `SetFrontProcess` of the app registered under `psn`, by itself.
-fn set_front(rig: &mut Rig, app: &App, psn: u32) -> Effects {
+fn set_front(rig: &mut Rig, app: &App, psn: u32) -> Outgoing {
     let front = SetFrontProcess {
         psn: ProcessSerialNumber { high: 0, low: psn },
         options: Word(0),
@@ -1239,7 +1239,7 @@ fn relay(rig: &mut Rig) -> ConnectionId {
 }
 
 /// The front app reports in `fx`: who gets each, the serial number and the token.
-fn reports(fx: &Effects) -> Vec<(ConnectionId, u32, Seq)> {
+fn reports(fx: &Outgoing) -> Vec<(ConnectionId, u32, Seq)> {
     fx.deliveries
         .iter()
         .filter_map(|d| match d.message {
@@ -1250,7 +1250,7 @@ fn reports(fx: &Effects) -> Vec<(ConnectionId, u32, Seq)> {
 }
 
 /// The relay's answer to a front app report.
-fn answer(rig: &mut Rig, relay: ConnectionId, token: Seq, outcome: FrontAppOutcome) -> Effects {
+fn answer(rig: &mut Rig, relay: ConnectionId, token: Seq, outcome: FrontAppOutcome) -> Outgoing {
     let header = Header {
         pid: Pid::default(),
         seq: token,

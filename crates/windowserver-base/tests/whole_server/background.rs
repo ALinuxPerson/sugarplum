@@ -1,42 +1,19 @@
 //! Events a client asks for with a background shape or mask, wherever the pointer is.
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopRect, EventMask, MouseButton, Seq, WindowId, WindowLevel,
-    WindowPoint,
+    ConnectionId, DesktopPoint, EventMask, MouseButton, WindowId, WindowLevel, WindowPoint,
 };
-use sugarplum_protocol::{ClientMessage, Header, InputAction};
-use sugarplum_windowserver_base::{Effects, Input};
+use sugarplum_windowserver_base::{Effects, Input, InputAction};
 
 use crate::support::{
-    Client, Server, TRACKING_MASK, add_window, at, connect, events_to, exchange, inputs, left,
-    move_pointer, rect, server, set_background_mask,
+    TRACKING_MASK, add_window, at, connect, events_to, inputs, left, move_pointer, rect, server,
+    set_background, set_background_mask,
 };
 
 /// The mask of an app that asks only for the pointer entering and leaving its shape.
-const CROSSINGS: EventMask = EventMask::MOUSE_ENTERED.union(EventMask::MOUSE_EXITED);
+pub(crate) const CROSSINGS: EventMask = EventMask::MOUSE_ENTERED.union(EventMask::MOUSE_EXITED);
 
-/// Set an app's background events, as SkyLight does.
-fn set_background(
-    server: &mut Server,
-    client: Client,
-    mask: EventMask,
-    rects: &[DesktopRect],
-) -> Effects {
-    let payload = sugarplum_protocol::background::encode(rects);
-    let message = ClientMessage::BackgroundEvents {
-        cid: ConnectionId(7),
-        mask,
-        keep_shape: false,
-        len: payload.len() as u32,
-    };
-    let header = Header {
-        pid: client.pid,
-        seq: Seq::default(),
-    };
-    server.handle(client.id, header, message, &payload)
-}
-
-fn actions(fx: &Effects, to: ConnectionId) -> Vec<(InputAction, WindowId)> {
+pub(crate) fn actions(fx: &Effects, to: ConnectionId) -> Vec<(InputAction, WindowId)> {
     inputs(fx)
         .into_iter()
         .filter(|&(recipient, _)| recipient == to)
@@ -47,10 +24,10 @@ fn actions(fx: &Effects, to: ConnectionId) -> Vec<(InputAction, WindowId)> {
 #[test]
 fn background_shapes_send_entered_and_exited_as_the_pointer_crosses() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(500, 500));
     let hot = rect(200, 0, 50, 50);
-    let _ = set_background(&mut server, app, CROSSINGS, &[hot]);
+    let _ = set_background(&mut server, app, CROSSINGS, Some(&[hot]));
 
     let entered = move_pointer(&mut server, 210, 10, at(1));
     assert_eq!(
@@ -70,7 +47,7 @@ fn background_shapes_send_entered_and_exited_as_the_pointer_crosses() {
 #[test]
 fn background_masks_choose_the_events_delivered() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(500, 500));
     let hot = rect(200, 0, 50, 50);
     // Only moves and left button presses.
@@ -78,7 +55,7 @@ fn background_masks_choose_the_events_delivered() {
         &mut server,
         app,
         EventMask::MOUSE_MOVED | EventMask::LEFT_MOUSE_DOWN,
-        &[hot],
+        Some(&[hot]),
     );
     assert!(!inputs(&move_pointer(&mut server, 210, 10, at(1))).is_empty());
     let moved = move_pointer(&mut server, 211, 10, at(2));
@@ -109,7 +86,7 @@ fn background_masks_choose_the_events_delivered() {
 #[test]
 fn a_background_release_reaches_the_app_that_got_the_press_after_the_pointer_left() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(500, 500));
     let hot = rect(200, 0, 50, 50);
     // Left presses and releases.
@@ -117,7 +94,7 @@ fn a_background_release_reaches_the_app_that_got_the_press_after_the_pointer_lef
         &mut server,
         app,
         EventMask::LEFT_MOUSE_DOWN | EventMask::LEFT_MOUSE_UP,
-        &[hot],
+        Some(&[hot]),
     );
     let _ = move_pointer(&mut server, 210, 10, at(1));
     let press = |down| Input::Button {
@@ -145,7 +122,7 @@ fn a_background_release_reaches_the_app_that_got_the_press_after_the_pointer_lef
 #[test]
 fn a_window_owner_gets_each_event_once() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     let key = add_window(
         &mut server,
         app,
@@ -158,7 +135,7 @@ fn a_window_owner_gets_each_event_once() {
         &mut server,
         app,
         CROSSINGS | EventMask::MOUSE_MOVED,
-        &[rect(200, 100, 100, 100)],
+        Some(&[rect(200, 100, 100, 100)]),
     );
     let entered = move_pointer(&mut server, 210, 110, at(1));
     assert_eq!(
@@ -170,37 +147,13 @@ fn a_window_owner_gets_each_event_once() {
 }
 
 #[test]
-fn a_mask_alone_keeps_the_shape_and_is_read_back() {
+fn a_mask_alone_keeps_the_shape() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(500, 500));
-    let mask = |server: &mut Server| {
-        exchange(
-            server,
-            app,
-            ClientMessage::BackgroundMask {
-                cid: ConnectionId(7),
-            },
-        )
-        .body::<sugarplum_protocol::BackgroundMask>()
-        .expect("mask")
-        .mask
-    };
-    assert_eq!(mask(&mut server).bits(), 0);
-    let _ = set_background(&mut server, app, CROSSINGS, &[rect(200, 0, 50, 50)]);
-    assert_eq!(mask(&mut server).bits(), 0x300);
-    let header = Header {
-        pid: app.pid,
-        seq: Seq::default(),
-    };
-    let keep = ClientMessage::BackgroundEvents {
-        cid: ConnectionId(7),
-        mask: CROSSINGS | EventMask::MOUSE_MOVED,
-        keep_shape: true,
-        len: 0,
-    };
-    let _ = server.handle(app.id, header, keep, &[]);
-    assert_eq!(mask(&mut server).bits(), 0x320);
+    let hot = rect(200, 0, 50, 50);
+    let _ = set_background(&mut server, app, CROSSINGS, Some(&[hot]));
+    let _ = set_background_mask(&mut server, app, CROSSINGS | EventMask::MOUSE_MOVED);
     let entered = move_pointer(&mut server, 210, 10, at(1));
     assert_eq!(
         actions(&entered, app.id),
@@ -214,17 +167,25 @@ fn a_mask_alone_keeps_the_shape_and_is_read_back() {
 #[test]
 fn a_shape_set_under_the_pointer_enters_at_once_and_zero_clears() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(210, 10));
     let hot = rect(200, 0, 50, 50);
-    let set = set_background(&mut server, app, CROSSINGS, &[hot]);
+    let set = set_background(&mut server, app, CROSSINGS, Some(&[hot]));
     assert_eq!(
         actions(&set, app.id),
         [(InputAction::Entered, WindowId::NONE)]
     );
     // Setting the same shape again is not a new crossing.
-    assert!(inputs(&set_background(&mut server, app, CROSSINGS, &[hot])).is_empty());
-    assert!(inputs(&set_background(&mut server, app, EventMask::empty(), &[])).is_empty());
+    assert!(inputs(&set_background(&mut server, app, CROSSINGS, Some(&[hot]))).is_empty());
+    assert!(
+        inputs(&set_background(
+            &mut server,
+            app,
+            EventMask::empty(),
+            Some(&[])
+        ))
+        .is_empty()
+    );
     assert!(inputs(&move_pointer(&mut server, 500, 500, at(1))).is_empty());
     assert!(inputs(&move_pointer(&mut server, 210, 10, at(2))).is_empty());
 }
@@ -232,9 +193,9 @@ fn a_shape_set_under_the_pointer_enters_at_once_and_zero_clears() {
 #[test]
 fn background_shapes_go_when_the_client_disconnects() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(500, 500));
-    let _ = set_background(&mut server, app, CROSSINGS, &[rect(200, 0, 50, 50)]);
+    let _ = set_background(&mut server, app, CROSSINGS, Some(&[rect(200, 0, 50, 50)]));
     let _ = server.disconnect(app.id);
     assert!(inputs(&move_pointer(&mut server, 210, 10, at(1))).is_empty());
 }
@@ -242,8 +203,8 @@ fn background_shapes_go_when_the_client_disconnects() {
 #[test]
 fn a_mask_without_a_shape_sends_presses_over_other_apps_windows_with_that_window() {
     let mut server = server();
-    let (tracker, _) = connect(&mut server, 10);
-    let (other, _) = connect(&mut server, 20);
+    let tracker = connect(&mut server, 10);
+    let other = connect(&mut server, 20);
     let window = add_window(
         &mut server,
         other,
@@ -290,8 +251,8 @@ fn a_mask_without_a_shape_sends_presses_over_other_apps_windows_with_that_window
 #[test]
 fn a_mask_without_a_shape_sends_presses_over_a_desktop_window_with_that_window() {
     let mut server = server();
-    let (tracker, _) = connect(&mut server, 10);
-    let (finder, _) = connect(&mut server, 20);
+    let tracker = connect(&mut server, 10);
+    let finder = connect(&mut server, 20);
     let desktop = add_window(
         &mut server,
         finder,
@@ -313,7 +274,7 @@ fn a_mask_without_a_shape_sends_presses_over_a_desktop_window_with_that_window()
 #[test]
 fn a_press_no_window_receives_is_for_no_window() {
     let mut server = server();
-    let (tracker, _) = connect(&mut server, 10);
+    let tracker = connect(&mut server, 10);
     let _ = move_pointer(&mut server, 600, 500, at(1));
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
     let press = server.input(left(true), at(2));
@@ -330,8 +291,8 @@ fn a_press_no_window_receives_is_for_no_window() {
 #[test]
 fn a_mask_without_a_shape_sends_moves_for_the_open_menu_window() {
     let mut server = server();
-    let (tracker, _) = connect(&mut server, 10);
-    let (other, _) = connect(&mut server, 20);
+    let tracker = connect(&mut server, 10);
+    let other = connect(&mut server, 20);
     let _ = add_window(
         &mut server,
         other,
@@ -384,8 +345,8 @@ fn a_mask_without_a_shape_sends_moves_for_the_open_menu_window() {
 #[test]
 fn a_shape_set_after_a_shapeless_mask_replaces_the_whole_screen() {
     let mut server = server();
-    let (tracker, _) = connect(&mut server, 10);
-    let (other, _) = connect(&mut server, 20);
+    let tracker = connect(&mut server, 10);
+    let other = connect(&mut server, 20);
     let _ = add_window(
         &mut server,
         other,
@@ -402,7 +363,12 @@ fn a_shape_set_after_a_shapeless_mask_replaces_the_whole_screen() {
     );
     let _ = move_pointer(&mut server, 900, 700, at(1));
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
-    let _ = set_background(&mut server, tracker, TRACKING_MASK, &[rect(0, 100, 50, 50)]);
+    let _ = set_background(
+        &mut server,
+        tracker,
+        TRACKING_MASK,
+        Some(&[rect(0, 100, 50, 50)]),
+    );
 
     // Outside the rectangle nothing is sent, and a mask alone keeps it.
     assert!(events_to(&move_pointer(&mut server, 250, 150, at(2)), tracker.id).is_empty());
@@ -425,8 +391,8 @@ fn a_shape_set_after_a_shapeless_mask_replaces_the_whole_screen() {
 #[test]
 fn a_rectangle_shape_tags_moves_with_the_window_under_the_pointer() {
     let mut server = server();
-    let (dock, _) = connect(&mut server, 10);
-    let (other, _) = connect(&mut server, 20);
+    let dock = connect(&mut server, 10);
+    let other = connect(&mut server, 20);
     let window = add_window(
         &mut server,
         other,
@@ -439,7 +405,7 @@ fn a_rectangle_shape_tags_moves_with_the_window_under_the_pointer() {
         &mut server,
         dock,
         EventMask::MOUSE_MOVED,
-        &[rect(200, 100, 100, 100)],
+        Some(&[rect(200, 100, 100, 100)]),
     );
     let moved = move_pointer(&mut server, 250, 150, at(2));
     let [event] = events_to(&moved, dock.id)[..] else {

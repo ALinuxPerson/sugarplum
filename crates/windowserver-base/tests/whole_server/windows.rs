@@ -3,183 +3,171 @@
 use std::time::Duration;
 
 use sugarplum_models::{
-    BackingType, DesktopPoint, HostTime, OrderPlace, Pid, PixelScale, Seq, TransformPlacement,
-    WindowId, WindowLevel, WindowPoint, WindowTags,
+    BackingType, DesktopPoint, DesktopSize, HostTime, OrderPlace, PixelScale, PixelSize,
+    TransformPlacement, WindowId, WindowLevel, WindowPoint, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, FadeProperty, Header, Hit, Metadata};
-use sugarplum_windowserver_base::{HitStart, WindowHit, WindowKey, WindowTransform};
+use sugarplum_windowserver_base::{
+    Effects, Event, HitStart, WindowHit, WindowKey, WindowTransform,
+};
 
 use crate::support::{
-    Client, Server, add_window, add_window_quietly, connect, create, exchange, flush, geometry,
-    key, move_to, order, rect, run, send, server, status_item,
+    Client, Server, act, add_window, add_window_quietly, connect, create, flush, key, move_to,
+    order, rect, release, server, set_level, status_item,
 };
 
 #[test]
-fn clients_query_each_others_windows_and_owners() {
+fn windows_have_numbers_places_and_owners_of_their_own() {
     let mut server = server();
-    let (a, a_connected) = connect(&mut server, 10);
-    let (b, b_connected) = connect(&mut server, 20);
-    let (a_id, b_id) = (a_connected.connection, b_connected.connection);
-    let a_win = geometry(&mut server, a, create(0, 50, 40)).unwrap().wid;
-    let b_win = geometry(&mut server, b, create(0, 50, 40)).unwrap().wid;
-    assert_ne!(a_win, b_win);
-
-    let bounds = |wid| ClientMessage::WindowBounds { wid };
-    for (client, wid, x) in [(a, a_win, 100), (b, b_win, 200)] {
-        let moved = geometry(&mut server, client, move_to(wid.0, x, 0)).unwrap();
-        assert_eq!((moved.rect.origin.x, moved.rect.size.width), (x, 50));
-        // A frame carrying the window's old origin.
-        let _ = send(&mut server, client, flush(wid.0, 50, 40));
-        let found = geometry(&mut server, client, bounds(wid)).unwrap().rect;
-        assert_eq!(found, rect(x, 0, 50, 40));
-        server.mark_presented((client.pid, wid));
+    let a = connect(&mut server, 10);
+    let b = connect(&mut server, 20);
+    let a_win = create(&mut server, a, 50, 40);
+    let b_win = create(&mut server, b, 50, 40);
+    assert_ne!(a_win.1, b_win.1);
+    for (window, x) in [(a_win, 100), (b_win, 200)] {
+        let _ = move_to(&mut server, window, x, 0);
+        flush(&mut server, window, 50, 40);
+        server.mark_presented(window);
     }
-
-    for (client, wid, owner, x) in [(a, b_win, b_id, 200), (b, a_win, a_id, 100)] {
-        let found = geometry(&mut server, client, bounds(wid)).unwrap();
-        assert_eq!(
-            (found.wid, found.rect.origin.x, found.rect.size.width),
-            (wid, x, 50)
-        );
-        let at = ClientMessage::WindowAt {
-            point: DesktopPoint::new(x + 10, 10),
+    for (owner, window, x) in [(a, a_win, 100), (b, b_win, 200)] {
+        let found = server.find_window(window.1).unwrap();
+        assert_eq!((found.key(), found.owner()), (window, owner.id));
+        assert_eq!(found.rect(), rect(x, 0, 50, 40));
+        let hit = server.hit_test(DesktopPoint::new(x + 10, 30), HitStart::Front);
+        let expected = WindowHit {
+            wid: window.1,
+            owner: Some(owner.id),
+            point: WindowPoint::new(10, 30),
         };
-        let hit: Hit = exchange(&mut server, client, at).body().unwrap();
-        assert_eq!((hit.wid, hit.owner, hit.origin.x), (wid, owner, x));
+        assert_eq!(hit, Some(expected));
     }
-
-    let _ = send(&mut server, a, ClientMessage::Release { wid: a_win });
-    assert_eq!(geometry(&mut server, a, bounds(a_win)), None);
+    let _ = release(&mut server, a_win);
+    assert!(server.find_window(a_win.1).is_none());
     let _ = server.disconnect(b.id);
-    assert_eq!(geometry(&mut server, a, bounds(b_win)), None);
-    let at = ClientMessage::WindowAt {
-        point: DesktopPoint::new(210, 0),
-    };
-    let empty: Hit = exchange(&mut server, a, at).body().unwrap();
-    assert_eq!(empty, Hit::default());
+    assert!(server.find_window(b_win.1).is_none());
+    assert_eq!(server.window_at(DesktopPoint::new(210, 30)), None);
 }
 
 #[test]
-fn server_owns_window_metadata_and_placement() {
+fn a_window_keeps_what_is_set_on_it_and_a_status_item_its_place_and_level() {
     let mut server = server();
-    let (owner, owner_connected) = connect(&mut server, 10);
-    let (observer, _) = connect(&mut server, 20);
-    let request = ClientMessage::Create {
-        wid: WindowId::NONE,
-        rect: rect(-1, 800, 50, 40),
-        backing_type: BackingType::Other(3),
-    };
-    let created = geometry(&mut server, owner, request).unwrap();
-    let wid = created.wid;
-    assert_eq!(created.rect.origin, DesktopPoint::new(120, 120));
-    let request = ClientMessage::Shape {
-        wid,
-        rect: rect(700, 600, 60, 30),
-        keep_origin: true,
-    };
-    let shape = geometry(&mut server, owner, request).unwrap();
-    assert_eq!(shape.rect, rect(120, 120, 60, 30));
+    let owner = connect(&mut server, 10);
+    let mut fx = Effects::default();
+    let off_screen = rect(-1, 800, 50, 40);
+    let backing = BackingType::Other(3);
+    let wid = server.create_window(owner.id, owner.pid, off_screen, backing, &mut fx);
+    let window = (owner.pid, wid.unwrap());
+    let rect_of = |server: &Server| server.window(window).unwrap().rect();
+    assert_eq!(rect_of(&server), rect(120, 120, 50, 40));
+    let _ = act(&mut server, |server, fx| {
+        server.resize_window(window, DesktopSize::new(60, 30), fx);
+    });
+    assert_eq!(rect_of(&server), rect(120, 120, 60, 30));
 
     let mut set = [0; 16];
     set[0] = 0b110;
     set[15] = 0xff;
     let mut clear = [0; 16];
     clear[0] = 0b010;
-    let tags = |mask, clear| ClientMessage::WindowTags {
-        wid,
-        mask: WindowTags(mask),
-        clear,
-    };
-    for request in [
-        ClientMessage::Level {
-            wid,
-            level: WindowLevel::Other(10),
-        },
-        ClientMessage::Order {
-            wid,
-            place: OrderPlace::Above,
-            relative_to: WindowId::NONE,
-        },
-        ClientMessage::WindowOpacity { wid, opaque: false },
-        ClientMessage::WindowResolution {
-            wid,
-            resolution: PixelScale::new(1.5),
-        },
-        tags(set, false),
-        tags(clear, true),
-    ] {
-        let _ = send(&mut server, owner, request);
-    }
+    let _ = set_level(&mut server, window, WindowLevel::Other(10));
+    let _ = order(&mut server, window, OrderPlace::Above);
+    server.set_window_opaque(window, false);
+    let _ = act(&mut server, |server, fx| {
+        server.set_window_resolution(window, PixelScale::new(1.5), fx);
+    });
+    server.set_window_tags(window, WindowTags(set), false);
+    server.set_window_tags(window, WindowTags(clear), true);
 
-    // The other connection can inspect the window, but cannot mutate it.
-    let opaque = ClientMessage::WindowOpacity { wid, opaque: true };
-    let _ = send(&mut server, observer, opaque);
-    let movement = move_to(wid.0, 0, 0);
-    assert_eq!(geometry(&mut server, observer, movement.clone()), None);
-    let query = ClientMessage::WindowMetadata { wid };
-    let meta: Metadata = exchange(&mut server, observer, query.clone())
-        .body()
-        .unwrap();
     let mut expected_tags = [0; 16];
     expected_tags[0] = 4;
     expected_tags[15] = 255;
-    assert_eq!(
-        meta,
-        Metadata {
-            wid,
-            level: WindowLevel::Other(10),
-            backing_type: BackingType::Other(3),
-            ordered: true,
-            opaque: false,
-            owner: owner_connected.connection,
-            tags: WindowTags(expected_tags),
-            resolution: PixelScale::new(1.5),
-        }
-    );
+    let win = server.window(window).unwrap();
+    assert_eq!(win.level(), WindowLevel::Other(10));
+    assert!(win.is_ordered_in() && win.has_alpha());
+    assert_eq!(win.owner(), owner.id);
+    assert_eq!(win.tags(), WindowTags(expected_tags));
+    assert_eq!(win.resolution(), PixelScale::new(1.5));
 
-    let _ = send(&mut server, owner, status_item(wid.0, true));
-    let moved = geometry(&mut server, owner, movement).unwrap();
-    assert_eq!(moved.rect.origin, DesktopPoint::new(1220, 0));
-    let status: Metadata = exchange(&mut server, observer, query).body().unwrap();
-    assert_eq!((status.level, status.ordered), (WindowLevel::Status, true));
+    let _ = status_item(&mut server, owner, window);
+    let _ = move_to(&mut server, window, 0, 0);
+    assert_eq!(rect_of(&server).origin, DesktopPoint::new(1220, 0));
+    let win = server.window(window).unwrap();
+    assert_eq!(
+        (win.level(), win.is_ordered_in()),
+        (WindowLevel::Status, true)
+    );
+}
+
+/// The sizes in pixels that windows were reported to have.
+fn new_sizes(fx: &Effects) -> Vec<(WindowKey, PixelSize)> {
+    fx.events
+        .iter()
+        .filter_map(|event| match *event {
+            Event::WindowResized { key, size } => Some((key, size)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_new_size_in_pixels_is_reported_and_one_that_stays_is_not() {
+    let mut server = server();
+    let app = connect(&mut server, 10);
+    let window = create(&mut server, app, 50, 40);
+    let resize = |server: &mut Server, width, height| {
+        act(server, |server, fx| {
+            server.resize_window(window, DesktopSize::new(width, height), fx);
+        })
+    };
+    let fx = resize(&mut server, 60, 30);
+    assert_eq!(new_sizes(&fx), [(window, PixelSize::new(60, 30))]);
+    let same = resize(&mut server, 60, 30);
+    assert!(same.redraw && new_sizes(&same).is_empty());
+    let fx = act(&mut server, |server, fx| {
+        server.set_window_resolution(window, PixelScale::new(2.0), fx);
+    });
+    assert_eq!(new_sizes(&fx), [(window, PixelSize::new(120, 60))]);
+    assert!(!fx.redraw);
+    let moved = move_to(&mut server, window, 5, 5);
+    assert!(moved.redraw && moved.events.is_empty());
+}
+
+#[test]
+fn a_change_of_a_window_that_is_gone_does_nothing() {
+    let mut server = server();
+    let app = connect(&mut server, 10);
+    let window = create(&mut server, app, 50, 40);
+    let _ = release(&mut server, window);
+    let fx = act(&mut server, |server, fx| {
+        server.resize_window(window, DesktopSize::new(5, 5), fx);
+        server.move_window(window, DesktopPoint::new(5, 5), fx);
+        server.set_window_title(window, "Gone".to_string(), fx);
+        server.set_window_level(window, WindowLevel::Floating, fx);
+        server.set_window_resolution(window, PixelScale::new(2.0), fx);
+        server.order_window(window, OrderPlace::Above, WindowId::NONE, fx);
+    });
+    assert!(!fx.redraw && fx.events.is_empty());
+    assert!(server.window(window).is_none());
 }
 
 #[test]
 fn a_client_cannot_hold_more_than_its_window_limit() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     for _ in 0..64 {
-        assert!(geometry(&mut server, app, create(0, 1, 1)).is_some());
+        create(&mut server, app, 1, 1);
     }
-    assert_eq!(geometry(&mut server, app, create(0, 1, 1)), None);
-}
-
-#[test]
-fn a_socket_stays_bound_to_its_first_process() {
-    let mut server = server();
-    let (app, _) = connect(&mut server, 10);
-    let other = Client {
-        pid: Pid(11),
-        ..app
-    };
-    let header = Header {
-        pid: other.pid,
-        seq: Seq(42),
-    };
-    let fx = server.handle(app.id, header, create(0, 5, 5), &[]);
-    assert!(fx.deliveries.is_empty());
-    assert!(server.window(key(11, 100)).is_none());
-    assert!(!server.identify(app.id, Pid::default()));
-    // The refused request did not use up a window number.
-    let created = geometry(&mut server, app, create(0, 5, 5)).unwrap();
-    assert_eq!(created.wid, WindowId(100));
+    let mut fx = Effects::default();
+    let (bounds, backing) = (rect(0, 0, 1, 1), BackingType::Retained);
+    let refused = server.create_window(app.id, app.pid, bounds, backing, &mut fx);
+    assert_eq!(refused, None);
+    assert!(!fx.redraw && fx.events.is_empty());
 }
 
 #[test]
 fn a_hit_test_finds_the_window_or_the_menu_bar_from_where_it_starts() {
     let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let (b, _) = connect(&mut server, 20);
+    let a = connect(&mut server, 10);
+    let b = connect(&mut server, 20);
     let app = add_window(
         &mut server,
         a,
@@ -222,41 +210,21 @@ fn a_hit_test_finds_the_window_or_the_menu_bar_from_where_it_starts() {
     let nowhere = DesktopPoint::new(900, 700);
     assert_eq!(found(&server, nowhere, HitStart::Front), None);
     // An unknown window, and one that is not ordered in, start at the front.
-    let _ = send(
-        &mut server,
-        a,
-        ClientMessage::Order {
-            wid: app.1,
-            place: OrderPlace::Out,
-            relative_to: WindowId::NONE,
-        },
-    );
+    let _ = order(&mut server, app, OrderPlace::Out);
     for start in [HitStart::At(WindowId(9999)), HitStart::Below(app.1)] {
         assert_eq!(found(&server, on_all, start), Some(menu.1), "{start:?}");
     }
     // One that is ordered in and has not been drawn is not on screen, so nothing is found.
-    let undrawn = geometry(&mut server, a, create(0, 10, 10)).unwrap().wid;
-    let _ = send(
-        &mut server,
-        a,
-        ClientMessage::Order {
-            wid: undrawn,
-            place: OrderPlace::Above,
-            relative_to: WindowId::NONE,
-        },
-    );
-    assert!(server.find_window(undrawn).unwrap().is_ordered_in());
-    assert_eq!(found(&server, on_all, HitStart::At(undrawn)), None);
-}
-
-const fn fade_property(wid: WindowId, property: FadeProperty) -> ClientMessage {
-    ClientMessage::WindowFade { wid, property }
+    let undrawn = create(&mut server, a, 10, 10);
+    let _ = order(&mut server, undrawn, OrderPlace::Above);
+    assert!(server.window(undrawn).unwrap().is_ordered_in());
+    assert_eq!(found(&server, on_all, HitStart::At(undrawn.1)), None);
 }
 
 /// An app with a normal window and a menu that has been told to fade out over 236 ms.
 fn fading_menu(on_order_out: bool) -> (Server, Client, WindowKey, WindowKey) {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     let window = add_window(
         &mut server,
         app,
@@ -271,12 +239,8 @@ fn fading_menu(on_order_out: bool) -> (Server, Client, WindowKey, WindowKey) {
         WindowLevel::PopUpMenu,
         rect(100, 100, 100, 100),
     );
-    for property in [
-        FadeProperty::Duration(Duration::from_millis(236)),
-        FadeProperty::OnOrderOut(on_order_out),
-    ] {
-        let _ = send(&mut server, app, fade_property(menu.1, property));
-    }
+    server.set_fade_duration(menu, Duration::from_millis(236));
+    server.set_fade_on_order_out(menu, on_order_out);
     (server, app, window, menu)
 }
 
@@ -284,9 +248,9 @@ const MS: Duration = Duration::from_millis(1);
 
 #[test]
 fn a_menu_ordered_out_with_the_fade_property_stays_drawn_but_gone_for_everything_else() {
-    let (mut server, app, window, menu) = fading_menu(true);
+    let (mut server, _, window, menu) = fading_menu(true);
     assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(menu));
-    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let _ = order(&mut server, menu, OrderPlace::Out);
     let fading = server.window(menu).unwrap();
     assert!(fading.is_fading());
     // Drawn, with full opacity until the first tick times the fade.
@@ -314,44 +278,40 @@ fn a_menu_ordered_out_with_the_fade_property_stays_drawn_but_gone_for_everything
 
 #[test]
 fn a_second_order_out_an_order_in_or_a_false_property_end_the_fade_at_once() {
-    let (mut server, app, _, menu) = fading_menu(true);
-    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let (mut server, _, _, menu) = fading_menu(true);
+    let _ = order(&mut server, menu, OrderPlace::Out);
     let _ = server.tick(HostTime::new(1_000 * MS));
     let _ = server.tick(HostTime::new(1_000 * MS + 100 * MS));
     assert!(server.window(menu).unwrap().alpha() < 1.0);
     // The second order-out HIToolbox makes when its own timer ends.
-    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let _ = order(&mut server, menu, OrderPlace::Out);
     assert!(!server.fading() && !server.drawn_windows().any(|win| win.key() == menu));
 
     // An order-in cancels the fade, shows the window at full opacity and hits it again.
-    let (mut server, app, _, menu) = fading_menu(true);
-    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let (mut server, _, _, menu) = fading_menu(true);
+    let _ = order(&mut server, menu, OrderPlace::Out);
     let _ = server.tick(HostTime::new(1_000 * MS));
     let _ = server.tick(HostTime::new(1_000 * MS + 100 * MS));
-    let _ = run(&mut server, order(app, menu, OrderPlace::Above));
+    let _ = order(&mut server, menu, OrderPlace::Above);
     let shown = server.window(menu).unwrap();
     assert!(!shown.is_fading() && (shown.alpha() - 1.0).abs() < f32::EPSILON);
     assert!(server.visible_windows().any(|win| win.key() == menu));
     assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(menu));
 
     // Without the property, or with it set back to false, there is no fade.
-    let (mut server, app, _, menu) = fading_menu(false);
-    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let (mut server, _, _, menu) = fading_menu(false);
+    let _ = order(&mut server, menu, OrderPlace::Out);
     assert!(!server.fading() && !server.drawn_windows().any(|win| win.key() == menu));
-    let (mut server, app, _, menu) = fading_menu(true);
-    let _ = send(
-        &mut server,
-        app,
-        fade_property(menu.1, FadeProperty::OnOrderOut(false)),
-    );
-    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let (mut server, _, _, menu) = fading_menu(true);
+    server.set_fade_on_order_out(menu, false);
+    let _ = order(&mut server, menu, OrderPlace::Out);
     assert!(!server.fading());
 }
 
 #[test]
 fn a_fade_goes_with_its_client() {
     let (mut server, app, _, menu) = fading_menu(true);
-    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let _ = order(&mut server, menu, OrderPlace::Out);
     assert!(server.fading());
     let _ = server.disconnect(app.id);
     assert!(!server.fading());
@@ -360,7 +320,7 @@ fn a_fade_goes_with_its_client() {
 
 #[test]
 fn a_window_fades_to_its_alpha_and_back_from_it_when_ordered_out() {
-    let (mut server, app, window, menu) = fading_menu(true);
+    let (mut server, _, window, menu) = fading_menu(true);
     let fade = Duration::from_millis(200);
     let alpha = |server: &Server| server.window(menu).unwrap().alpha();
     assert!(server.set_window_alpha(menu, 0.0, Duration::ZERO));
@@ -372,31 +332,31 @@ fn a_window_fades_to_its_alpha_and_back_from_it_when_ordered_out() {
     assert!(server.tick(HostTime::new(1_100 * MS)));
     assert!((alpha(&server) - 0.4).abs() < 1e-3);
     // Raising it does not end the fade, and it takes clicks all the while.
-    let _ = run(&mut server, order(app, menu, OrderPlace::Above));
+    let _ = order(&mut server, menu, OrderPlace::Above);
     assert!(server.fading());
     assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(menu));
     assert!(server.tick(HostTime::new(1_200 * MS)));
     assert!(!server.fading() && (alpha(&server) - 0.8).abs() < 1e-6);
     // Ordered out it fades from there, and is as opaque as before when it is back.
-    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let _ = order(&mut server, menu, OrderPlace::Out);
     assert!(server.tick(HostTime::new(2_000 * MS)));
     assert!((alpha(&server) - 0.8).abs() < 1e-6);
     assert!(server.tick(HostTime::new(2_118 * MS)));
     assert!((alpha(&server) - 0.4).abs() < 1e-3);
     assert!(server.tick(HostTime::new(2_236 * MS)));
     assert!(!server.drawn_windows().any(|win| win.key() == menu));
-    let _ = run(&mut server, order(app, menu, OrderPlace::Above));
+    let _ = order(&mut server, menu, OrderPlace::Above);
     assert!((alpha(&server) - 0.8).abs() < 1e-6);
     // A window without the order-out fade goes at once, whatever its alpha was on the way to.
     let _ = server.set_window_alpha(window, 0.5, fade);
-    let _ = run(&mut server, order(app, window, OrderPlace::Out));
+    let _ = order(&mut server, window, OrderPlace::Out);
     assert!(!server.fading() && !server.drawn_windows().any(|win| win.key() == window));
 }
 
 #[test]
 fn a_transform_changes_where_a_window_is_drawn_and_nothing_else() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     let bounds = rect(100, 100, 200, 100);
     let window = add_window(&mut server, app, "Window", WindowLevel::Normal, bounds);
     let halved = WindowTransform {
@@ -419,7 +379,7 @@ fn a_transform_changes_where_a_window_is_drawn_and_nothing_else() {
         "the frame takes the clicks"
     );
     // The picture goes with the window.
-    geometry(&mut server, app, move_to(window.1.0, 110, 100)).expect("moved");
+    let _ = move_to(&mut server, window, 110, 100);
     let win = server.window(window).unwrap();
     assert_eq!(win.picture(), rect(160, 125, 100, 50).to_f64());
     let identity = WindowTransform {
@@ -439,7 +399,7 @@ fn a_transform_changes_where_a_window_is_drawn_and_nothing_else() {
 #[test]
 fn a_window_snaps_to_the_windows_that_can_be_seen_up_to_its_level_and_to_the_dock() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     let mut add = |title: &str, level, bounds| {
         let window = add_window(&mut server, app, title, level, bounds);
         (window, bounds)
@@ -463,12 +423,12 @@ fn a_window_snaps_to_the_windows_that_can_be_seen_up_to_its_level_and_to_the_doc
     }
     assert_eq!(server.snapping_rects(WindowId(9999)), None);
     // The Dock is last: where its pixels are.
-    let (dock, _) = connect(&mut server, 20);
+    let dock = connect(&mut server, 20);
     let dock_at = rect(0, 700, 1280, 100);
     let key = add_window_quietly(&mut server, dock, "Dock", WindowLevel::Dock, dock_at);
     let frame = vec![255; 1280 * 100 * 4];
     server.backings().staged.borrow_mut().insert(key, frame);
-    let _ = send(&mut server, dock, flush(key.1.0, 1280, 100));
+    flush(&mut server, key, 1280, 100);
     assert_eq!(server.dock_bounds().rect, dock_at);
     assert_eq!(snapping(&server).last(), Some(&dock_at));
     assert_eq!(snapping(&server).len(), 4);

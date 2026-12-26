@@ -1,23 +1,27 @@
-//! The display and what is read off it: its scale, the pixels of the Dock, screenshots and the window list.
+//! The display and what is read off it: its scale and the pixels of the Dock.
 
 use sugarplum_models::{
     DesktopPoint, DesktopRect, DesktopSize, DisplayConfig, DisplayScale, DockOrientation,
-    DockReason, OrderPlace, PixelScale, PixelSize, RefreshRate, ScreenshotError, ScreenshotFlags,
-    Seq, Stride, WindowId, WindowLevel,
+    DockReason, OrderPlace, PixelScale, PixelSize, RefreshRate, Stride, WindowLevel,
 };
-use sugarplum_protocol::{ClientMessage, DockBounds, ServerMessage};
-use sugarplum_windowserver_base::Backings;
+use sugarplum_windowserver_base::{Backings, WindowKey};
 
 use crate::support::{
-    Server, add_window, connect, create, exchange, flush, geometry, rect, send, server,
+    Server, act, add_window, connect, create, flush, order, rect, release, server,
     server_with_scale, server_with_size,
 };
+
+fn set_resolution(server: &mut Server, window: WindowKey, resolution: PixelScale) {
+    let _ = act(server, |server, fx| {
+        server.set_window_resolution(window, resolution, fx);
+    });
+}
 
 #[test]
 fn dock_transparent_pixels_pass_through_to_window_below() {
     let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let (b, _) = connect(&mut server, 20);
+    let a = connect(&mut server, 10);
+    let b = connect(&mut server, 20);
     let square = rect(0, 0, 100, 100);
     let below = add_window(&mut server, a, "App", WindowLevel::Normal, square);
     let dock = add_window(&mut server, b, "Dock", WindowLevel::Dock, square);
@@ -26,7 +30,7 @@ fn dock_transparent_pixels_pass_through_to_window_below() {
     let mut pixels = vec![0; 100 * 100 * 4];
     pixels[(90 * 100 + 50) * 4 + 3] = 255;
     server.backings().staged.borrow_mut().insert(dock, pixels);
-    let _ = send(&mut server, b, flush(dock.1.0, 100, 100));
+    flush(&mut server, dock, 100, 100);
 
     assert_eq!(server.window_at(DesktopPoint::new(50, 10)), Some(below));
     assert_eq!(server.window_at(DesktopPoint::new(50, 90)), Some(dock));
@@ -35,18 +39,16 @@ fn dock_transparent_pixels_pass_through_to_window_below() {
 #[test]
 fn a_dock_whose_buffer_is_shorter_than_its_frame_has_no_pixels() {
     let mut server = server();
-    let (app, _) = connect(&mut server, 10);
-    let (dock, _) = connect(&mut server, 20);
+    let app = connect(&mut server, 10);
+    let dock = connect(&mut server, 20);
     let square = rect(0, 0, 100, 100);
     let below = add_window(&mut server, app, "App", WindowLevel::Normal, square);
     let window = add_window(&mut server, dock, "Dock", WindowLevel::Dock, square);
     let mut present = |len: usize| {
         let pixels = vec![255; len];
         server.backings().staged.borrow_mut().insert(window, pixels);
-        let _ = send(&mut server, dock, flush(window.1.0, 100, 100));
-        let bounds: DockBounds = exchange(&mut server, app, ClientMessage::DockBounds)
-            .body()
-            .expect("dock bounds");
+        flush(&mut server, window, 100, 100);
+        let bounds = server.dock_bounds();
         (server.window_at(DesktopPoint::new(50, 10)), bounds.rect)
     };
     let frame = 100 * 100 * 4;
@@ -57,30 +59,25 @@ fn a_dock_whose_buffer_is_shorter_than_its_frame_has_no_pixels() {
 }
 
 #[test]
-fn clients_share_display_mode_and_visible_dock_bounds() {
+fn the_dock_is_where_its_visible_pixels_on_the_display_are() {
     let mut server = server_with_size(1440, 900);
-    let (app, app_connected) = connect(&mut server, 10);
-    let (dock, dock_connected) = connect(&mut server, 20);
-    assert_ne!(app_connected.connection, dock_connected.connection);
+    let dock = connect(&mut server, 20);
     let display = DisplayConfig {
         size: DesktopSize::new(1440, 900),
         refresh: RefreshRate(60),
         scale: DisplayScale::new(1),
     };
-    assert_eq!(app_connected.display, display);
-    assert_eq!(dock_connected.display, display);
+    assert_eq!(server.display(), display);
 
-    let query = |server: &mut Server, client| {
-        let bounds: DockBounds = exchange(server, client, ClientMessage::DockBounds)
-            .body()
-            .expect("dock bounds");
+    let query = |server: &Server| {
+        let bounds = server.dock_bounds();
         assert_eq!(
             (bounds.orientation, bounds.reason),
             (DockOrientation::Bottom, DockReason::NONE)
         );
         bounds.rect
     };
-    assert_eq!(query(&mut server, app), rect(0, 900, 1440, 0));
+    assert_eq!(query(&server), rect(0, 900, 1440, 0));
     let bounds = rect(30, 896, 10, 6);
     let window = add_window(&mut server, dock, "Dock", WindowLevel::Dock, bounds);
     let mut pixels = vec![0; 48 * 6];
@@ -90,95 +87,20 @@ fn clients_share_display_mode_and_visible_dock_bounds() {
     pixels[3 * 48 + 11 * 4 + 3] = 255; // Row padding.
     pixels[4 * 48 + 9 * 4 + 3] = 255; // Below the desktop.
     server.backings().staged.borrow_mut().insert(window, pixels);
-    let padded = ClientMessage::Flush {
-        wid: window.1,
-        size: PixelSize::new(bounds.size.width, bounds.size.height),
-        stride: Stride(48),
-        generation: 1,
-        frame: 2,
-    };
-    let _ = send(&mut server, dock, padded);
-    assert_eq!(query(&mut server, app), rect(30, 896, 6, 4));
-    assert_eq!(query(&mut server, dock), rect(30, 896, 6, 4));
+    let size = PixelSize::new(bounds.size.width, bounds.size.height);
+    server.flush_window(window, size, Stride(48), 1, 2);
+    assert_eq!(query(&server), rect(30, 896, 6, 4));
 
-    let order_out = ClientMessage::Order {
-        wid: window.1,
-        place: OrderPlace::Out,
-        relative_to: WindowId::NONE,
-    };
-    let _ = send(&mut server, dock, order_out);
-    assert_eq!(query(&mut server, app), rect(0, 900, 1440, 0));
-}
-
-#[test]
-fn a_bad_screenshot_name_is_answered_at_once() {
-    let mut server = server();
-    let (tool, _) = connect(&mut server, 10);
-    let request = |name: &str| ClientMessage::Screenshot {
-        name: name.to_string(),
-        flags: ScreenshotFlags::empty(),
-    };
-    let refused = send(&mut server, tool, request("../x.png"));
-    assert!(refused.screenshots.is_empty());
-    assert!(refused.deliveries.iter().any(|delivery| matches!(
-        delivery.message,
-        ServerMessage::Screenshot {
-            result: Err(ScreenshotError::Name),
-            ..
-        }
-    )));
-    let accepted = send(&mut server, tool, request("x.png"));
-    assert_eq!(accepted.screenshots[0].name, "x.png");
-    let done = server.complete_screenshot(tool.pid, Seq::default(), Ok(()), (2, 3));
-    assert!(matches!(
-        done.deliveries[0].message,
-        ServerMessage::Screenshot {
-            result: Ok(()),
-            width: 2,
-            height: 3,
-            ..
-        }
-    ));
-}
-
-#[test]
-fn the_window_list_is_built_in_stacking_order_and_a_bad_name_is_answered_at_once() {
-    let mut server = server();
-    let (tool, _) = connect(&mut server, 10);
-    let request = |name: &str| ClientMessage::WindowList {
-        name: name.to_string(),
-    };
-    let refused = send(&mut server, tool, request("../x.json"));
-    assert!(refused.window_lists.is_empty());
-    assert!(refused.deliveries.iter().any(|delivery| matches!(
-        delivery.message,
-        ServerMessage::WindowList {
-            result: Err(ScreenshotError::Name),
-            ..
-        }
-    )));
-    let accepted = send(&mut server, tool, request("x.json"));
-    let list = &accepted.window_lists[0];
-    assert_eq!(list.name, "x.json");
-    let parsed: serde_json::Value = serde_json::from_str(&list.json).unwrap();
-    assert_eq!(parsed["count"], list.count);
-    assert_eq!(
-        parsed["windows"].as_array().unwrap().len(),
-        list.count as usize
-    );
-    let done = server.complete_window_list(list, Ok(()));
-    assert!(matches!(
-        done.deliveries[0].message,
-        ServerMessage::WindowList { result: Ok(()), .. }
-    ));
+    let _ = order(&mut server, window, OrderPlace::Out);
+    assert_eq!(query(&server), rect(0, 900, 1440, 0));
 }
 
 #[test]
 fn retina_session_announces_scale_and_tracks_backing_pixels() {
     let mut server = server_with_scale(1280, 800, 2);
-    let (app, connected) = connect(&mut server, 10);
+    let app = connect(&mut server, 10);
     assert_eq!(
-        connected.display,
+        server.display(),
         DisplayConfig {
             size: DesktopSize::new(1280, 800),
             refresh: RefreshRate(60),
@@ -186,85 +108,42 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
         }
     );
 
-    let wid = geometry(&mut server, app, create(0, 100, 50)).unwrap().wid;
-    let _ = send(
-        &mut server,
-        app,
-        ClientMessage::WindowResolution {
-            wid,
-            resolution: PixelScale::new(2.0),
-        },
-    );
+    let window = create(&mut server, app, 100, 50);
+    set_resolution(&mut server, window, PixelScale::new(2.0));
     // Pre-resolution 1x flush is rejected because both window resolution and display scale are 2.
-    assert!(!send(&mut server, app, flush(wid.0, 100, 50)).redraw);
-    assert!(
-        server
-            .window((app.pid, wid))
-            .unwrap()
-            .backing_size()
-            .is_empty()
-    );
+    assert!(!flush(&mut server, window, 100, 50));
+    assert!(server.window(window).unwrap().backing_size().is_empty());
 
     // Valid 2x flush maps pixels and sets backing_size.
     server
         .backings()
         .staged
         .borrow_mut()
-        .insert((app.pid, wid), vec![0xaa; 200 * 100 * 4]);
-    assert!(send(&mut server, app, flush(wid.0, 200, 100)).redraw);
-    let win = server.window((app.pid, wid)).unwrap();
+        .insert(window, vec![0xaa; 200 * 100 * 4]);
+    assert!(flush(&mut server, window, 200, 100));
+    let win = server.window(window).unwrap();
     assert_eq!(win.rect().size, DesktopSize::new(100, 50));
     assert_eq!(win.backing_size(), PixelSize::new(200, 100));
     assert_eq!(win.stride(), Stride(800));
-    assert!(server.backings().pixels((app.pid, wid)).is_some());
+    assert!(server.backings().pixels(window).is_some());
 
     // The display still requires 2x, so the same backing remains valid.
-    let _ = send(
-        &mut server,
-        app,
-        ClientMessage::WindowResolution {
-            wid,
-            resolution: PixelScale::new(1.0),
-        },
-    );
-    assert!(server.backings().pixels((app.pid, wid)).is_some());
+    set_resolution(&mut server, window, PixelScale::new(1.0));
+    assert!(server.backings().pixels(window).is_some());
     // Same-sized replacement must unmap even when the next file is missing.
-    let _ = send(
-        &mut server,
-        app,
-        ClientMessage::Flush {
-            wid,
-            size: PixelSize::new(200, 100),
-            stride: Stride(800),
-            generation: 2,
-            frame: 2,
-        },
-    );
-    assert!(server.backings().pixels((app.pid, wid)).is_none());
+    server.flush_window(window, PixelSize::new(200, 100), Stride(800), 2, 2);
+    assert!(server.backings().pixels(window).is_none());
     // A different destination size invalidates the backing.
-    let _ = send(
-        &mut server,
-        app,
-        ClientMessage::WindowResolution {
-            wid,
-            resolution: PixelScale::new(3.0),
-        },
-    );
-    assert!(server.backings().pixels((app.pid, wid)).is_none());
-    assert!(
-        server
-            .window((app.pid, wid))
-            .unwrap()
-            .backing_size()
-            .is_empty()
-    );
+    set_resolution(&mut server, window, PixelScale::new(3.0));
+    assert!(server.backings().pixels(window).is_none());
+    assert!(server.window(window).unwrap().backing_size().is_empty());
 }
 
 #[test]
 fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
     let mut server = server_with_scale(1440, 900, 2);
-    let (app, _) = connect(&mut server, 10);
-    let (dock, _) = connect(&mut server, 20);
+    let app = connect(&mut server, 10);
+    let dock = connect(&mut server, 20);
     let below = add_window(
         &mut server,
         app,
@@ -288,15 +167,8 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         .staged
         .borrow_mut()
         .insert(full_dock, full_pixels);
-    let _ = send(&mut server, dock, flush(full_dock.1.0, 200, 200));
-    let _ = send(
-        &mut server,
-        dock,
-        ClientMessage::WindowResolution {
-            wid: full_dock.1,
-            resolution: PixelScale::new(2.0),
-        },
-    );
+    flush(&mut server, full_dock, 200, 200);
+    set_resolution(&mut server, full_dock, PixelScale::new(2.0));
     assert_eq!(server.window_at(DesktopPoint::new(50, 10)), Some(below));
     assert_eq!(server.window_at(DesktopPoint::new(50, 90)), Some(full_dock));
 
@@ -304,21 +176,10 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
     // - Backing (1, 0) corresponds to desktop point (30, 896).
     // - Backing (10, 7) corresponds to desktop point (35, 899).
     // - Row padding (px 21) and below-desktop row (py 8 -> point 900) must be ignored.
-    let _ = send(
-        &mut server,
-        dock,
-        ClientMessage::Release { wid: full_dock.1 },
-    );
+    let _ = release(&mut server, full_dock);
     let bounds = rect(30, 896, 10, 6);
     let bounded = add_window(&mut server, dock, "DockBounded", WindowLevel::Dock, bounds);
-    let _ = send(
-        &mut server,
-        dock,
-        ClientMessage::WindowResolution {
-            wid: bounded.1,
-            resolution: PixelScale::new(2.0),
-        },
-    );
+    set_resolution(&mut server, bounded, PixelScale::new(2.0));
     let stride = 96;
     let mut padded = vec![0; stride * 12];
     padded[7] = 255;
@@ -330,19 +191,6 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         .staged
         .borrow_mut()
         .insert(bounded, padded);
-    let _ = send(
-        &mut server,
-        dock,
-        ClientMessage::Flush {
-            wid: bounded.1,
-            size: PixelSize::new(20, 12),
-            stride: Stride(stride as u32),
-            generation: 1,
-            frame: 2,
-        },
-    );
-    let dock_bounds: DockBounds = exchange(&mut server, app, ClientMessage::DockBounds)
-        .body()
-        .expect("dock bounds");
-    assert_eq!(dock_bounds.rect, rect(30, 896, 6, 4));
+    server.flush_window(bounded, PixelSize::new(20, 12), Stride(stride as u32), 1, 2);
+    assert_eq!(server.dock_bounds().rect, rect(30, 896, 6, 4));
 }

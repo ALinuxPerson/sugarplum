@@ -16,11 +16,11 @@ use sugarplum_models::{
     Seq, StatusItemFlags, StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel,
 };
 use sugarplum_protocol::{ClientMessage, Header};
-use sugarplum_windowserver_base::Effects;
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 use crate::support::{
-    NoPixels, ask, connect, fetch, reply, retcode, send, server, shaped_client, status, woken,
+    NoPixels, ask, client_window, connect, fetch, reply, retcode, send, server, shape_window,
+    shaped_client, status, woken,
 };
 
 type Server = MachWindowServer<NoPixels>;
@@ -50,7 +50,7 @@ fn commit(
     client: ConnectionId,
     pid: u32,
     operations: &[Operation],
-) -> Effects {
+) -> Outgoing {
     let list = OperationList::write(operations);
     let request = TransactionCommitAsync { list }.encode();
     let port = sugarplum_models::PortKind::Connection;
@@ -64,7 +64,7 @@ fn x_of(server: &Server, wid: WindowId) -> i32 {
 }
 
 /// The front app says how much of the bar is free, and whether its titles go from right to left.
-fn bar(server: &mut Server, front: ConnectionId, space: i32, rtl: bool) -> Effects {
+fn bar(server: &mut Server, front: ConnectionId, space: i32, rtl: bool) -> Outgoing {
     let record = MenuBarRecord {
         available_space: Some(DesktopLength::new(space)),
         rtl,
@@ -73,7 +73,7 @@ fn bar(server: &mut Server, front: ConnectionId, space: i32, rtl: bool) -> Effec
     from_front_app(server, front, ClientMessage::MenuBars(record))
 }
 
-fn from_front_app(server: &mut Server, front: ConnectionId, message: ClientMessage) -> Effects {
+fn from_front_app(server: &mut Server, front: ConnectionId, message: ClientMessage) -> Outgoing {
     let header = Header {
         pid: Pid(FRONT_APP),
         seq: Seq::default(),
@@ -203,6 +203,25 @@ fn an_item_that_moves_another_is_heard_of_by_the_owner_of_each_only() {
     let moved = [Told::Moved(eject, [1242.0, 0.0], [38.0, 24.0])];
     assert_eq!(told(&mut server, system_ui, SYSTEM_UI), moved);
     assert_eq!(told(&mut server, control_center, CONTROL_CENTER), []);
+}
+
+#[test]
+fn an_app_hears_that_all_its_items_are_shown_before_it_hears_where_they_are() {
+    let mut server = server();
+    let (client, one) = shaped_client(&mut server, SYSTEM_UI, 38, 24);
+    let two = client_window(&mut server, client, SYSTEM_UI);
+    shape_window(&mut server, client, SYSTEM_UI, two, (40, 24));
+    let both = [register(one, indexed(0)), register(two, indexed(1))];
+    let _ = commit(&mut server, client, SYSTEM_UI, &both);
+    assert_eq!(
+        told(&mut server, client, SYSTEM_UI),
+        [
+            Told::Shown(one),
+            Told::Shown(two),
+            Told::Moved(one, [1242.0, 0.0], [38.0, 24.0]),
+            Told::Moved(two, [1202.0, 0.0], [40.0, 24.0]),
+        ]
+    );
 }
 
 #[test]

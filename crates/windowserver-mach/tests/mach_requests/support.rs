@@ -10,8 +10,8 @@ use sugarplum_models::{
     WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_base::{Backings, Config, WindowKey};
+use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 /// Backings with no pixels, that note which windows were unmapped and which discarded (a Mach window's file goes with it).
 #[derive(Clone, Default)]
@@ -51,7 +51,7 @@ pub(crate) fn send(
     token: u32,
     port: PortKind,
     payload: &[u8],
-) -> Effects {
+) -> Outgoing {
     let id = Message::parse(payload).unwrap().header.id;
     let message = ClientMessage::MachRequest {
         port,
@@ -70,7 +70,7 @@ pub(crate) fn send(
 }
 
 /// The Mach reply in the effects.
-pub(crate) fn reply(fx: &Effects) -> Vec<u8> {
+pub(crate) fn reply(fx: &Outgoing) -> Vec<u8> {
     let replies: Vec<_> = fx
         .deliveries
         .iter()
@@ -221,6 +221,17 @@ pub(crate) fn shaped_client(
     height: i32,
 ) -> (ConnectionId, WindowId) {
     let (client, wid) = client_with_window(server, pid);
+    shape_window(server, client, pid, wid, (width, height));
+    (client, wid)
+}
+
+pub(crate) fn shape_window(
+    server: &mut MachWindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+    wid: WindowId,
+    (width, height): (i32, i32),
+) {
     let shape = sugarplum_mig::window::ShapeWindow {
         wid,
         shape: window_region(width, height),
@@ -236,7 +247,6 @@ pub(crate) fn shaped_client(
         &RequestMessage::encode(&shape),
     ));
     assert_eq!(retcode(&answered), 0);
-    (client, wid)
 }
 
 pub(crate) fn ask(
@@ -289,7 +299,7 @@ pub(crate) fn recorded(fixture: &str) -> Vec<Recorded> {
 }
 
 /// The connections that a request's effects wake.
-pub(crate) fn woken(fx: &Effects) -> Vec<ConnectionId> {
+pub(crate) fn woken(fx: &Outgoing) -> Vec<ConnectionId> {
     let wakes = |message: &ServerMessage| matches!(message, ServerMessage::MachWake { .. });
     let wakes = fx.deliveries.iter().filter(|sent| wakes(&sent.message));
     wakes.map(|sent| sent.to).collect()

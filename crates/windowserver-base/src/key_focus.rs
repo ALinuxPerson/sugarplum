@@ -7,7 +7,7 @@
 use sugarplum_models::{ConnectionId, KeyFocusId, KeyFocusOptions, Pid, WindowTags};
 
 use crate::input::Target;
-use crate::{Backings, ChangeKind, Effects, WindowServer};
+use crate::{Backings, Effects, Event, WindowServer};
 
 /// The id before a session's first one.
 const BEFORE_FIRST: KeyFocusId = KeyFocusId(100);
@@ -382,9 +382,7 @@ impl<B: Backings> WindowServer<B> {
 }
 
 fn report(notices: Vec<KeyFocusNotice>, fx: &mut Effects) {
-    for notice in notices {
-        fx.report(ChangeKind::KeyFocus(notice));
-    }
+    fx.events.extend(notices.into_iter().map(Event::KeyFocus));
 }
 
 #[cfg(test)]

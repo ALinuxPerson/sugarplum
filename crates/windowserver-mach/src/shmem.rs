@@ -8,11 +8,11 @@ use sugarplum_mig::shmem::{
     Page,
 };
 use sugarplum_models::{ConnectionId, Pid, PortHandle};
-use sugarplum_windowserver_base::{Backings, Effects};
+use sugarplum_windowserver_base::Backings;
 
-use crate::MachWindowServer;
 use crate::memory::Scoreboard;
 use crate::request::{Answer, reply};
+use crate::{MachWindowServer, Outgoing};
 
 impl<B: Backings> MachWindowServer<B> {
     /// `GetEventShmem`: the scoreboard, and the process's own event source page.
@@ -20,7 +20,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         pid: Pid,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let scoreboard = self.scoreboard(client, fx);
         let event_source = self.page(client, pid, Page::EventSource, fx);
@@ -34,7 +34,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// The scoreboard on `client`'s socket, made with the pointer where it is now if this is the first request for it.
-    fn scoreboard(&mut self, client: ConnectionId, fx: &mut Effects) -> Option<PortHandle> {
+    fn scoreboard(&mut self, client: ConnectionId, fx: &mut Outgoing) -> Option<PortHandle> {
         if let Some(scoreboard) = self.memory.scoreboards.get(&client) {
             return Some(scoreboard.page);
         }
@@ -53,7 +53,7 @@ impl<B: Backings> MachWindowServer<B> {
         socket: ConnectionId,
         page: PortHandle,
         cursor: CursorLocation,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let bytes = cursor.encode();
         #[expect(
@@ -67,7 +67,7 @@ impl<B: Backings> MachWindowServer<B> {
     /// it while it handles the event that moved the pointer. The order is not guaranteed. The write goes to the relay on its
     /// control socket and the wakeup on the app's own, which the relay reads on another thread, and an app that is awake
     /// fetches its events without a wakeup.
-    pub(super) fn write_cursor_location(&mut self, fx: &mut Effects) {
+    pub(super) fn write_cursor_location(&mut self, fx: &mut Outgoing) {
         let cursor = CursorLocation(self.server.pointer_position());
         let mut moved = Vec::new();
         for (&socket, scoreboard) in &mut self.memory.scoreboards {
@@ -88,7 +88,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         pid: Pid,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let state = self.page(client, pid, Page::DisplayState, fx);
         let read_only_info = self.page(client, pid, Page::DisplayReadOnlyInfo, fx);
@@ -110,7 +110,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         pid: Pid,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let info = self
             .page(client, pid, Page::RealtimeDisplayInfo, fx)
@@ -283,7 +283,7 @@ mod tests {
     }
 
     /// Where each write of the effects goes, in order, with its bytes.
-    fn writes(fx: &Effects) -> Vec<(ConnectionId, PortHandle, u32, &[u8])> {
+    fn writes(fx: &Outgoing) -> Vec<(ConnectionId, PortHandle, u32, &[u8])> {
         let writes = fx.deliveries.iter().filter_map(|d| match d.message {
             ServerMessage::MachMemoryWrite { handle, offset, .. } => {
                 Some((d.to, handle, offset, &d.payload[..]))

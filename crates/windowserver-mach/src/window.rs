@@ -1,9 +1,8 @@
-//! Apple's window routines, answered by the same functions the socket protocol's window messages use.
+//! Apple's window routines.
 //!
-//! Each handler builds the [`ClientMessage`] the Rust SkyLight overlay would have sent for the same SkyLight call and
-//! applies it with [`WindowServer::apply`](sugarplum_windowserver_base::WindowServer::apply), or reads the window's state; so a window made
-//! over Mach is the same window as one made over the socket, and the existing tests of `apply` cover both. What the
-//! socket protocol has no state for is stored beside the window ([`MachWindow`]) so a getter returns what was set.
+//! Each handler checks that the client may do what it asks and calls the method of
+//! [`WindowServer`](sugarplum_windowserver_base::WindowServer) that does it, or reads the window's state. What nothing acts on is
+//! stored beside the window ([`MachWindow`]) so a getter returns what was set.
 
 mod ordering;
 mod state;
@@ -34,13 +33,12 @@ use sugarplum_mig::window::{
 };
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
-    ReturnCode, Seq, TransformPlacement, WindowId, WindowLevel, WindowTags,
+    ReturnCode, TransformPlacement, WindowId, WindowLevel, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, FadeProperty};
-use sugarplum_windowserver_base::{Backings, Effects, Window, WindowKey, WindowTransform};
+use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowTransform};
 
-use crate::MachWindowServer;
 use crate::request::{Answer, Outcome, reply, words};
+use crate::{MachWindowServer, Outgoing};
 
 pub use state::MachWindow;
 pub(crate) use state::WindowState;
@@ -118,14 +116,14 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         call: WindowCall,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         use WindowCall as W;
         let id = request_id(&call);
         if let W::DeferredOrdering(request) = &call {
             // Apple's server brings the window to the front if `force` is set or the event number is newer than the last one
             // it handled, then activates the process if `activate` is set (docs/internals/windowserver-mig.md, "Smaller
-            // routines"). Ours completes the pending click only, as the socket path does, and does not act on the two flags.
+            // routines"). Ours completes the pending click only and does not act on the two flags.
             tracing::debug!(
                 pid = pid.0,
                 wid = request.wid.0,
@@ -143,7 +141,7 @@ impl<B: Backings> MachWindowServer<B> {
         // The requests that name no window, or that have an answer of their own for one the sender may not change.
         match &call {
             W::SetTags(request) => {
-                return self.set_window_list_tags(client, pid, request, failure, fx);
+                return self.set_window_list_tags(client, pid, request, failure);
             }
             W::Terminate(request) => return self.terminate_window(client, pid, request.wid, fx),
             W::Order(request) => return self.order_window(client, pid, *request, fx),
@@ -248,7 +246,7 @@ impl<B: Backings> MachWindowServer<B> {
         key: WindowKey,
         pid: Pid,
         call: WindowCall,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         use WindowCall as W;
         match call {
@@ -312,8 +310,10 @@ impl<B: Backings> MachWindowServer<B> {
                 }
                 reply(done::<SetWindowListAlpha>())
             }
-            W::SetLevel(SetWindowLevel { wid, level }) => {
-                self.apply_request(pid, ClientMessage::Level { wid, level }, fx);
+            W::SetLevel(SetWindowLevel { level, .. }) => {
+                self.change(fx, |server, effects| {
+                    server.set_window_level(key, level, effects);
+                });
                 reply(done::<SetWindowLevel>())
             }
             W::GetLevel(_) => {
@@ -343,9 +343,10 @@ impl<B: Backings> MachWindowServer<B> {
                 self.set_on_window(key, |mach| mach.event_mask = request.mask);
                 reply(done::<SetWindowEventMask>())
             }
-            W::SetResolution(SetWindowResolution { wid, resolution }) => {
-                let message = ClientMessage::WindowResolution { wid, resolution };
-                self.apply_request(pid, message, fx);
+            W::SetResolution(SetWindowResolution { resolution, .. }) => {
+                self.change(fx, |server, effects| {
+                    server.set_window_resolution(key, resolution, effects);
+                });
                 reply(done::<SetWindowResolution>())
             }
             W::GetResolution(_) => {
@@ -353,9 +354,8 @@ impl<B: Backings> MachWindowServer<B> {
                 let resolution = win.map_or_else(|| PixelScale::new(1.0), |win| win.resolution());
                 reply(ReplyMessage::encode(&ResolutionReply { resolution }))
             }
-            W::SetHasAlpha(SetWindowHasAlpha { wid, has_alpha }) => {
-                let opaque = !has_alpha;
-                self.apply_request(pid, ClientMessage::WindowOpacity { wid, opaque }, fx);
+            W::SetHasAlpha(SetWindowHasAlpha { has_alpha, .. }) => {
+                self.server.set_window_opaque(key, !has_alpha);
                 reply(done::<SetWindowHasAlpha>())
             }
             W::GetHasAlpha(_) => {
@@ -398,10 +398,9 @@ impl<B: Backings> MachWindowServer<B> {
             W::OrderingGroup(_) => reply(ReplyMessage::encode(&OrderingGroupReply {
                 windows: self.server.ordering_group(key),
             })),
-            W::AddToOrderingGroup(request) => self.add_to_ordering_group(pid, request, fx),
-            W::RemoveFromOrderingGroup(request) => {
-                let message = ClientMessage::RemoveFromOrderingGroup { wid: request.wid };
-                self.apply_request(pid, message, fx);
+            W::AddToOrderingGroup(request) => self.add_to_ordering_group(pid, request),
+            W::RemoveFromOrderingGroup(_) => {
+                self.server.remove_from_ordering_group(key);
                 reply(done::<RemoveWindowFromWindowOrderingGroup>())
             }
             W::SetProperty(request) => self.set_window_property(key, request, fx),
@@ -416,8 +415,9 @@ impl<B: Backings> MachWindowServer<B> {
                 // As the overlay's SLSMoveWindowOnMatchingDisplayChangedSeed: move, and only while the seed is current.
                 let seeds = self.display_description.seeds(self.server.display());
                 if request.seed == seeds.changed {
-                    let (wid, origin) = (request.wid, request.point);
-                    self.apply_request(pid, ClientMessage::Move { wid, origin }, fx);
+                    self.change(fx, |server, effects| {
+                        server.move_window(key, request.point, effects);
+                    });
                 }
                 reply(done::<MoveWindowOnMatchingDisplayChangedSeed>())
             }
@@ -468,19 +468,16 @@ impl<B: Backings> MachWindowServer<B> {
             // As the overlay's SLSOrderFrontConditionally: order the window in front whatever the event time, which is 0
             // at launch (docs/internals/events-and-menus.md); whether WindowServer skips
             // a stale one is not established.
-            W::OrderFront(request) => {
-                let message = ClientMessage::Order {
-                    wid: request.wid,
-                    place: OrderPlace::Above,
-                    relative_to: WindowId::NONE,
-                };
-                self.apply_request(pid, message, fx);
+            W::OrderFront(_) => {
+                self.change(fx, |server, effects| {
+                    server.order_window(key, OrderPlace::Above, WindowId::NONE, effects);
+                });
                 reply(done::<OrderFrontConditionally>())
             }
-            // `SLSDoDeferredOrdering`, as the socket path's `DeferredOrdering`.
-            W::DeferredOrdering(request) => {
-                let wid = request.wid;
-                self.apply_request(pid, ClientMessage::DeferredOrdering { wid }, fx);
+            W::DeferredOrdering(_) => {
+                self.change(fx, |server, effects| {
+                    server.complete_pending_click(key, effects);
+                });
                 reply(done::<DoDeferredOrdering>())
             }
             W::Constraints(r) => {
@@ -514,12 +511,6 @@ impl<B: Backings> MachWindowServer<B> {
         reply(ReplyMessage::encode(&answer))
     }
 
-    /// Apply a message of the socket protocol for process `pid`, noting whether the screen changed.
-    pub(super) fn apply_request(&mut self, pid: Pid, message: ClientMessage, fx: &mut Effects) {
-        let changed = self.apply(pid, Seq::default(), message, fx);
-        fx.redraw |= changed;
-    }
-
     /// `SetWindowListTags`, on a list of windows: each one the sender owns is changed; if it owns none the request fails
     /// with `failure`, as an unknown window does. An empty list changes nothing and succeeds, as in the stub.
     fn set_window_list_tags(
@@ -528,7 +519,6 @@ impl<B: Backings> MachWindowServer<B> {
         pid: Pid,
         request: &SetWindowListTags,
         failure: Vec<u8>,
-        fx: &mut Effects,
     ) -> Answer {
         let owned: Vec<WindowId> = request
             .windows
@@ -540,27 +530,25 @@ impl<B: Backings> MachWindowServer<B> {
             return reply(failure);
         }
         for wid in owned {
-            let message = ClientMessage::WindowTags {
-                wid,
-                mask: request.tags,
-                clear: request.clear,
-            };
-            self.apply_request(pid, message, fx);
+            self.server
+                .set_window_tags((pid, wid), request.tags, request.clear);
         }
         reply(done::<SetWindowListTags>())
     }
 
-    /// `TerminateWindow`, as the socket path's `Release`. It succeeds and does nothing for a window that is not the
+    /// `TerminateWindow`. It succeeds and does nothing for a window that is not the
     /// sender's or does not exist.
     fn terminate_window(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         wid: WindowId,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         if self.server.may_change_window(client, pid, wid) {
-            self.apply_request(pid, ClientMessage::Release { wid }, fx);
+            self.change(fx, |server, effects| {
+                server.release_window((pid, wid), effects);
+            });
         } else {
             tracing::debug!(
                 pid = pid.0,
@@ -577,7 +565,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         request: CreateWindow,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         // The initial shape's unit is not established by the recordings (empty, 1x1 or 1280x24, at 0 0); like the overlay's
         // `SLSNewWindow`, which takes the bounds of its region as the frame, it is read as desktop points.
@@ -586,28 +574,21 @@ impl<B: Backings> MachWindowServer<B> {
             .cast_unit::<Desktop>()
             .bounds()
             .map_or_else(DesktopRect::default, DesktopRect::from_box);
-        let Some((wid, changed)) =
-            self.server
-                .create_window_ordered_out(client, pid, rect, request.backing, fx)
-        else {
+        let created = self.change(fx, |server, effects| {
+            server.create_window_ordered_out(client, pid, rect, request.backing, effects)
+        });
+        let Some(wid) = created else {
             return reply(status_reply(CreateWindow::ID, ReturnCode::CG_FAILURE));
         };
-        fx.redraw |= changed;
         // Whether a new window has an alpha channel depends on `CreateWindow`'s flags word. The four recordings hold 80
         // windows: 40 made with 0x94 (has alpha, every one), 8 with 0x20d (no alpha, every one; each app then calls
         // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
         // two values, so exactly these two are modelled and any other word keeps the default (no alpha).
         if request.flags == CREATE_FLAGS_WITH_ALPHA {
-            let opaque = false;
-            self.apply_request(pid, ClientMessage::WindowOpacity { wid, opaque }, fx);
+            self.server.set_window_opaque((pid, wid), false);
         }
         if request.tags != WindowTags::default() {
-            let message = ClientMessage::WindowTags {
-                wid,
-                mask: request.tags,
-                clear: false,
-            };
-            self.apply_request(pid, message, fx);
+            self.server.set_window_tags((pid, wid), request.tags, false);
         }
         // The window's state page stays read-write: nothing known says the client only reads it (unlike the
         // event and display pages), so it keeps the access the relay always gave.
@@ -635,7 +616,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         key: WindowKey,
         request: &ShapeWindow,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         // The frame the shape would have at the window's current origin: window-local points to desktop points.
         let origin = self
@@ -649,12 +630,9 @@ impl<B: Backings> MachWindowServer<B> {
                 DesktopRect::from_window_box(bounds, origin).ok_or(MigError::BadArguments)?
             }
         };
-        let message = ClientMessage::Shape {
-            wid: request.wid,
-            rect,
-            keep_origin: true,
-        };
-        self.apply_request(key.0, message, fx);
+        self.change(fx, |server, effects| {
+            server.resize_window(key, rect.size, effects);
+        });
         reply(done::<ShapeWindow>())
     }
 
@@ -663,41 +641,36 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         key: WindowKey,
         request: SetWindowProperty,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         tracing::debug!(wid = request.wid.0, key = %request.key, "SetWindowProperty");
         match (request.key.as_str(), &request.value) {
             ("kCGSWindowTitle", PropertyValue::String(title)) => {
-                let message = ClientMessage::Title {
-                    wid: request.wid,
-                    title: title.clone(),
-                };
-                self.apply_request(key.0, message, fx);
+                self.set_window_title(key, title.clone(), fx);
             }
-            (name, value) => {
-                let flag = if let PropertyValue::Bool(flag) = value {
-                    Some(*flag)
-                } else {
-                    None
-                };
-                let seconds = if let PropertyValue::Real(real) = value {
-                    Some(*real)
-                } else {
-                    None
-                };
-                if let Some(property) = FadeProperty::from_property(name, flag, seconds) {
-                    let message = ClientMessage::WindowFade {
-                        wid: request.wid,
-                        property,
-                    };
-                    self.apply_request(key.0, message, fx);
-                }
+            // HIToolbox sets the two to 0.236 and true before it orders a menu out, and the second back to false after.
+            ("FadeOnOrderOut", value) => {
+                let fades = matches!(value, PropertyValue::Bool(true));
+                self.server.set_fade_on_order_out(key, fades);
             }
+            ("FadeDuration", PropertyValue::Real(seconds)) => {
+                // Over a minute is not a fade; clamp so the conversion is exact. A NaN becomes 0.
+                let millis = (seconds * 1000.0).round().clamp(0.0, 60_000.0);
+                self.server
+                    .set_fade_duration(key, Duration::from_millis(millis as u64));
+            }
+            _ => {}
         }
         self.set_on_window(key, |mach| {
             mach.properties.insert(request.key, request.value);
         });
         reply(done::<SetWindowProperty>())
+    }
+
+    fn set_window_title(&mut self, key: WindowKey, title: String, fx: &mut Outgoing) {
+        self.change(fx, |server, effects| {
+            server.set_window_title(key, title, effects);
+        });
     }
 
     /// `DeleteWindowProperty`. Deleting a property the server acts on puts that state back to its default through the
@@ -706,26 +679,14 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         key: WindowKey,
         request: &DeleteWindowProperty,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         tracing::debug!(wid = request.wid.0, key = %request.key, "DeleteWindowProperty");
-        let reset = match request.key.as_str() {
-            "kCGSWindowTitle" => Some(ClientMessage::Title {
-                wid: request.wid,
-                title: String::new(),
-            }),
-            "FadeOnOrderOut" => Some(ClientMessage::WindowFade {
-                wid: request.wid,
-                property: FadeProperty::OnOrderOut(false),
-            }),
-            "FadeDuration" => Some(ClientMessage::WindowFade {
-                wid: request.wid,
-                property: FadeProperty::Duration(Duration::ZERO),
-            }),
-            _ => None,
-        };
-        if let Some(message) = reset {
-            self.apply_request(key.0, message, fx);
+        match request.key.as_str() {
+            "kCGSWindowTitle" => self.set_window_title(key, String::new(), fx),
+            "FadeOnOrderOut" => self.server.set_fade_on_order_out(key, false),
+            "FadeDuration" => self.server.set_fade_duration(key, Duration::ZERO),
+            _ => {}
         }
         self.set_on_window(key, |mach| {
             mach.properties.remove(&request.key);

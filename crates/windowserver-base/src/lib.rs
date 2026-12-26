@@ -2,14 +2,14 @@
 //! and client sessions, with no I/O.
 //!
 //! The caller owns the sockets, the shared-memory mappings, the clock and the
-//! screen. It passes in client messages and input, and carries out the
-//! [`Effects`] that come back.
+//! screen. It calls a method for each thing a client asks for, once it has
+//! checked that the client may, and carries out the [`Effects`] that come back.
 
 #![forbid(unsafe_code)]
 
 mod background;
 mod backing;
-mod changes;
+mod events;
 mod groups;
 mod input;
 mod key_focus;
@@ -29,14 +29,12 @@ mod window_list;
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
-    Pid, RefreshRate, ScreenshotError, Seq, SpaceId, SpaceMask, SpaceType, SurfaceId, WindowId,
-    WindowRole,
+    Pid, RefreshRate, SpaceId, SpaceMask, SpaceType, SurfaceId, WindowId, WindowRole,
 };
-use sugarplum_protocol::ServerMessage;
 
 pub use backing::Backings;
-pub use changes::{Change, ChangeKind};
-pub use input::{HitStart, Hotkey, Input, WindowHit, is_modifier};
+pub use events::Event;
+pub use input::{HitStart, Hotkey, Input, InputAction, InputEvent, WindowHit, is_modifier};
 pub use key_focus::{KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
 pub use menu_bar::MenuBarView;
 pub use operations::DockPlace;
@@ -76,50 +74,18 @@ pub struct Config {
     pub hotkeys: bool,
 }
 
-/// A message to put on a client's socket.
-#[derive(Debug)]
-pub struct Delivery {
-    /// The receiving connection.
-    pub to: ConnectionId,
-    /// The process the message is addressed to.
-    pub pid: Pid,
-    /// The message.
-    pub message: ServerMessage,
-    /// The bytes that follow its frame, usually none.
-    pub payload: Vec<u8>,
-}
-
-/// What the caller has to do after an event.
+/// What the caller has to do after a call.
 #[derive(Debug, Default)]
-#[must_use = "the messages in the effects have not been sent yet"]
+#[must_use = "nobody has been told of the events in the effects yet"]
 pub struct Effects {
-    /// Messages to send, in order.
-    pub deliveries: Vec<Delivery>,
-    /// Screenshots to take, then answer with
-    /// [`WindowServer::complete_screenshot`].
-    pub screenshots: Vec<ScreenshotRequest>,
-    /// Window lists to write to files, then answer with [`WindowServer::complete_window_list`].
-    pub window_lists: Vec<WindowListRequest>,
+    /// What happened, in order.
+    pub events: Vec<Event>,
     /// What is on screen changed.
     pub redraw: bool,
     /// The pointer moved, which only matters to a caller that draws the cursor.
     pub moved: bool,
     /// A compositor shortcut was pressed.
     pub hotkey: Option<Hotkey>,
-    /// What changed that a layer around the server may keep state of its own for, in order. Ignoring it is harmless.
-    pub changes: Vec<Change>,
-}
-
-impl Effects {
-    /// Add a message with no payload.
-    pub fn send(&mut self, to: ConnectionId, pid: Pid, message: ServerMessage) {
-        self.deliveries.push(Delivery {
-            to,
-            pid,
-            message,
-            payload: Vec::new(),
-        });
-    }
 }
 
 /// The session's window state.
@@ -501,7 +467,7 @@ impl<B: Backings> WindowServer<B> {
             self.spaces.forget_window(key.1);
             self.groups.detach_all(key);
             self.drop_buffer(key, buffers);
-            fx.report(ChangeKind::WindowReleased { key, owner: client });
+            fx.events.push(Event::WindowReleased { key, owner: client });
         }
         if !released.is_empty() {
             self.stacking.retain(&self.windows);
@@ -513,7 +479,7 @@ impl<B: Backings> WindowServer<B> {
         }
         if !self.sessions.is_connected(pid) {
             self.sessions.forget(pid);
-            fx.report(ChangeKind::ProcessLeft(pid));
+            fx.events.push(Event::ProcessLeft(pid));
             if self.sessions.active == Some(pid) {
                 self.sessions.active = None;
                 if let Some((next, _)) = self.front_window() {
@@ -535,59 +501,6 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// Answer a screenshot request.
-    pub fn complete_screenshot(
-        &mut self,
-        pid: Pid,
-        seq: Seq,
-        result: Result<(), ScreenshotError>,
-        size: (u32, u32),
-    ) -> Effects {
-        let mut fx = Effects::default();
-        self.reply_screenshot(pid, seq, result, size, &mut fx);
-        fx
-    }
-
-    fn reply_screenshot(
-        &self,
-        pid: Pid,
-        seq: Seq,
-        result: Result<(), ScreenshotError>,
-        size: (u32, u32),
-        fx: &mut Effects,
-    ) {
-        let reply = ServerMessage::Screenshot {
-            seq,
-            result,
-            width: size.0,
-            height: size.1,
-        };
-        self.notify(pid, reply, fx);
-    }
-
-    /// Answer a window list request.
-    pub fn complete_window_list(
-        &mut self,
-        request: &WindowListRequest,
-        result: Result<(), ScreenshotError>,
-    ) -> Effects {
-        let mut fx = Effects::default();
-        let reply = ServerMessage::WindowList {
-            seq: request.seq,
-            result,
-            count: request.count,
-        };
-        self.notify(request.pid, reply, &mut fx);
-        fx
-    }
-
-    /// Send an app a message it did not ask for.
-    fn notify(&self, pid: Pid, message: ServerMessage, fx: &mut Effects) {
-        if let Some(to) = self.sessions.client_for(pid) {
-            fx.send(to, pid, message);
-        }
-    }
-
     /// Give an app the menu bar and keyboard. `false` if it already had them.
     fn activate(&mut self, pid: Pid, fx: &mut Effects) -> bool {
         if self.sessions.active == Some(pid) {
@@ -606,10 +519,12 @@ impl<B: Backings> WindowServer<B> {
             // The owner's record decides how much of the bar the status items get.
             self.layout_status(None, fx);
         }
-        if let Some(previous) = previous {
-            self.notify(previous, ServerMessage::AppActivate { active: false }, fx);
+        let told = previous.map(|previous| (previous, false));
+        for (pid, active) in told.into_iter().chain([(pid, true)]) {
+            if let Some(to) = self.sessions.client_for(pid) {
+                fx.events.push(Event::AppActivation { to, pid, active });
+            }
         }
-        self.notify(pid, ServerMessage::AppActivate { active: true }, fx);
         true
     }
 }

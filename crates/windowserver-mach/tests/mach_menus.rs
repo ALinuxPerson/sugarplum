@@ -39,9 +39,10 @@ use sugarplum_models::{
     VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
+use sugarplum_windowserver_mach::limits::MAX_OPERATIONS;
 use sugarplum_windowserver_mach::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;
+use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 /// Backings with no pixels.
 #[derive(Default)]
@@ -75,7 +76,7 @@ struct Client {
     pid: Pid,
 }
 
-fn send(server: &mut Server, client: Client, port: PortKind, seq: u32, payload: &[u8]) -> Effects {
+fn send(server: &mut Server, client: Client, port: PortKind, seq: u32, payload: &[u8]) -> Outgoing {
     let message = ClientMessage::MachRequest {
         port,
         msgh_id: Message::parse(payload).unwrap().header.id,
@@ -88,7 +89,7 @@ fn send(server: &mut Server, client: Client, port: PortKind, seq: u32, payload: 
     server.handle(client.id, header, message, payload)
 }
 
-fn socket_message(server: &mut Server, client: Client, message: ClientMessage) -> Effects {
+fn socket_message(server: &mut Server, client: Client, message: ClientMessage) -> Outgoing {
     let header = Header {
         pid: client.pid,
         seq: Seq::default(),
@@ -130,7 +131,7 @@ fn activate(server: &mut Server, client: Client) {
     let _ = socket_message(server, client, activate);
 }
 
-fn reply(fx: &Effects) -> Vec<u8> {
+fn reply(fx: &Outgoing) -> Vec<u8> {
     let mut replies = fx
         .deliveries
         .iter()
@@ -622,6 +623,32 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     list.extend(OperationList::write(&[show(mine, 0)]));
     commit(&mut server, app, list);
     assert_eq!(on_screen(&server), [mine]);
+}
+
+#[test]
+fn a_transaction_that_changes_the_screen_redraws_it_and_operations_past_the_limit_are_dropped() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let presenting = presenter(&mut server, app);
+    let wid = window(&mut server, app, presenting, (0, 100), (10, 10));
+    let level = |level| Operation::SetLevel { wid, level };
+    let mut redraws = |operations: &[Operation]| {
+        let list = OperationList::write(operations);
+        let request = TransactionCommitAsync { list }.encode();
+        let fx = send(&mut server, app, PortKind::Connection, 9, &request);
+        let win = server.server().window((app.pid, wid)).unwrap();
+        (fx.redraw, win.level())
+    };
+    let reset = Operation::Reset { wid };
+    let (normal, floating) = (WindowLevel::Normal, WindowLevel::Floating);
+    assert_eq!(redraws(&[]), (false, normal));
+    assert_eq!(redraws(std::slice::from_ref(&reset)), (false, normal));
+    assert_eq!(redraws(&[level(floating), reset.clone()]), (true, floating));
+    let mut many = vec![reset; MAX_OPERATIONS];
+    many.push(level(normal));
+    assert_eq!(redraws(&many), (false, floating));
+    many.remove(0);
+    assert_eq!(redraws(&many), (true, normal));
 }
 
 #[test]

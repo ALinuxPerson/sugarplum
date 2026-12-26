@@ -3,11 +3,13 @@
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{PixelScale, PixelSize, Stride};
 
-use crate::{Backings, WindowKey, WindowServer};
+use crate::{Backings, Effects, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
-    /// Take a frame an app drew into its buffer file. `false` if it does not fit the window as it is now: nothing changed.
-    pub(super) fn flush_window(
+    /// Take a frame an app drew into its buffer file: `size` pixels, with `stride` bytes per row or packed for 0. The file is
+    /// another one than before if its `generation` is another. `frame` is the app's own number, for the log. Returns whether
+    /// the screen changed: nothing does if the frame does not fit the window as it is now.
+    pub fn flush_window(
         &mut self,
         key: WindowKey,
         size: PixelSize,
@@ -77,13 +79,19 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Set a window's resolution, which drops pixels of another size.
-    pub(super) fn set_resolution(&mut self, key: WindowKey, resolution: PixelScale) -> bool {
+    pub fn set_window_resolution(
+        &mut self,
+        key: WindowKey,
+        resolution: PixelScale,
+        fx: &mut Effects,
+    ) {
         let display = self.display();
         if resolution.get().is_finite()
             && resolution.get() > 0.0
             && let Some(win) = self.windows.get_mut(key)
             && (win.resolution.get() - resolution.get()).abs() > f64::EPSILON
         {
+            let pixels_before = win.pixel_size();
             win.resolution = resolution;
             // A late resolution notification can describe the already
             // presented Dock. Its observer skips identical frames.
@@ -91,7 +99,7 @@ impl<B: Backings> WindowServer<B> {
                 win.backing_size = PixelSize::default();
                 self.backings.unmap(key);
             }
+            self.report_new_size(key, pixels_before, fx);
         }
-        false
     }
 }

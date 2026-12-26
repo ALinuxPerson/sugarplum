@@ -6,12 +6,11 @@ use std::collections::BTreeMap;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopRect, EventMask, EventType, MouseButton, WindowLevel,
 };
-use sugarplum_protocol::{InputAction, ServerMessage};
 
 use crate::input::Target;
 use crate::stacking::Stacking;
 use crate::window::Windows;
-use crate::{Backings, Effects, Window, WindowKey, WindowServer};
+use crate::{Backings, Effects, Event, InputAction, Window, WindowKey, WindowServer};
 
 /// Where the pointer must be for an app to get its background events.
 #[derive(Debug)]
@@ -285,6 +284,10 @@ impl<B: Backings> WindowServer<B> {
         {
             self.tag_input(&mut event, tag, owner);
         }
-        fx.send(client, pid, ServerMessage::Input(event));
+        fx.events.push(Event::Input {
+            to: client,
+            pid,
+            event,
+        });
     }
 }

@@ -6,12 +6,12 @@ use evdev::KeyCode;
 use rustc_hash::FxHashSet;
 use sugarplum_keyboard::Key;
 use sugarplum_models::{
-    ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, HostTime, Modifiers,
-    MouseButton, MouseButtons, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
+    ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, HostTime, InputSnapshot,
+    Modifiers, MouseButton, MouseButtons, Pid, WindowId, WindowLevel, WindowPoint, WindowTags,
+    XkbKeycode,
 };
-use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
-use crate::{Backings, Delivery, Effects, Window, WindowKey, WindowServer};
+use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
 
 use crate::menu_bar::bar_rect;
 
@@ -44,6 +44,51 @@ pub enum Input {
     },
     /// Input is no longer delivered, so whatever is held counts as released.
     ReleaseAll,
+}
+
+/// A keyboard or pointer event for a connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputEvent {
+    /// The window the event is for. [`WindowId::NONE`] for an event no window is under.
+    pub wid: WindowId,
+    /// The connection that owns `wid`; the default for [`WindowId::NONE`].
+    pub owner: ConnectionId,
+    /// Pointer position on the desktop.
+    pub position: DesktopPoint,
+    /// Pointer position relative to the origin of `wid`; the same numbers as `position` for
+    /// [`WindowId::NONE`] and [`WindowId::MENU_BAR`], whose corner is the desktop's.
+    pub window_position: WindowPoint,
+    /// The session's modifiers after this event.
+    pub modifiers: Modifiers,
+    /// What happened.
+    pub action: InputAction,
+    /// The pointer's buttons after this event.
+    pub snapshot: InputSnapshot,
+}
+
+/// What an [`InputEvent`] reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputAction {
+    /// A key went down or up.
+    Key {
+        /// The key.
+        code: XkbKeycode,
+        /// Down rather than up.
+        down: bool,
+    },
+    /// A pointer button went down or up.
+    Button {
+        /// The button.
+        button: MouseButton,
+        /// Down rather than up.
+        down: bool,
+    },
+    /// The pointer moved.
+    Motion,
+    /// The pointer entered the shape of the app's background events.
+    Entered,
+    /// The pointer left the shape of the app's background events.
+    Exited,
 }
 
 /// A compositor shortcut that is not forwarded to applications.
@@ -231,27 +276,8 @@ impl<B: Backings> WindowServer<B> {
             Input::Key { code, down } => self.key(code, down, timestamp, &mut fx),
             Input::ReleaseAll => self.release_all(timestamp, &mut fx),
         }
-        // Clients read the buttons and modifiers while they handle the event that changed them, so
-        // they hear of the change first: the broadcast goes ahead of everything this input sent.
-        let (buttons, modifiers) = self.input_state();
-        if (buttons, modifiers) != before {
-            let state = self
-                .sessions
-                .registered()
-                .map(|(to, pid)| Delivery {
-                    to,
-                    pid,
-                    message: ServerMessage::InputState { buttons, modifiers },
-                    payload: Vec::new(),
-                })
-                .collect::<Vec<_>>();
-            tracing::debug!(
-                buttons = buttons.bits(),
-                modifiers = modifiers.bits(),
-                recipients = state.len(),
-                "input state"
-            );
-            fx.deliveries.splice(0..0, state);
+        if self.input_state() != before {
+            self.broadcast_input_state(&mut fx);
         }
         fx
     }
@@ -529,7 +555,7 @@ impl<B: Backings> WindowServer<B> {
         if let Some((to, pid)) = self.key_receiver(target) {
             let mut event = self.input_event(action);
             event.owner = to;
-            fx.send(to, pid, ServerMessage::Input(event));
+            fx.events.push(Event::Input { to, pid, event });
         }
     }
 
@@ -601,7 +627,11 @@ impl<B: Backings> WindowServer<B> {
             },
         };
         self.tag_input(&mut event, target, owner);
-        fx.send(owner, pid, ServerMessage::Input(event));
+        fx.events.push(Event::Input {
+            to: owner,
+            pid,
+            event,
+        });
     }
 
     /// Make `event` one for `target`, owned by `owner`, with the pointer relative to it. The bar's

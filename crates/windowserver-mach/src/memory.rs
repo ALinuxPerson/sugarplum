@@ -12,10 +12,10 @@ use rustc_hash::FxHashMap;
 use sugarplum_mig::shmem::{CursorLocation, Page};
 use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_protocol::ServerMessage;
-use sugarplum_windowserver_base::{Backings, Delivery, Effects, WindowKey};
+use sugarplum_windowserver_base::{Backings, WindowKey};
 
-use super::MachWindowServer;
 use super::backing::BackingGeneration;
+use crate::{Delivery, MachWindowServer, Outgoing};
 
 /// What a read of a window's pixel object is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,7 +126,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         page: Page,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Option<PortHandle> {
         if let Some(&handle) = self.memory.pages.get(&(client, pid, page)) {
             return Some(handle);
@@ -143,7 +143,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         size: u32,
         access: MemoryAccess,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Option<PortHandle> {
         let issued = self.memory.issued.entry(client).or_default();
         let handle = PortHandle::memory(*issued)?;
@@ -172,7 +172,7 @@ impl<B: Backings> MachWindowServer<B> {
         handle: PortHandle,
         offset: u32,
         bytes: &[u8],
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         let write = ServerMessage::MachMemoryWrite {
             handle,
@@ -191,7 +191,7 @@ impl<B: Backings> MachWindowServer<B> {
         offset: u32,
         len: u32,
         purpose: BackingRead,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         self.memory.last_token = self.memory.last_token.wrapping_add(1).max(1);
         let token = Seq(self.memory.last_token);
@@ -210,7 +210,7 @@ impl<B: Backings> MachWindowServer<B> {
         &self,
         client: ConnectionId,
         handle: PortHandle,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         fx.deliveries.push(command(
             client,
@@ -221,7 +221,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// Drop the pages made for a process whose last connection is gone: the relay is told to destroy each, on the socket
     /// that made it (unless that socket is gone too, which drops its objects with it).
-    pub(crate) fn drop_pages(&mut self, pid: Pid, fx: &mut Effects) {
+    pub(crate) fn drop_pages(&mut self, pid: Pid, fx: &mut Outgoing) {
         let mut dropped: Vec<_> = self
             .memory
             .pages

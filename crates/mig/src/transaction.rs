@@ -137,6 +137,22 @@ pub enum Operation {
     },
 }
 
+impl Operation {
+    /// The window the operation is about.
+    pub const fn wid(&self) -> WindowId {
+        match *self {
+            Self::Order { wid, .. }
+            | Self::OrderGroup { wid, .. }
+            | Self::SetLevel { wid, .. }
+            | Self::SetSystemLevel { wid, .. }
+            | Self::Reset { wid }
+            | Self::RegisterStatusItem { wid, .. }
+            | Self::UnregisterStatusItem { wid }
+            | Self::SetSelectedContentFrame { wid, .. } => wid,
+        }
+    }
+}
+
 /// The byte that starts an operation of a packed list and says which one it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Opcode(pub u8);

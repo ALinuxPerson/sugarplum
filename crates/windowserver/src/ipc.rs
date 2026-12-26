@@ -15,8 +15,8 @@ use sugarplum_models::{ConnectionId, PortHandle};
 use sugarplum_protocol::{
     ClientMessage, Encode, FRAME_LEN, FrameDecoder, InputAction, InputEvent, MAGIC, ServerMessage,
 };
-use sugarplum_windowserver_base::{Backings, Delivery, Effects};
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_base::Backings;
+use sugarplum_windowserver_mach::{Delivery, MachWindowServer, Outgoing};
 
 /// The most messages a client may leave unread before it is disconnected.
 const QUEUE_LIMIT: usize = 256;
@@ -67,7 +67,7 @@ impl Replaceable {
     }
 }
 
-struct Outgoing {
+struct Unsent {
     frame: [u8; FRAME_LEN],
     payload: Vec<u8>,
     replaceable: Option<Replaceable>,
@@ -76,7 +76,7 @@ struct Outgoing {
 struct Client<T> {
     stream: T,
     decoder: FrameDecoder,
-    outgoing: VecDeque<Outgoing>,
+    outgoing: VecDeque<Unsent>,
     written: usize,
     /// Whether the event loop also waits for the stream to take more bytes.
     watching_write: bool,
@@ -99,7 +99,7 @@ impl<T: Transport> Client<T> {
             self.stream.close();
             return;
         }
-        self.outgoing.push_back(Outgoing {
+        self.outgoing.push_back(Unsent {
             frame,
             payload: delivery.payload,
             replaceable,
@@ -108,7 +108,7 @@ impl<T: Transport> Client<T> {
 
     /// Write as much of the queue as the stream takes.
     fn flush(&mut self) -> io::Result<()> {
-        while let Some(Outgoing { frame, payload, .. }) = self.outgoing.front() {
+        while let Some(Unsent { frame, payload, .. }) = self.outgoing.front() {
             let remaining = if self.written < FRAME_LEN {
                 &frame[self.written..]
             } else {
@@ -199,7 +199,7 @@ impl<T: Transport> Clients<T> {
 
     /// Write what is queued, read what has arrived and let `server` handle it.
     /// The returned effects have no deliveries left in them.
-    pub fn poll<B: Backings>(&mut self, server: &mut MachWindowServer<B>) -> Effects {
+    pub fn poll<B: Backings>(&mut self, server: &mut MachWindowServer<B>) -> Outgoing {
         let mut messages = Vec::new();
         let mut closed = Vec::new();
         let mut buffer = [0u8; 4096];
@@ -258,7 +258,7 @@ impl<T: Transport> Clients<T> {
             self.map.remove(id);
             tracing::info!("client disconnected (remaining={})", self.map.len());
         }
-        let mut result = Effects::default();
+        let mut result = Outgoing::default();
         for id in closed {
             let effects = server.disconnect(id);
             self.apply(effects, &mut result);
@@ -273,7 +273,7 @@ impl<T: Transport> Clients<T> {
     }
 
     /// Deliver an event's messages and add the rest of its effects to `result`.
-    fn apply(&mut self, effects: Effects, result: &mut Effects) {
+    fn apply(&mut self, effects: Outgoing, result: &mut Outgoing) {
         for delivery in effects.deliveries {
             self.deliver(delivery);
         }
@@ -329,7 +329,7 @@ impl IpcServer {
     }
 
     /// Accept new clients, then [`Clients::poll`].
-    pub fn poll<B: Backings>(&mut self, server: &mut MachWindowServer<B>) -> Effects {
+    pub fn poll<B: Backings>(&mut self, server: &mut MachWindowServer<B>) -> Outgoing {
         while self.accepting {
             match self.listener.accept() {
                 Ok((stream, _)) => {

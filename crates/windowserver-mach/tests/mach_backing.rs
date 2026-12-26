@@ -32,11 +32,11 @@ use sugarplum_models::{
     WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::limits::{
     MAX_BACKING_READS_PER_CONNECTION, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES,
 };
+use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 /// Backings as the compositor keeps them, in memory: stored rows, which a mapping or unmapping replaces.
 #[derive(Default)]
@@ -91,7 +91,7 @@ fn send(
     token: u32,
     port: PortKind,
     payload: &[u8],
-) -> Effects {
+) -> Outgoing {
     let message = ClientMessage::MachRequest {
         port,
         msgh_id: Message::parse(payload).unwrap().header.id,
@@ -109,7 +109,7 @@ fn send(
 }
 
 /// A request on the connection port that wants a reply.
-fn call(server: &mut Server, client: Client, request: &impl RequestMessage) -> Effects {
+fn call(server: &mut Server, client: Client, request: &impl RequestMessage) -> Outgoing {
     send(server, client, 9, PortKind::Connection, &request.encode())
 }
 
@@ -125,7 +125,7 @@ fn ask(server: &mut Server, client: Client, request: &impl RequestMessage) -> Ve
 }
 
 /// A request without a reply port.
-fn tell(server: &mut Server, client: Client, request: &impl RequestMessage) -> Effects {
+fn tell(server: &mut Server, client: Client, request: &impl RequestMessage) -> Outgoing {
     send(server, client, 0, PortKind::Connection, &request.encode())
 }
 
@@ -147,7 +147,7 @@ fn connect(server: &mut Server, pid: u32) -> Client {
     client
 }
 
-fn reply(fx: &Effects) -> Vec<u8> {
+fn reply(fx: &Outgoing) -> Vec<u8> {
     let replies: Vec<_> = fx
         .deliveries
         .iter()
@@ -195,7 +195,7 @@ fn region(left: i32, top: i32, right: i32, bottom: i32) -> Region<WindowLocal> {
     ))
 }
 
-fn shape(server: &mut Server, client: Client, wid: WindowId, width: i32, height: i32) -> Effects {
+fn shape(server: &mut Server, client: Client, wid: WindowId, width: i32, height: i32) -> Outgoing {
     let shape = ShapeWindow {
         wid,
         shape: region(0, 0, width, height),
@@ -233,7 +233,7 @@ fn window_with_flags(
 }
 
 /// A message of the socket protocol, from a Mach client's socket.
-fn socket_message(server: &mut Server, client: Client, message: ClientMessage) -> Effects {
+fn socket_message(server: &mut Server, client: Client, message: ClientMessage) -> Outgoing {
     server.handle(
         client.id,
         Header {
@@ -274,7 +274,7 @@ fn activate(server: &mut Server, client: Client) {
 }
 
 /// What the server asked the relay to do with memory, without the reply.
-fn memory(fx: &Effects) -> Vec<&ServerMessage> {
+fn memory(fx: &Outgoing) -> Vec<&ServerMessage> {
     fx.deliveries
         .iter()
         .map(|delivery| &delivery.message)
@@ -299,7 +299,7 @@ struct Read {
     token: Seq,
 }
 
-fn reads(fx: &Effects) -> Vec<Read> {
+fn reads(fx: &Outgoing) -> Vec<Read> {
     fx.deliveries
         .iter()
         .filter_map(|delivery| match delivery.message {
@@ -319,7 +319,7 @@ fn reads(fx: &Effects) -> Vec<Read> {
         .collect()
 }
 
-fn destroyed(fx: &Effects) -> Vec<PortHandle> {
+fn destroyed(fx: &Outgoing) -> Vec<PortHandle> {
     fx.deliveries
         .iter()
         .filter_map(|delivery| match delivery.message {
@@ -330,7 +330,7 @@ fn destroyed(fx: &Effects) -> Vec<PortHandle> {
 }
 
 /// The relay's answer to a read: `len` bytes of `fill`.
-fn answer(server: &mut Server, client: Client, read: Read, fill: u8) -> Effects {
+fn answer(server: &mut Server, client: Client, read: Read, fill: u8) -> Outgoing {
     let bytes = vec![fill; read.len as usize];
     server.handle(
         client.id,
@@ -360,7 +360,7 @@ fn flush(
     client: Client,
     wid: WindowId,
     shape: Option<Region<WindowLocal>>,
-) -> Effects {
+) -> Outgoing {
     tell(server, client, &FlushRegion { wid, shape })
 }
 
@@ -371,7 +371,7 @@ fn flush_rows(
     wid: WindowId,
     top: i32,
     bottom: i32,
-) -> Effects {
+) -> Outgoing {
     flush(server, client, wid, Some(region(0, top, 10, bottom)))
 }
 
@@ -579,7 +579,7 @@ fn a_resize_bumps_the_generation_drops_the_pixel_object_and_the_read_in_flight()
     let (pixels, _, _) = backing_port(&mut server, client, wid);
     let read = reads(&flush(&mut server, client, wid, None))[0];
 
-    let writes = |fx: &Effects| -> Vec<(PortHandle, Vec<u8>)> {
+    let writes = |fx: &Outgoing| -> Vec<(PortHandle, Vec<u8>)> {
         fx.deliveries
             .iter()
             .filter_map(|delivery| match delivery.message {

@@ -32,14 +32,14 @@ use sugarplum_models::{
     ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ReturnCode, SpaceId, WindowId, WindowTags,
 };
 use sugarplum_protocol::ServerMessage;
-use sugarplum_windowserver_base::{Backings, Delivery, Effects, Window};
+use sugarplum_windowserver_base::{Backings, Window};
 
-use crate::MachWindowServer;
 use crate::limits::{
     MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES, MAX_KEY_TABLE_BYTES,
     MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES,
 };
 use crate::request::{Answer, Outcome, reply, words};
+use crate::{Delivery, MachWindowServer, Outgoing};
 
 pub(crate) use color_spaces::ColorSpaces;
 pub(crate) use state::Clients;
@@ -116,7 +116,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         call: ConnectionCall,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         use ConnectionCall as C;
         if let Some(answer) = self.session_call(client, &call, fx) {
@@ -278,7 +278,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         call: &ConnectionCall,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Option<Answer> {
         use ConnectionCall as C;
         let ids = |ids: Vec<SpaceId>| ids.iter().flat_map(|id| id.0.to_le_bytes()).collect();
@@ -434,7 +434,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `GetRealtimeDisplayDataShmemPort`: the process's page of realtime display data.
-    fn display_data_port(&mut self, client: ConnectionId, pid: Pid, fx: &mut Effects) -> Answer {
+    fn display_data_port(&mut self, client: ConnectionId, pid: Pid, fx: &mut Outgoing) -> Answer {
         let page = self.page(client, pid, Page::RealtimeDisplayData, fx);
         page.map_or(Err(MigError::BadArguments), |page| {
             reply(display_data_port_reply(page))
@@ -473,7 +473,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         request: SetBackgroundEventMaskAndShape,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         // The recorded shapes fit the 1280x800 display, which does not establish their unit; the socket path's
         // `BackgroundEvents` carries desktop rectangles, and the overlay sends them, so it is read as desktop points.
@@ -484,8 +484,9 @@ impl<B: Backings> MachWindowServer<B> {
             .into_iter()
             .map(DesktopRect::from_box)
             .collect();
-        self.server
-            .set_background(client, client, request.mask, Some(rects), fx);
+        self.change(fx, |server, effects| {
+            server.set_background(client, client, request.mask, Some(rects), effects);
+        });
         reply(done::<SetBackgroundEventMaskAndShape>())
     }
 
@@ -560,7 +561,7 @@ fn reenable_update(
     client: ConnectionId,
     pid: Pid,
     request: ReenableUpdateForConnectionSync,
-    fx: &mut Effects,
+    fx: &mut Outgoing,
 ) -> Answer {
     mach.updates_disabled = mach.updates_disabled.saturating_sub(1);
     if request.semaphore != PortHandle::NULL {
@@ -582,7 +583,7 @@ fn fetch_events(
     mach: &mut MachConnection,
     client: ConnectionId,
     pid: Pid,
-    fx: &mut Effects,
+    fx: &mut Outgoing,
 ) -> Answer {
     let (stream, records) = mach.events.take(MAX_STREAM_REPLY_BYTES);
     mach.events.wake_pending = !mach.events.is_empty();

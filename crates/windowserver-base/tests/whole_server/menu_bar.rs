@@ -2,66 +2,60 @@
 
 use color::Rgba8;
 use sugarplum_models::{
-    ConnectionId, DesktopLength, DesktopPoint, FrontOptions, MenuBarRecord, Pid, StatusItemFlags,
-    StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel, WindowPoint,
+    ConnectionId, DesktopLength, DesktopPoint, DesktopSize, FrontOptions, MenuBarRecord, Pid,
+    StatusItemFlags, StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel,
+    WindowPoint,
 };
-use sugarplum_protocol::{
-    AppPolicy, ClientMessage, Geometry, InputAction, InputEvent, ServerMessage,
-};
-use sugarplum_windowserver_base::{ChangeKind, Effects, Window, WindowKey};
+use sugarplum_windowserver_base::{Effects, Event, InputAction, InputEvent, Window, WindowKey};
 
 use crate::support::{
-    Client, Server, TRACKING_MASK, add_window, at, connect, create, events_to, flush, geometry,
-    highlight_x, inputs, key, left, menu_bars, move_pointer, move_to, rect, request_front, send,
-    server, set_background_mask, status_item,
+    Client, Server, TRACKING_MASK, act, add_window, add_window_quietly, at, connect, create,
+    events_to, flush, highlight_x, inputs, left, menu_bars, move_pointer, move_to, rect, release,
+    request_front, server, set_background_mask, set_menu_bar, status_item,
 };
 
-fn x_of(server: &Server, pid: u32, wid: u32) -> i32 {
-    server.window(key(pid, wid)).unwrap().rect().origin.x
+fn x_of(server: &Server, item: WindowKey) -> i32 {
+    server.window(item).unwrap().rect().origin.x
 }
 
 #[test]
 fn status_slots_span_clients_and_resist_stale_flushes() {
     let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let (b, _) = connect(&mut server, 20);
+    let a = connect(&mut server, 10);
+    let b = connect(&mut server, 20);
     let [a_item, b_item] = [a, b].map(|client| {
-        let item = geometry(&mut server, client, create(0, 38, 24))
-            .unwrap()
-            .wid;
-        let _ = send(&mut server, client, status_item(item.0, true));
+        let item = create(&mut server, client, 38, 24);
+        let _ = status_item(&mut server, client, item);
         item
     });
-    let _ = send(&mut server, a, status_item(a_item.0, true));
-    assert_eq!(x_of(&server, 10, a_item.0), 1242);
-    assert_eq!(x_of(&server, 20, b_item.0), 1204);
-    let shape = ClientMessage::Shape {
-        wid: a_item,
-        rect: rect(0, 0, 48, 24),
-        keep_origin: false,
-    };
-    assert!(geometry(&mut server, a, shape).is_some());
-    assert!(!send(&mut server, a, flush(a_item.0, 38, 24)).redraw);
-    assert_eq!(x_of(&server, 10, a_item.0), 1232);
-    assert_eq!(x_of(&server, 20, b_item.0), 1194);
-    let _ = send(&mut server, a, ClientMessage::Release { wid: a_item });
-    assert_eq!(x_of(&server, 20, b_item.0), 1242);
-    let _ = send(&mut server, b, status_item(b_item.0, false));
+    let _ = status_item(&mut server, a, a_item);
+    assert_eq!(x_of(&server, a_item), 1242);
+    assert_eq!(x_of(&server, b_item), 1204);
+    let _ = act(&mut server, |server, fx| {
+        server.resize_window(a_item, DesktopSize::new(48, 24), fx);
+    });
+    assert!(!flush(&mut server, a_item, 38, 24));
+    assert_eq!(x_of(&server, a_item), 1232);
+    assert_eq!(x_of(&server, b_item), 1194);
+    let _ = release(&mut server, a_item);
+    assert_eq!(x_of(&server, b_item), 1242);
+    let _ = not_status_item(&mut server, b, b_item);
     // Out of the menu bar, the window can be moved again.
-    let moved = geometry(&mut server, b, move_to(b_item.0, 5, 6)).unwrap();
-    assert_eq!(moved.rect.origin, DesktopPoint::new(5, 6));
+    let _ = move_to(&mut server, b_item, 5, 6);
+    let moved = server.window(b_item).unwrap().rect();
+    assert_eq!(moved.origin, DesktopPoint::new(5, 6));
 }
 
 #[test]
 fn status_item_overlays_menu_without_taking_keyboard_focus() {
     let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let (b, _) = connect(&mut server, 20);
+    let a = connect(&mut server, 10);
+    let b = connect(&mut server, 20);
     let (menu, normal) = (WindowLevel::MainMenu, WindowLevel::Normal);
     let inner = rect(100, 100, 200, 200);
     let normal = add_window(&mut server, a, "Normal", normal, inner);
     let image = add_window(&mut server, a, "Bar image", menu, rect(0, 0, 1280, 24));
-    let _ = send(&mut server, a, menu_bars(image, None));
+    let _ = set_menu_bar(&mut server, a, menu_bars(image, None));
     let item = rect(1242, 0, 38, 24);
     add_window(&mut server, b, "Item", WindowLevel::Status, item);
     assert_eq!(server.active_pid(), Some(a.pid));
@@ -70,8 +64,8 @@ fn status_item_overlays_menu_without_taking_keyboard_focus() {
 }
 
 /// A regular app with a window and the bar image window it names.
-fn app_with_bar(server: &mut Server, pid: u32) -> (Client, WindowKey) {
-    let (app, _) = connect(server, pid);
+pub(crate) fn app_with_bar(server: &mut Server, pid: u32) -> (Client, WindowKey) {
+    let app = connect(server, pid);
     let bounds = rect(100, 100, 200, 200);
     add_window(server, app, "Window", WindowLevel::Normal, bounds);
     let image = add_window(
@@ -91,7 +85,7 @@ fn the_bar_shows_the_owners_record_and_only_its_own_messages_redraw() {
     assert_eq!(server.menu_bar().image, None);
     let (a, a_image) = app_with_bar(&mut server, 10);
     assert_eq!(server.active_pid(), Some(a.pid));
-    assert!(send(&mut server, a, menu_bars(a_image, Some(130.0))).redraw);
+    assert!(set_menu_bar(&mut server, a, menu_bars(a_image, Some(130.0))).redraw);
     let view = server.menu_bar();
     assert_eq!(
         (view.image, highlight_x(&server)),
@@ -99,24 +93,23 @@ fn the_bar_shows_the_owners_record_and_only_its_own_messages_redraw() {
     );
     assert_eq!(view.tint.map(Rgba8::to_u8_array), Some([0, 112, 245, 255]));
     // The same record again changes nothing on screen.
-    assert!(!send(&mut server, a, menu_bars(a_image, Some(130.0))).redraw);
-    assert!(send(&mut server, a, menu_bars(a_image, None)).redraw);
+    assert!(!set_menu_bar(&mut server, a, menu_bars(a_image, Some(130.0))).redraw);
+    assert!(set_menu_bar(&mut server, a, menu_bars(a_image, None)).redraw);
     assert_eq!(highlight_x(&server), None);
 
     // Each connection has its own record; a background app's message changes nothing shown.
     let (b, b_image) = app_with_bar(&mut server, 20);
     assert_eq!(server.active_pid(), Some(b.pid));
-    assert!(send(&mut server, b, menu_bars(b_image, Some(216.0))).redraw);
+    assert!(set_menu_bar(&mut server, b, menu_bars(b_image, Some(216.0))).redraw);
     assert_eq!(server.menu_bar().image, Some(b_image));
-    let fx = send(&mut server, a, menu_bars(a_image, Some(172.0)));
+    let fx = set_menu_bar(&mut server, a, menu_bars(a_image, Some(172.0)));
     assert!(!fx.redraw);
     assert_eq!(
         (server.menu_bar().image, highlight_x(&server)),
         (Some(b_image), Some(216.0))
     );
     // Its record was kept: the bar shows it as soon as the app is active.
-    let activate = request_front(a.pid, FrontOptions::empty());
-    assert!(send(&mut server, b, activate).redraw);
+    assert!(request_front(&mut server, b, a.pid, FrontOptions::empty()).redraw);
     assert_eq!(
         (server.menu_bar().image, highlight_x(&server)),
         (Some(a_image), Some(172.0))
@@ -124,47 +117,10 @@ fn the_bar_shows_the_owners_record_and_only_its_own_messages_redraw() {
 }
 
 #[test]
-fn ui_elements_never_own_the_bar() {
-    let mut server = server();
-    let (a, a_image) = app_with_bar(&mut server, 10);
-    let _ = send(&mut server, a, menu_bars(a_image, Some(130.0)));
-    let (agent, _) = connect(&mut server, 30);
-    let policy = ClientMessage::AppPolicy(AppPolicy::UiElement);
-    let _ = send(&mut server, agent, policy);
-    let agent_image = add_window(
-        &mut server,
-        agent,
-        "Bar",
-        WindowLevel::MainMenu,
-        rect(0, 0, 1280, 24),
-    );
-    let agent_window = add_window(
-        &mut server,
-        agent,
-        "Panel",
-        WindowLevel::Normal,
-        rect(300, 300, 100, 100),
-    );
-    // It becomes the active app when asked, and the bar stays with the last regular app.
-    let activate = request_front(agent.pid, FrontOptions::empty());
-    let _ = send(&mut server, a, activate);
-    assert_eq!(server.active_pid(), Some(agent.pid));
-    assert_eq!(
-        server.window(agent_window).map(Window::pid),
-        Some(agent.pid)
-    );
-    assert!(!send(&mut server, agent, menu_bars(agent_image, Some(5.0))).redraw);
-    assert_eq!(
-        (server.menu_bar().image, highlight_x(&server)),
-        (Some(a_image), Some(130.0))
-    );
-}
-
-#[test]
 fn a_launching_owner_without_a_record_keeps_the_previous_bar() {
     let mut server = server();
     let (a, a_image) = app_with_bar(&mut server, 10);
-    let _ = send(&mut server, a, menu_bars(a_image, Some(130.0)));
+    let _ = set_menu_bar(&mut server, a, menu_bars(a_image, Some(130.0)));
     // B takes over at launch and has said nothing yet.
     let (b, b_image) = app_with_bar(&mut server, 20);
     assert_eq!(server.active_pid(), Some(b.pid));
@@ -173,12 +129,11 @@ fn a_launching_owner_without_a_record_keeps_the_previous_bar() {
         (Some(a_image), Some(130.0))
     );
     // The previous bar goes when the window it shows does.
-    let (_, wid) = a_image;
-    let _ = send(&mut server, a, ClientMessage::Release { wid });
+    let _ = release(&mut server, a_image);
     assert_eq!(server.menu_bar().image, None);
     assert_eq!(highlight_x(&server), None);
     // And the owner's first record replaces it.
-    assert!(send(&mut server, b, menu_bars(b_image, None)).redraw);
+    assert!(set_menu_bar(&mut server, b, menu_bars(b_image, None)).redraw);
     assert_eq!(server.menu_bar().image, Some(b_image));
 }
 
@@ -187,8 +142,8 @@ fn the_bar_goes_with_its_owner_and_the_next_activated_app_takes_over() {
     let mut server = server();
     let (a, a_image) = app_with_bar(&mut server, 10);
     let (b, b_image) = app_with_bar(&mut server, 20);
-    let _ = send(&mut server, a, menu_bars(a_image, Some(130.0)));
-    let _ = send(&mut server, b, menu_bars(b_image, Some(216.0)));
+    let _ = set_menu_bar(&mut server, a, menu_bars(a_image, Some(130.0)));
+    let _ = set_menu_bar(&mut server, b, menu_bars(b_image, Some(216.0)));
     assert_eq!(server.menu_bar().image, Some(b_image));
     let fx = server.disconnect(b.id);
     assert!(fx.redraw);
@@ -223,7 +178,7 @@ fn bar_image_windows_are_not_drawn_as_windows() {
     };
     let before: Vec<WindowKey> = server.drawn_windows().map(Window::key).collect();
     assert!(before.contains(&a_image) && before.contains(&inactive));
-    let _ = send(&mut server, a, ClientMessage::MenuBars(record));
+    let _ = set_menu_bar(&mut server, a, record);
     // A window that only has the title the old bar had is an ordinary window.
     let titled = add_window(
         &mut server,
@@ -267,7 +222,7 @@ fn bar_image_windows_are_not_drawn_as_windows() {
 /// A bar owner with its image window named in its record.
 fn bar_owner(server: &mut Server, pid: u32) -> (Client, WindowKey) {
     let (app, image) = app_with_bar(server, pid);
-    let _ = send(server, app, menu_bars(image, None));
+    let _ = set_menu_bar(server, app, menu_bars(image, None));
     (app, image)
 }
 
@@ -362,7 +317,7 @@ fn a_move_over_the_bar_goes_to_the_owner_unless_it_tracks_a_menu() {
 fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
     let mut server = server();
     let (a, _) = bar_owner(&mut server, 10);
-    let (c, _) = connect(&mut server, 30);
+    let c = connect(&mut server, 30);
     let item = add_window(
         &mut server,
         c,
@@ -370,7 +325,7 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
         WindowLevel::Status,
         rect(1242, 0, 38, 24),
     );
-    let _ = send(&mut server, c, status_item(item.1.0, true));
+    let _ = status_item(&mut server, c, item);
     let menu = add_window(
         &mut server,
         a,
@@ -396,7 +351,7 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
     );
     let _ = server.input(left(false), at(6));
     // Windows at or below the Dock's level are under the bar.
-    let (d, _) = connect(&mut server, 40);
+    let d = connect(&mut server, 40);
     let dock = add_window(
         &mut server,
         d,
@@ -414,10 +369,8 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
 #[test]
 fn a_bar_press_with_no_owner_is_dropped() {
     let mut server = server();
-    let (agent, _) = connect(&mut server, 30);
-    let policy = ClientMessage::AppPolicy(AppPolicy::UiElement);
-    let _ = send(&mut server, agent, policy);
-    add_window(
+    let agent = connect(&mut server, 30);
+    add_window_quietly(
         &mut server,
         agent,
         "Panel",
@@ -438,8 +391,7 @@ fn a_drag_on_the_bar_stays_with_the_connection_that_got_the_press() {
     let _ = move_pointer(&mut server, 500, 10, at(1));
     assert_eq!(bar_events(&server.input(left(true), at(2)))[0].0, b.id);
     // The bar changes owner under the pointer.
-    let activate = request_front(a.pid, FrontOptions::empty());
-    let _ = send(&mut server, a, activate);
+    let _ = request_front(&mut server, a, a.pid, FrontOptions::empty());
     assert_eq!(server.active_pid(), Some(a.pid));
     let drag = move_pointer(&mut server, 520, 10, at(3));
     assert_eq!(
@@ -467,7 +419,7 @@ fn image_windows_take_no_events_and_are_not_visible() {
     let (a, image) = app_with_bar(&mut server, 10);
     // Before the app names it, it is an ordinary window and takes the press.
     assert_eq!(server.window_at(DesktopPoint::new(500, 10)), Some(image));
-    let _ = send(&mut server, a, menu_bars(image, None));
+    let _ = set_menu_bar(&mut server, a, menu_bars(image, None));
     assert_eq!(server.window_at(DesktopPoint::new(500, 10)), None);
     assert!(server.visible_windows().all(|win| win.key() != image));
     assert!(server.drawn_windows().all(|win| win.key() != image));
@@ -477,22 +429,23 @@ fn image_windows_take_no_events_and_are_not_visible() {
     assert_eq!(inputs(&press).len(), 1);
 }
 
-fn status_frames(fx: &Effects) -> Vec<(ConnectionId, Geometry)> {
-    fx.deliveries
+/// The items that were given a place, and their owners.
+fn status_frames(fx: &Effects) -> Vec<(ConnectionId, WindowKey)> {
+    fx.events
         .iter()
-        .filter_map(|delivery| match delivery.message {
-            ServerMessage::StatusFrame(frame) => Some((delivery.to, frame)),
+        .filter_map(|event| match *event {
+            Event::StatusItemPlaced { key, owner, .. } => Some((owner, key)),
             _ => None,
         })
         .collect()
 }
 
-fn bar_space(image: WindowKey, space: i32) -> ClientMessage {
-    ClientMessage::MenuBars(MenuBarRecord {
+fn bar_space(image: WindowKey, space: i32) -> MenuBarRecord {
+    MenuBarRecord {
         image_window: image.1,
         available_space: Some(DesktopLength::new(space)),
         ..MenuBarRecord::default()
-    })
+    }
 }
 
 #[test]
@@ -502,7 +455,7 @@ fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
     // Five items of 60 points, the first registered the rightmost.
     let items: Vec<(Client, WindowKey)> = (0..5)
         .map(|n| {
-            let (client, _) = connect(&mut server, 100 + n);
+            let client = connect(&mut server, 100 + n);
             let item = add_window(
                 &mut server,
                 client,
@@ -510,7 +463,7 @@ fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
                 WindowLevel::Status,
                 rect(0, 0, 60, 24),
             );
-            let _ = send(&mut server, client, status_item(item.1.0, true));
+            let _ = status_item(&mut server, client, item);
             (client, item)
         })
         .collect();
@@ -521,21 +474,18 @@ fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
             .collect()
     };
     let x = |server: &Server| -> Vec<i32> {
-        items
-            .iter()
-            .map(|&(_, item)| x_of(server, item.0.0, item.1.0))
-            .collect()
+        items.iter().map(|&(_, item)| x_of(server, item)).collect()
     };
     assert_eq!(shown(&server), [true; 5]);
     assert_eq!(x(&server), [1220, 1160, 1100, 1040, 980]);
 
     // Plenty of room: all stay where they are, and nobody is told.
-    let fx = send(&mut server, owner, bar_space(image, 1000));
+    let fx = set_menu_bar(&mut server, owner, bar_space(image, 1000));
     assert!(status_frames(&fx).is_empty());
     assert_eq!(shown(&server), [true; 5]);
 
     // 200 points hold three. The leftmost two are hidden: not drawn, not hit, no frame.
-    let fx = send(&mut server, owner, bar_space(image, 200));
+    let fx = set_menu_bar(&mut server, owner, bar_space(image, 200));
     assert!(status_frames(&fx).is_empty());
     assert_eq!(shown(&server), [true, true, true, false, false]);
     assert!(server.drawn_windows().all(|win| win.key() != items[4].1));
@@ -543,7 +493,7 @@ fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
     assert_eq!(&x(&server)[..3], [1220, 1160, 1100]);
 
     // Not even one fits.
-    let _ = send(&mut server, owner, bar_space(image, 59));
+    let _ = set_menu_bar(&mut server, owner, bar_space(image, 59));
     assert_eq!(shown(&server), [false; 5]);
     assert!(
         server
@@ -552,28 +502,28 @@ fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
     );
 
     // Room again: every item is back and its owner is told its frame.
-    let fx = send(&mut server, owner, bar_space(image, 1000));
+    let fx = set_menu_bar(&mut server, owner, bar_space(image, 1000));
     assert_eq!(shown(&server), [true; 5]);
     let frames = status_frames(&fx);
     assert_eq!(frames.len(), 5);
-    for ((client, item), (to, frame)) in items.iter().zip(&frames) {
-        assert_eq!((*to, frame.wid), (client.id, item.1));
+    for ((client, item), frame) in items.iter().zip(&frames) {
+        assert_eq!(*frame, (client.id, *item));
     }
     assert_eq!(x(&server), [1220, 1160, 1100, 1040, 980]);
 
     // A value above the bar width is the bar width; without a value the whole bar is free.
-    let _ = send(&mut server, owner, bar_space(image, 100_000));
+    let _ = set_menu_bar(&mut server, owner, bar_space(image, 100_000));
     assert_eq!(shown(&server), [true; 5]);
-    let _ = send(&mut server, owner, bar_space(image, 100));
+    let _ = set_menu_bar(&mut server, owner, bar_space(image, 100));
     assert_eq!(shown(&server), [true, false, false, false, false]);
-    let _ = send(&mut server, owner, menu_bars(image, None));
-    let _ = send(
+    let _ = set_menu_bar(&mut server, owner, menu_bars(image, None));
+    let _ = set_menu_bar(
         &mut server,
         owner,
-        ClientMessage::MenuBars(MenuBarRecord {
+        MenuBarRecord {
             image_window: image.1,
             ..MenuBarRecord::default()
-        }),
+        },
     );
     assert_eq!(shown(&server), [true; 5]);
 }
@@ -582,7 +532,7 @@ fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
 fn status_layout_follows_the_owner_and_its_disconnect() {
     let mut server = server();
     let (a, a_image) = bar_owner(&mut server, 10);
-    let (c, _) = connect(&mut server, 30);
+    let c = connect(&mut server, 30);
     let item = add_window(
         &mut server,
         c,
@@ -590,18 +540,18 @@ fn status_layout_follows_the_owner_and_its_disconnect() {
         WindowLevel::Status,
         rect(0, 0, 60, 24),
     );
-    let _ = send(&mut server, c, status_item(item.1.0, true));
-    let _ = send(&mut server, a, bar_space(a_image, 0));
+    let _ = status_item(&mut server, c, item);
+    let _ = set_menu_bar(&mut server, a, bar_space(a_image, 0));
     let hidden = |server: &Server| server.visible_windows().all(|win| win.key() != item);
     assert!(hidden(&server));
     // The next app has no room limit: when it becomes the owner without a record the old one is kept.
     let (b, b_image) = app_with_bar(&mut server, 20);
     assert!(hidden(&server));
-    let fx = send(&mut server, b, bar_space(b_image, 500));
+    let fx = set_menu_bar(&mut server, b, bar_space(b_image, 500));
     assert!(!hidden(&server));
     assert_eq!(status_frames(&fx).len(), 1);
     // Back to a, which leaves none; and its record going away shows the item again.
-    let _ = send(&mut server, a, request_front(a.pid, FrontOptions::empty()));
+    let _ = request_front(&mut server, a, a.pid, FrontOptions::empty());
     assert!(hidden(&server));
     let fx = server.disconnect(a.id);
     assert!(fx.redraw);
@@ -610,7 +560,7 @@ fn status_layout_follows_the_owner_and_its_disconnect() {
 
 /// A connection with a window of 60 points that is not in the bar yet.
 fn item_window(server: &mut Server, pid: u32) -> (Client, WindowKey) {
-    let (client, _) = connect(server, pid);
+    let client = connect(server, pid);
     let bounds = rect(0, 0, 60, 24);
     let item = add_window(server, client, "Item", WindowLevel::Status, bounds);
     (client, item)
@@ -621,29 +571,39 @@ fn register(
     (client, item): (Client, WindowKey),
     registration: StatusItemRegistration,
 ) -> Effects {
-    let mut fx = Effects::default();
-    fx.redraw = server.register_status_item(client.id, item, registration, &mut fx);
-    fx
+    act(server, |server, fx| {
+        server.register_status_item(client.id, item, registration, fx);
+    })
 }
 
-/// The items that were shown or hidden, and how many messages were to be sent before each.
+/// The items that were shown or hidden, and how many items were given a place before each.
 fn shown_reports(fx: &Effects) -> Vec<(usize, WindowKey, ConnectionId, bool)> {
-    fx.changes
-        .iter()
-        .filter_map(|change| match change.kind {
-            ChangeKind::StatusItemShown { key, owner, shown } => {
-                Some((change.position, key, owner, shown))
+    let mut placed = 0;
+    let mut reports = Vec::new();
+    for event in &fx.events {
+        match *event {
+            Event::StatusItemPlaced { .. } => placed += 1,
+            Event::StatusItemShown { key, owner, shown } => {
+                reports.push((placed, key, owner, shown));
             }
-            _ => None,
-        })
-        .collect()
+            _ => {}
+        }
+    }
+    reports
+}
+
+/// Take an item out of the bar.
+fn not_status_item(server: &mut Server, client: Client, item: WindowKey) -> Effects {
+    act(server, |server, fx| {
+        server.unregister_status_item(client.id, item, fx);
+    })
 }
 
 #[test]
 fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
     let mut server = server();
     let socket = item_window(&mut server, 10);
-    let _ = send(&mut server, socket.0, status_item(socket.1.1.0, true));
+    let _ = status_item(&mut server, socket.0, socket.1);
     let mach = item_window(&mut server, 20);
     let high = item_window(&mut server, 30);
     let indexed = StatusItemRegistration {
@@ -654,9 +614,7 @@ fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
         priority: StatusItemPriority(2000),
         ..StatusItemRegistration::default()
     };
-    let x = |server: &Server| {
-        [socket, mach, high].map(|(client, item)| x_of(server, client.pid.0, item.1.0))
-    };
+    let x = |server: &Server| [socket, mach, high].map(|(_, item)| x_of(server, item));
     // An item with an index goes in before those without one.
     let fx = register(&mut server, mach, indexed);
     assert!(fx.redraw);
@@ -669,23 +627,20 @@ fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
     assert_eq!(server.status_item(mach.1), Some(indexed));
     assert_eq!(server.window(mach.1).unwrap().level(), WindowLevel::Status);
 
-    // The same registration again says nothing to anybody; the socket protocol's always answers.
+    // The same registration again says nothing to anybody.
     assert!(status_frames(&register(&mut server, mach, indexed)).is_empty());
-    let again = send(&mut server, socket.0, status_item(socket.1.1.0, true));
-    assert_eq!(status_frames(&again).len(), 1);
 
     // Another priority is refused, and so is a window of another connection.
     let fx = register(&mut server, mach, first);
-    assert!(!fx.redraw && fx.deliveries.is_empty());
+    assert!(!fx.redraw && fx.events.is_empty());
     let fx = register(&mut server, (socket.0, mach.1), first);
-    assert!(!fx.redraw && fx.deliveries.is_empty());
+    assert!(!fx.redraw && fx.events.is_empty());
     assert_eq!(server.status_item(mach.1), Some(indexed));
 
     // Only its connection takes an item out, once.
-    let mut fx = Effects::default();
-    assert!(!server.unregister_status_item(socket.0.id, high.1, &mut fx));
-    assert!(server.unregister_status_item(high.0.id, high.1, &mut fx));
-    assert!(!server.unregister_status_item(high.0.id, high.1, &mut fx));
+    assert!(!not_status_item(&mut server, socket.0, high.1).redraw);
+    assert!(not_status_item(&mut server, high.0, high.1).redraw);
+    assert!(!not_status_item(&mut server, high.0, high.1).redraw);
     assert_eq!(x(&server)[..2], [1160, 1220]);
     assert_eq!(server.status_item(high.1), None);
     assert!(server.visible_windows().all(|win| win.key() != high.1));
@@ -711,21 +666,21 @@ fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_
     let fx = register(&mut server, quiet, unreported);
     assert_eq!(shown_reports(&fx), []);
     assert_eq!(status_frames(&fx).len(), 1);
-    let fx = send(&mut server, socket.0, status_item(socket.1.1.0, true));
+    let fx = status_item(&mut server, socket.0, socket.1);
     assert_eq!(shown_reports(&fx), [report(socket, 0, true)]);
 
     // Room for none: no message says so, only the reports.
-    let fx = send(&mut server, owner, bar_space(image, 0));
+    let fx = set_menu_bar(&mut server, owner, bar_space(image, 0));
     assert_eq!(
         shown_reports(&fx),
         [report(loud, 0, false), report(socket, 0, false)]
     );
     assert!(status_frames(&fx).is_empty());
-    let fx = send(&mut server, owner, bar_space(image, 0));
+    let fx = set_menu_bar(&mut server, owner, bar_space(image, 0));
     assert_eq!(shown_reports(&fx), []);
 
     // All come back, each report before the frame of its item.
-    let fx = send(&mut server, owner, bar_space(image, 1000));
+    let fx = set_menu_bar(&mut server, owner, bar_space(image, 1000));
     assert_eq!(
         shown_reports(&fx),
         [report(loud, 0, true), report(socket, 2, true)]
@@ -733,7 +688,7 @@ fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_
     assert_eq!(status_frames(&fx).len(), 3);
 
     // An item that does not fit when it registers was never shown, so nothing is reported.
-    let _ = send(&mut server, owner, bar_space(image, 180));
+    let _ = set_menu_bar(&mut server, owner, bar_space(image, 180));
     let late = item_window(&mut server, 50);
     let fx = register(&mut server, late, StatusItemRegistration::default());
     assert_eq!(shown_reports(&fx), []);

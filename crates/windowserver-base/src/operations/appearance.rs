@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use sugarplum_models::TransformPlacement;
-use sugarplum_protocol::FadeProperty;
 
 use crate::{Backings, TransformError, WindowKey, WindowServer, WindowTransform};
 
@@ -53,22 +52,24 @@ impl<B: Backings> WindowServer<B> {
         Ok(changed)
     }
 
-    /// Set how a window goes when it is ordered out.
-    pub(super) fn set_fade(&mut self, key: WindowKey, property: FadeProperty) -> bool {
+    /// Set whether a window fades out when it is ordered out, over the time of [`Self::set_fade_duration`].
+    pub fn set_fade_on_order_out(&mut self, key: WindowKey, fades: bool) {
         if let Some(win) = self.windows.get_mut(key) {
-            match property {
-                FadeProperty::OnOrderOut(on) => win.fade_on_order_out = on,
-                FadeProperty::Duration(duration) => win.fade_duration = duration,
-            }
+            win.fade_on_order_out = fades;
         }
-        false
+    }
+
+    /// Set how long a window takes to fade out when it is ordered out.
+    pub fn set_fade_duration(&mut self, key: WindowKey, duration: Duration) {
+        if let Some(win) = self.windows.get_mut(key) {
+            win.fade_duration = duration;
+        }
     }
 
     /// Keep whether an app says that a window is opaque.
-    pub(super) fn set_opacity(&mut self, key: WindowKey, opaque: bool) -> bool {
+    pub fn set_window_opaque(&mut self, key: WindowKey, opaque: bool) {
         if let Some(win) = self.windows.get_mut(key) {
             win.opaque = opaque;
         }
-        false
     }
 }

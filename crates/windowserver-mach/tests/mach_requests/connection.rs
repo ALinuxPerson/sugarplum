@@ -11,8 +11,8 @@ use sugarplum_models::{
     ConnectionId, DesktopSize, Pid, PortHandle, PortKind, Seq, SymbolicHotKey, UpdateSeed, WindowId,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Config, Effects};
-use sugarplum_windowserver_mach::{MachWindowServer, limits};
+use sugarplum_windowserver_base::Config;
+use sugarplum_windowserver_mach::{MachWindowServer, Outgoing, limits};
 
 use crate::support::{
     NoPixels, ask, client_with_window, connect, reply, retcode, send, server, window_region, word,
@@ -532,7 +532,7 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
         server.mach_connection(client).unwrap().updates_disabled
     };
     // Every delivery, as who it is for and the handle to signal: the requests are one-way, so nothing else is sent.
-    let signals = |fx: &Effects| -> Vec<_> {
+    let signals = |fx: &Outgoing| -> Vec<_> {
         fx.deliveries
             .iter()
             .map(|delivery| match delivery.message {

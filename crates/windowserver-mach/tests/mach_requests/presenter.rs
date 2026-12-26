@@ -10,8 +10,8 @@ use sugarplum_models::{
     PortHandle, PortKind, Seq, Stride, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_base::{Backings, Config, WindowKey};
+use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 use crate::support::{
     NoPixels, client_with_window, connect, flush, presenter, reply, retcode, send, server,
@@ -173,7 +173,7 @@ fn import_dirty(server: &mut MachWindowServer<Files>) -> Vec<WindowKey> {
     imported
 }
 
-fn presenter_deliveries(fx: &Effects, presenter: ConnectionId) -> Vec<&ServerMessage> {
+fn presenter_deliveries(fx: &Outgoing, presenter: ConnectionId) -> Vec<&ServerMessage> {
     fx.deliveries
         .iter()
         .filter(|delivery| delivery.to == presenter)
@@ -629,7 +629,7 @@ fn the_presenter_goes_with_the_processs_last_mach_connection() {
 
 /// What the presenter connection was sent in `fx`, as the window ids of its `WindowGone` messages (and a marker for any
 /// other message, so an unexpected delivery fails the comparison too).
-fn gone_to(fx: &Effects, presenter: ConnectionId) -> Vec<Result<WindowId, String>> {
+fn gone_to(fx: &Outgoing, presenter: ConnectionId) -> Vec<Result<WindowId, String>> {
     presenter_deliveries(fx, presenter)
         .into_iter()
         .map(|message| match message {
@@ -644,7 +644,7 @@ fn release(
     from: ConnectionId,
     pid: u32,
     wid: WindowId,
-) -> Effects {
+) -> Outgoing {
     server.handle(
         from,
         Header {

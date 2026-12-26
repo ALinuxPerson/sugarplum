@@ -14,9 +14,9 @@ use rustc_hash::FxHashMap;
 use sugarplum_models::paths;
 use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
 use sugarplum_windowserver_base::{
-    Backings, Effects, Input, ScreenshotRequest, WindowKey, WindowListRequest,
+    Backings, Input, ScreenshotRequest, WindowKey, WindowListRequest,
 };
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 use crate::ipc::IpcServer;
 
@@ -201,7 +201,7 @@ impl Compositor {
     }
 
     /// Route input. The returned effects have no deliveries left in them.
-    pub fn input(&mut self, input: Input) -> Effects {
+    pub fn input(&mut self, input: Input) -> Outgoing {
         let mut effects = self.server.input(input, host_time());
         self.deliver(&mut effects);
         effects
@@ -243,7 +243,7 @@ impl Compositor {
         self.deliver(&mut effects);
     }
 
-    fn deliver(&mut self, effects: &mut Effects) {
+    fn deliver(&mut self, effects: &mut Outgoing) {
         for delivery in effects.deliveries.drain(..) {
             self.ipc.clients.deliver(delivery);
         }

@@ -11,10 +11,10 @@ use sugarplum_mig::status_bar::{
     status_bar_metrics,
 };
 use sugarplum_models::{AppearanceTheme, ConnectionId, DisplayUuid, ReturnCode, WindowId};
-use sugarplum_windowserver_base::{Backings, Effects, WindowKey};
+use sugarplum_windowserver_base::{Backings, WindowKey};
 
-use crate::MachWindowServer;
 use crate::request::{Answer, Outcome, reply};
+use crate::{MachWindowServer, Outgoing};
 
 pub(super) const fn outcome(call: &StatusBarCall) -> Outcome {
     match call {
@@ -81,7 +81,7 @@ impl<B: Backings> MachWindowServer<B> {
         (pid, wid): WindowKey,
         owner: ConnectionId,
         shown: bool,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) {
         if !self.clients.is_mach(owner) {
             return;

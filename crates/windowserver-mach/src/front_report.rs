@@ -16,10 +16,10 @@ use std::time::Duration;
 use sugarplum_models::{ConnectionId, HostTime, Pid, ProcessSerialNumber, ReturnCode, Seq};
 use sugarplum_protocol::ServerMessage;
 use sugarplum_protocol::mach::FrontAppOutcome;
-use sugarplum_windowserver_base::{Backings, Delivery, Effects};
+use sugarplum_windowserver_base::Backings;
 
-use crate::MachWindowServer;
 use crate::events::EventQueue;
+use crate::{Delivery, MachWindowServer, Outgoing};
 
 /// The longest an app's activation is held back for the relay's answer.
 pub const FRONT_REPORT_TIMEOUT: Duration = Duration::from_millis(250);
@@ -67,9 +67,9 @@ impl FrontReports {
 impl<B: Backings> MachWindowServer<B> {
     /// Tell the server what time it is, which it needs for what it stamps and waits for between inputs. The effects are of
     /// a front app report that has taken too long.
-    pub fn advance(&mut self, now: HostTime) -> Effects {
+    pub fn advance(&mut self, now: HostTime) -> Outgoing {
         self.clock = self.clock.max(now);
-        let mut fx = Effects::default();
+        let mut fx = Outgoing::default();
         if let Some(held) = &self.front_reports.held
             && self.clock.saturating_duration_since(held.since) >= FRONT_REPORT_TIMEOUT
         {
@@ -138,8 +138,8 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         token: Seq,
         outcome: FrontAppOutcome,
-    ) -> Effects {
-        let mut fx = Effects::default();
+    ) -> Outgoing {
+        let mut fx = Outgoing::default();
         if self.front_reports.relay != Some(client) {
             peer_warn!(self, client, "front app answer", cid = client.0, %token, "a front app answer from a client that is not the relay");
             return fx;

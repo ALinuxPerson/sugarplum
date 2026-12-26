@@ -1,61 +1,58 @@
-//! Where the pointer's and the keyboard's events go, and the input state every client reads.
+//! Where the pointer's and the keyboard's events go, and the state of the buttons and modifiers they carry.
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopSize, DisplayScale, EvdevCode, EventMask, FrontOptions,
-    Modifiers, MouseButton, MouseButtons, OrderPlace, Seq, WindowId, WindowLevel, WindowPoint,
-    XkbKeycode,
+    DesktopPoint, DesktopSize, DisplayScale, EvdevCode, EventMask, FrontOptions, Modifiers,
+    MouseButton, MouseButtons, OrderPlace, WindowId, WindowLevel, WindowPoint, XkbKeycode,
 };
-use sugarplum_protocol::{ClientMessage, Header, InputAction, PointerState, ServerMessage};
-use sugarplum_windowserver_base::{Config, Effects, Hotkey, Input};
+use sugarplum_windowserver_base::{Config, Effects, Hotkey, Input, InputAction};
 
 use crate::support::{
-    Memory, Server, TRACKING_MASK, add_window, at, connect, events_to, exchange, inputs, key_event,
-    left, menu_bars, move_pointer, open, order, rect, request_front, run, send, server,
-    set_background_mask, two_apps,
+    Memory, Server, TRACKING_MASK, add_window, at, connect, events_to, inputs, key_event, left,
+    menu_bars, move_pointer, order, rect, request_front, server, set_background_mask, set_menu_bar,
+    two_apps,
 };
 
-#[test]
-fn clients_share_pointer_position_and_buttons_without_a_window() {
-    let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let (b, _) = connect(&mut server, 20);
-    let pointer = |server: &mut Server, client| -> PointerState {
-        exchange(server, client, ClientMessage::PointerState)
-            .body()
-            .expect("pointer state")
+/// The pointer's buttons after the one input event of `fx`.
+fn buttons_in(fx: &Effects) -> MouseButtons {
+    let [(_, event)] = inputs(fx)[..] else {
+        panic!("one event in {fx:?}");
     };
+    event.snapshot.buttons
+}
+
+#[test]
+fn the_pointer_has_one_position_and_one_set_of_buttons() {
+    let mut server = server();
+    let app = connect(&mut server, 10);
     let button = |button: MouseButton, down| Input::Button {
         code: button.evdev(),
         down,
     };
+    let bounds = rect(0, 0, 400, 400);
+    add_window(&mut server, app, "A", WindowLevel::Normal, bounds);
     server.place_pointer(DesktopPoint::new(640, 400));
-    assert!(
-        server
-            .input(Input::Motion(DesktopPoint::new(150, 200)), at(1_000))
-            .moved
-    );
-    let first = pointer(&mut server, a);
-    assert_eq!(first.position, DesktopPoint::new(150, 200));
-    assert_eq!(first.input.timestamp, at(1_000));
-    let _ = server.input(button(MouseButton::Right, true), at(1_001));
-    let _ = server.input(button(MouseButton::Center, true), at(1_002));
-    let _ = server.input(button(MouseButton::Right, false), at(1_003));
-    for client in [a, b] {
-        let reply = pointer(&mut server, client);
-        assert_eq!(reply.position, DesktopPoint::new(150, 200));
-        assert_eq!(reply.input.timestamp, at(1_003));
-        assert!(reply.input.is_pressed(MouseButton::Center));
-        assert!(!reply.input.is_pressed(MouseButton::Right));
-    }
-    let _ = server.input(Input::ReleaseAll, at(1_004));
-    assert_eq!(pointer(&mut server, b).input.buttons, MouseButtons::empty());
+    let moved = move_pointer(&mut server, 150, 200, at(1_000));
+    assert!(moved.moved);
+    assert_eq!(server.pointer_position(), DesktopPoint::new(150, 200));
+    assert_eq!(inputs(&moved)[0].1.snapshot.timestamp, at(1_000));
+    let (right, center) = (MouseButton::Right, MouseButton::Center);
+    let press = server.input(button(right, true), at(1_001));
+    assert_eq!(buttons_in(&press), right.mask());
+    let press = server.input(button(center, true), at(1_002));
+    assert_eq!(buttons_in(&press), right.mask() | center.mask());
+    let release = server.input(button(right, false), at(1_003));
+    assert_eq!(buttons_in(&release), center.mask());
+    assert_eq!(inputs(&release)[0].1.snapshot.timestamp, at(1_003));
+    let released = server.input(Input::ReleaseAll, at(1_004));
+    assert_eq!(buttons_in(&released), MouseButtons::empty());
+    assert_eq!(server.pointer_position(), DesktopPoint::new(150, 200));
 }
 
 #[test]
 fn input_goes_to_the_clicked_window_and_is_released_there() {
     let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let (b, _) = connect(&mut server, 20);
+    let a = connect(&mut server, 10);
+    let b = connect(&mut server, 20);
     let normal = WindowLevel::Normal;
     add_window(&mut server, a, "A", normal, rect(0, 100, 100, 100));
     add_window(&mut server, b, "B", normal, rect(200, 100, 100, 100));
@@ -105,7 +102,7 @@ fn hotkeys_are_reported_and_never_forwarded() {
         hotkeys: true,
     };
     let mut server = Server::new(config, Memory::default());
-    let (a, _) = connect(&mut server, 10);
+    let a = connect(&mut server, 10);
     let bounds = rect(0, 0, 9, 9);
     add_window(&mut server, a, "A", WindowLevel::Normal, bounds);
     let press = |server: &mut Server, evdev, down| {
@@ -123,59 +120,46 @@ fn hotkeys_are_reported_and_never_forwarded() {
 }
 
 #[test]
-fn every_client_reads_the_same_buttons_and_modifiers() {
+fn events_carry_the_buttons_and_the_modifiers_after_them() {
     let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let (b, _) = connect(&mut server, 20);
-    add_window(
-        &mut server,
-        a,
-        "A",
-        WindowLevel::Normal,
-        rect(0, 0, 100, 100),
-    );
-    let pointer = |server: &mut Server, client| -> PointerState {
-        exchange(server, client, ClientMessage::PointerState)
-            .body()
-            .expect("pointer state")
-    };
-    let key = |evdev: u32, down| Input::Key {
-        code: XkbKeycode::from(EvdevCode(evdev)),
-        down,
-    };
+    let app = connect(&mut server, 10);
+    let bounds = rect(0, 0, 100, 100);
+    add_window(&mut server, app, "A", WindowLevel::Normal, bounds);
     let (shift, caps) = (42, 58);
-    let _ = server.input(Input::Motion(DesktopPoint::new(10, 10)), at(1));
-    assert_eq!(pointer(&mut server, b).modifiers, Modifiers::empty());
-    let _ = server.input(key(shift, true), at(2));
-    let _ = server.input(key(caps, true), at(3));
-    let _ = server.input(key(caps, false), at(4));
-    let _ = server.input(left(true), at(5));
-    for client in [a, b] {
-        let reply = pointer(&mut server, client);
-        assert_eq!(
-            reply.modifiers,
-            Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK
-        );
-        assert!(reply.input.is_pressed(MouseButton::Left));
+    let state = |fx: &Effects| {
+        let [(_, event)] = inputs(fx)[..] else {
+            panic!("one event in {fx:?}");
+        };
+        (event.modifiers, event.snapshot.buttons)
+    };
+    let (none, both) = (
+        Modifiers::empty(),
+        Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK,
+    );
+    let held = MouseButton::Left.mask();
+    let up = MouseButtons::empty();
+    // In the window and under the menu bar.
+    assert_eq!(state(&move_pointer(&mut server, 10, 50, at(1))), (none, up));
+    // Caps Lock stays on after its key goes up, until it is pressed again.
+    for (input, expected) in [
+        (key_event(shift, true), (Modifiers::LEFT_SHIFT, up)),
+        (key_event(caps, true), (both, up)),
+        (key_event(caps, false), (both, up)),
+        (left(true), (both, held)),
+        (left(false), (both, up)),
+        (key_event(shift, false), (Modifiers::CAPS_LOCK, up)),
+        (key_event(caps, true), (none, up)),
+        (key_event(caps, false), (none, up)),
+    ] {
+        assert_eq!(state(&server.input(input, at(2))), expected, "{input:?}");
     }
-    // Releasing clears the held shift and button; Caps Lock stays on until toggled again.
-    let _ = server.input(left(false), at(6));
-    let _ = server.input(key(shift, false), at(7));
-    for client in [a, b] {
-        let reply = pointer(&mut server, client);
-        assert_eq!(reply.modifiers, Modifiers::CAPS_LOCK);
-        assert_eq!(reply.input.buttons, MouseButtons::empty());
-    }
-    let _ = server.input(key(caps, true), at(8));
-    let _ = server.input(key(caps, false), at(9));
-    assert_eq!(pointer(&mut server, a).modifiers, Modifiers::empty());
 }
 
 #[test]
 fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
     let mut server = server();
-    let (finder, _) = connect(&mut server, 10);
-    let (other, _) = connect(&mut server, 20);
+    let finder = connect(&mut server, 10);
+    let other = connect(&mut server, 20);
     add_window(
         &mut server,
         other,
@@ -197,7 +181,7 @@ fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
         WindowLevel::MainMenu,
         rect(0, 0, 1280, 24),
     );
-    let _ = send(&mut server, finder, menu_bars(image, None));
+    let _ = set_menu_bar(&mut server, finder, menu_bars(image, None));
     let menu = add_window(
         &mut server,
         finder,
@@ -205,11 +189,7 @@ fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
         WindowLevel::PopUpMenu,
         rect(500, 400, 80, 80),
     );
-    let _ = send(
-        &mut server,
-        finder,
-        request_front(finder.pid, FrontOptions::empty()),
-    );
+    let _ = request_front(&mut server, finder, finder.pid, FrontOptions::empty());
     assert_eq!(server.active_pid(), Some(finder.pid));
     let pressed = server.input(key_event(1, true), at(1));
     let [(to, event)] = inputs(&pressed)[..] else {
@@ -227,7 +207,7 @@ fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
         [finder.id]
     );
     // Even with the menu gone.
-    let _ = run(&mut server, order(finder, menu, OrderPlace::Out));
+    let _ = order(&mut server, menu, OrderPlace::Out);
     assert_eq!(
         inputs(&server.input(key_event(1, true), at(3)))[0].0,
         finder.id
@@ -237,8 +217,8 @@ fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
 #[test]
 fn keys_never_go_to_an_inactive_app_and_a_release_follows_the_press() {
     let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let (b, _) = connect(&mut server, 20);
+    let a = connect(&mut server, 10);
+    let b = connect(&mut server, 20);
     let normal = WindowLevel::Normal;
     add_window(&mut server, a, "A", normal, rect(0, 100, 100, 100));
     add_window(&mut server, b, "B", normal, rect(200, 100, 100, 100));
@@ -269,8 +249,8 @@ fn keys_never_go_to_an_inactive_app_and_a_release_follows_the_press() {
 #[test]
 fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
     let mut server = server();
-    let (finder, _) = connect(&mut server, 10);
-    let (other, _) = connect(&mut server, 20);
+    let finder = connect(&mut server, 10);
+    let other = connect(&mut server, 20);
     let browser = add_window(
         &mut server,
         finder,
@@ -285,7 +265,7 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
         WindowLevel::MainMenu,
         rect(0, 0, 1280, 24),
     );
-    let _ = send(&mut server, finder, menu_bars(image, None));
+    let _ = set_menu_bar(&mut server, finder, menu_bars(image, None));
     let menu = add_window(
         &mut server,
         finder,
@@ -352,7 +332,7 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
     let _ = server.input(left(false), at(9));
 
     // With the menu ordered out, or the mask cleared, moves go to the window under the pointer.
-    let _ = run(&mut server, order(finder, menu, OrderPlace::Out));
+    let _ = order(&mut server, menu, OrderPlace::Out);
     let moved = move_pointer(&mut server, 350, 260, at(10));
     assert_eq!(
         for_finder(&moved)
@@ -361,7 +341,7 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
             .collect::<Vec<_>>(),
         [browser.1]
     );
-    let _ = run(&mut server, order(finder, menu, OrderPlace::Above));
+    let _ = order(&mut server, menu, OrderPlace::Above);
     let _ = set_background_mask(&mut server, finder, EventMask::empty());
     let moved = move_pointer(&mut server, 350, 270, at(11));
     assert_eq!(
@@ -373,118 +353,11 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
     );
 }
 
-/// The `InputState` messages in `fx`, with their recipients.
-fn input_states(fx: &Effects) -> Vec<(ConnectionId, MouseButtons, Modifiers)> {
-    fx.deliveries
-        .iter()
-        .filter_map(|delivery| match delivery.message {
-            ServerMessage::InputState { buttons, modifiers } => {
-                Some((delivery.to, buttons, modifiers))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-#[test]
-fn every_client_is_told_when_the_buttons_or_modifiers_change_before_the_event() {
-    let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let (b, _) = connect(&mut server, 20);
-    add_window(
-        &mut server,
-        a,
-        "A",
-        WindowLevel::Normal,
-        rect(0, 0, 100, 100),
-    );
-    let _ = move_pointer(&mut server, 10, 10, at(1));
-    let left_mask = MouseButton::Left.mask();
-
-    // A press: both clients hear first, and a's own press event follows its state.
-    let press = server.input(left(true), at(2));
-    assert_eq!(
-        input_states(&press),
-        [
-            (a.id, left_mask, Modifiers::empty()),
-            (b.id, left_mask, Modifiers::empty())
-        ]
-    );
-    let first_event = press
-        .deliveries
-        .iter()
-        .position(|delivery| matches!(delivery.message, ServerMessage::Input(_)))
-        .expect("the press event");
-    assert!(
-        press.deliveries[..first_event]
-            .iter()
-            .all(|delivery| matches!(delivery.message, ServerMessage::InputState { .. })),
-        "the state comes ahead of every event"
-    );
-    assert_eq!(first_event, 2);
-
-    // Motion changes nothing, and a release clears the button.
-    assert!(input_states(&move_pointer(&mut server, 20, 20, at(3))).is_empty());
-    let release = server.input(left(false), at(4));
-    assert_eq!(input_states(&release)[0].1, MouseButtons::empty());
-    assert_eq!(input_states(&release).len(), 2);
-
-    // Shift down and up, and Caps Lock on and off (which keeps its state after the key goes up).
-    let shift = server.input(key_event(42, true), at(5));
-    assert_eq!(input_states(&shift)[0].2, Modifiers::LEFT_SHIFT);
-    let shift_up = server.input(key_event(42, false), at(6));
-    assert_eq!(input_states(&shift_up)[0].2, Modifiers::empty());
-    let caps = server.input(key_event(58, true), at(7));
-    assert_eq!(input_states(&caps)[0].2, Modifiers::CAPS_LOCK);
-    assert!(input_states(&server.input(key_event(58, false), at(8))).is_empty());
-    let caps_off = server.input(key_event(58, true), at(9));
-    assert_eq!(input_states(&caps_off)[0].2, Modifiers::empty());
-    let _ = server.input(key_event(58, false), at(10));
-}
-
-#[test]
-fn a_client_that_connects_gets_the_current_state_and_release_all_clears_it_for_everyone() {
-    let mut server = server();
-    let (a, _) = connect(&mut server, 10);
-    let _ = server.input(key_event(42, true), at(1));
-    let _ = server.input(left(true), at(2));
-
-    let late = open(&mut server, 20);
-    let header = Header {
-        pid: late.pid,
-        seq: Seq(42),
-    };
-    let fx = server.handle(late.id, header, ClientMessage::Connect, &[]);
-    let messages: Vec<_> = fx
-        .deliveries
-        .iter()
-        .map(|delivery| &delivery.message)
-        .collect();
-    assert!(matches!(messages[0], ServerMessage::Reply(_)));
-    assert!(matches!(
-        messages[1],
-        ServerMessage::InputState { buttons, modifiers }
-            if *buttons == MouseButton::Left.mask() && *modifiers == Modifiers::LEFT_SHIFT
-    ));
-
-    let cleared = server.input(Input::ReleaseAll, at(3));
-    let states = input_states(&cleared);
-    assert_eq!(
-        states.iter().map(|&(to, ..)| to).collect::<Vec<_>>(),
-        [a.id, late.id]
-    );
-    assert!(
-        states
-            .iter()
-            .all(|&(_, buttons, modifiers)| buttons.is_empty() && modifiers.is_empty())
-    );
-}
-
 #[test]
 fn only_the_front_app_hides_the_cursor_and_only_until_the_pointer_moves() {
     let mut server = server();
-    let (front, _) = connect(&mut server, 10);
-    let (behind, _) = connect(&mut server, 20);
+    let front = connect(&mut server, 10);
+    let behind = connect(&mut server, 20);
     let bounds = rect(0, 0, 400, 400);
     add_window(&mut server, behind, "Behind", WindowLevel::Normal, bounds);
     add_window(&mut server, front, "Front", WindowLevel::Normal, bounds);

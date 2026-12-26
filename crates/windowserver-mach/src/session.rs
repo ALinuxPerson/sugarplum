@@ -28,10 +28,10 @@ use sugarplum_models::{
     AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
 };
 use sugarplum_protocol::spaces::MANAGEMENT_MODE;
-use sugarplum_windowserver_base::{Backings, DockPlace, Effects};
+use sugarplum_windowserver_base::{Backings, DockPlace};
 
-use crate::MachWindowServer;
 use crate::request::{Answer, done, reply};
+use crate::{MachWindowServer, Outgoing};
 
 pub(crate) use state::SessionState;
 
@@ -47,7 +47,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         request: SetProcessNotifyInterests,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let SetProcessNotifyInterests { option, kinds } = request;
         if let Some(mach) = self.clients.mach_mut(client) {
@@ -66,7 +66,7 @@ impl<B: Backings> MachWindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         request: SetConnectionNotifyInterests,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         if let Some(mach) = self.clients.mach_mut(client) {
             mach.connection_interests = request.kinds;
@@ -222,7 +222,7 @@ impl<B: Backings> MachWindowServer<B> {
         &mut self,
         client: ConnectionId,
         post: PostBroadcastNotification,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let PostBroadcastNotification { kind, payload } = post;
         if !(self.server.is_universal_owner(client) && NotifyKind::BROADCASTS.contains(&kind)) {
@@ -303,14 +303,13 @@ impl<B: Backings> MachWindowServer<B> {
         done::<CreateApplication>()
     }
 
-    /// Make a registered process the front process, through the function the socket protocol's
-    /// `ActivatePid` calls. `kCurrentProcess` names the sender, as in the overlay's `_SLPSSetFrontProcessWithOptions`.
+    /// Make a registered process the front process. `kCurrentProcess` names the sender.
     pub(super) fn set_front_process(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         front: &SetFrontProcess,
-        fx: &mut Effects,
+        fx: &mut Outgoing,
     ) -> Answer {
         let target = if front.psn == ProcessSerialNumber::CURRENT_PROCESS {
             pid
@@ -326,13 +325,10 @@ impl<B: Backings> MachWindowServer<B> {
             };
             target
         };
-        let changed = self.server.request_activation(
-            pid,
-            target,
-            FrontOptions::from_bits_retain(front.options.0),
-            fx,
-        );
-        fx.redraw |= changed;
+        let options = FrontOptions::from_bits_retain(front.options.0);
+        self.change(fx, |server, effects| {
+            server.request_activation(pid, target, options, effects);
+        });
         done::<SetFrontProcess>()
     }
 }

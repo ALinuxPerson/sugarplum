@@ -30,8 +30,8 @@
 #   textedit-windows  TextEdit alone: Cmd+T shows the Fonts panel (level 3) and a second Cmd+T hides it, checked through the
 #     compositor's window list (#99). Cmd+M, the save panel and the alert sheet are skipped (see the SKIP lines). It prints PASS
 #     or FAIL per step and fails on the first FAIL. On winit it stops KDE from taking the shortcuts meanwhile.
-# The other modes use the keyboard layout of SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT (default us). Before Darling starts, the
-# runner writes the same layout to the prefix's HIToolbox preferences, where the apps get theirs from.
+# The other modes use the keyboard layout of SUGARPLUM_HARNESS_KEYBOARD_LAYOUT (default us). The runner writes it to the
+# prefix's HIToolbox preferences before Darling starts, where the apps get theirs from.
 #
 # Each app gets one start: a failed one fails the run (SUGARPLUM_HARNESS_ATTEMPTS allows more). Before Darling starts, the
 # runner removes the apps' saved window state from the prefix: a run ends by killing them, and AppKit would open the next
@@ -107,7 +107,7 @@ ws_pid=
 app_pids=()
 windows_up=0 # 1 once start_ready has seen the window of every app of the mode
 failed_checks=0 # paired and layout-de: the FAIL lines so far; the run exits nonzero if there is one
-keyboard_layout=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-us}
+keyboard_layout=${SUGARPLUM_HARNESS_KEYBOARD_LAYOUT:-us}
 if [[ $mode == layout-de ]]; then keyboard_layout=de; fi
 apple_skylight_expected_letters=$(apple_skylight_layout_letters "$keyboard_layout")
 lsd_candidates=("$DPREFIX/private/var/log/sugarplum-launchservicesd.log" "$DPREFIX/var/log/sugarplum-launchservicesd.log" "$DPREFIX/private/tmp/sugarplum-launchservicesd.log")
@@ -188,7 +188,7 @@ trap 'exit 143' TERM
 exec > >(tee "$logs/harness.log") 2>&1
 sudo -A -v
 timeout -k 2 10 darling shutdown </dev/null > "$logs/setup.log" 2>&1 || true
-echo "SUGARPLUM_HARNESS_MODE=$mode SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=$keyboard_layout SUGARPLUM_HARNESS_BACKEND=$(aqua_backend)"
+echo "SUGARPLUM_HARNESS_MODE=$mode SUGARPLUM_HARNESS_KEYBOARD_LAYOUT=$keyboard_layout SUGARPLUM_HARNESS_BACKEND=$(aqua_backend)"
 install -m 0755 "$stage/libaqua-app-metadata-test.dylib" "$DPREFIX/usr/lib/libaqua-app-metadata-test.dylib"
 install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
 darling_setup() {
@@ -201,7 +201,7 @@ apple_skylight_keyboard_layout "$keyboard_layout"
 # The images of launchservicesd, from the same list: the relay tells it which app is in front.
 relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log" "$(paste -sd: "$probe/calculator-boundary-selection.txt")"
 aqua_backend_enter "$logs/compositor.pid"
-SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug aqua_backend_exec "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
+SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug aqua_backend_exec "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
 ws_pid=$!
 echo "$ws_pid" > "$logs/compositor.pid"
 start_checks=50

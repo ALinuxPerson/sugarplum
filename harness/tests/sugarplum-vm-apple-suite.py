@@ -39,7 +39,7 @@ def collect(summary):
         require(f"APPLE_LSD status=0 logs={path}\n" in run, f"failed {label}")
         layout = "de" if mode == "layout-de" else "us"
         require(f"SUGARPLUM_HARNESS_MODE={mode} "
-                f"SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT={layout} SUGARPLUM_HARNESS_BACKEND=drm" in run,
+                f"SUGARPLUM_HARNESS_KEYBOARD_LAYOUT={layout} SUGARPLUM_HARNESS_BACKEND=drm" in run,
                 f"unexpected control settings for {label}")
         require(re.search(r"(?m)^Stock dyld mtime before=(.+) after=\1$", run)
                 and re.search(r"vt: tty\d+ active session=", run), f"cleanup failure for {label}")

@@ -9,9 +9,8 @@
 #   DPREFIX                        Darling prefix to shut down at the end (default $work/prefix-apple-desktop)
 # The session has no harness environment, so the runner leaves the file $work/session/os-log-debug for
 # SUGARPLUM_HARNESS_OS_LOG_DEBUG=1 (debug-level os_log in the Mac apps); the desktop clients then see the variable.
-# The keyboard layout is resolved here once, for the compositor and the apps alike: the file $work/session/keyboard-layout,
-# which the runner writes for a test run and removes at its end, else SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT, else
-# XKB_DEFAULT_LAYOUT with XKB_DEFAULT_VARIANT, else us.
+# The apps' keyboard layout is that of the file $work/session/keyboard-layout, which the runner writes for a test run and
+# removes at its end, else SUGARPLUM_HARNESS_KEYBOARD_LAYOUT, else XKB_DEFAULT_LAYOUT with XKB_DEFAULT_VARIANT, else us.
 # The desktop clients install the Mach relay in the prefix. It is removed again after Darling has shut down.
 # Layout: $work/logs/session-<stamp>.XXXXXX/{session.log,wayland.log,windowserver.log}, symlink $work/session/current
 # pointing at it, socket $work/session/windowserver.sock, pid $work/session/windowserver.pid.
@@ -39,7 +38,6 @@ fi
 rm -f "$sock" "$pidfile"
 ln -sfn "$logdir" "$session/current"
 
-# The same rules as keyboard_layout() in crates/windowserver/src/main.rs and default_layout() in crates/models/src/env.rs.
 first_entry() { # LIST: its first comma-separated entry, trimmed
     local entry=${1%%,*}
     entry=${entry#"${entry%%[![:space:]]*}"}
@@ -47,7 +45,7 @@ first_entry() { # LIST: its first comma-separated entry, trimmed
 }
 is_blank() { [[ $1 != *[![:space:]]* ]]; }
 resolve_keyboard_layout() {
-    local layout=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-}
+    local layout=${SUGARPLUM_HARNESS_KEYBOARD_LAYOUT:-}
     if [[ -s $session/keyboard-layout ]]; then layout=$(< "$session/keyboard-layout"); fi
     if is_blank "$layout"; then
         layout=${XKB_DEFAULT_LAYOUT:-}
@@ -61,7 +59,6 @@ resolve_keyboard_layout() {
 }
 keyboard_layout=$(resolve_keyboard_layout)
 if [[ -z $keyboard_layout ]]; then
-    # As the compositor does. An empty value would make it look elsewhere.
     slog 'refusing to start: the keyboard layout has no first entry'
     exit 1
 fi
@@ -70,7 +67,7 @@ slog "session start pid=$$ user=$(id -un)"
 slog "XDG_SESSION_ID=${XDG_SESSION_ID:-} XDG_VTNR=${XDG_VTNR:-} XDG_SESSION_TYPE=${XDG_SESSION_TYPE:-} XDG_SEAT=${XDG_SEAT:-}"
 cmd=("$bin" --backend drm --socket "$sock" --width 1280 --height 800 --screenshot-dir "$logdir")
 slog "keyboard layout=$keyboard_layout"
-slog "command: env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=logind SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=$keyboard_layout SUGARPLUM_WINDOWSERVER_LOG_FILE=$logdir/windowserver.log SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug ${cmd[*]}"
+slog "command: env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=logind SUGARPLUM_WINDOWSERVER_LOG_FILE=$logdir/windowserver.log SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug ${cmd[*]}"
 
 ws_pid=
 killer=
@@ -89,7 +86,7 @@ trap 'forward TERM' TERM
 trap 'forward HUP' HUP
 trap 'forward INT' INT
 
-env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=logind SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" \
+env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=logind \
     SUGARPLUM_WINDOWSERVER_LOG_FILE="$logdir/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug \
     "${cmd[@]}" > "$logdir/wayland.log" 2>&1 &
 ws_pid=$!

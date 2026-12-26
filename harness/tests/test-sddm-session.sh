@@ -81,7 +81,6 @@ cat > "$tmp/ws" <<'STUB'
     echo "WAYLAND_DISPLAY=${WAYLAND_DISPLAY-unset}"
     echo "LOG_FILE=${SUGARPLUM_WINDOWSERVER_LOG_FILE:-unset}"
     echo "SUGARPLUM_LOG=${SUGARPLUM_LOG:-unset}"
-    echo "LAYOUT=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT-unset}"
     echo "ARGS=$*"
 } > "$FAKE_OUT/ws.env"
 sock=
@@ -98,7 +97,7 @@ chmod +x "$tmp/bin/"* "$tmp/ws"
 export PATH=$tmp/bin:$PATH FAKE_OUT=$tmp/out
 export SUGARPLUM_HARNESS_WORK=$tmp/work SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$tmp/ws DPREFIX=$tmp/prefix
 export DISPLAY=:9 WAYLAND_DISPLAY=wayland-9 XDG_SESSION_ID=42 XDG_VTNR=3 XDG_SESSION_TYPE=wayland XDG_SEAT=seat0
-unset SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT
+unset SUGARPLUM_HARNESS_KEYBOARD_LAYOUT XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT
 launcher=$here/../session/sugarplum-session.sh
 work=$tmp/work
 
@@ -166,17 +165,15 @@ done
 rm -f "$work/session/os-log-debug"
 echo 'debug os_log switch reaches the desktop clients through the flag file ok'
 
-# 2c. The compositor and the desktop clients get the same keyboard layout, by the compositor's own rules: the runner's file,
-# SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT, the XKB variables, us.
-layout_of() { # SHELL FILE-CONTENT [NAME=VALUE]...: the layout both got, or what each got
-    local shell=$1 file=$2 ws desktop
+# 2c. The desktop clients get the first entry of the first keyboard layout there is: the runner's file,
+# SUGARPLUM_HARNESS_KEYBOARD_LAYOUT, the XKB variables, us.
+layout_of() { # SHELL FILE-CONTENT [NAME=VALUE]...: the layout they got
+    local shell=$1 file=$2
     shift 2
-    rm -f "$tmp/out/desktop" "$tmp/out/desktop-layout" "$tmp/out/ws.env" "$work/session/keyboard-layout"
+    rm -f "$tmp/out/desktop" "$tmp/out/desktop-layout" "$work/session/keyboard-layout"
     if [[ -n $file ]]; then printf '%s\n' "$file" > "$work/session/keyboard-layout"; fi
     env FAKE_MODE=ready FAKE_STATUS=0 "$@" "$shell" "$launcher" || echo "status $?"
-    ws=$(sed -n 's/^LAYOUT=//p' "$tmp/out/ws.env" 2>/dev/null) || true
-    desktop=$(cat "$tmp/out/desktop-layout" 2>/dev/null) || true
-    if [[ $ws == "$desktop" ]]; then printf '%s' "$ws"; else echo "compositor=$ws desktop=$desktop"; fi
+    cat "$tmp/out/desktop-layout" 2>/dev/null || true
 }
 shells=(bash)
 if [[ -x /bin/bash && $(uname -s) == Darwin ]]; then shells+=(/bin/bash); fi # 3.2
@@ -190,12 +187,12 @@ want_layout() { # WANTED FILE-CONTENT [NAME=VALUE]...
 }
 want_layout us ''
 grep -qF ' keyboard layout=us' "$cur/session.log" || fail 'the layout is not in session.log'
-want_layout de de SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=fr XKB_DEFAULT_LAYOUT=es
-want_layout fr '' 'SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT= fr , de' XKB_DEFAULT_LAYOUT=es
-want_layout de:nodeadkeys ' ' 'SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT= ' XKB_DEFAULT_LAYOUT=de,us XKB_DEFAULT_VARIANT=nodeadkeys,
+want_layout de de SUGARPLUM_HARNESS_KEYBOARD_LAYOUT=fr XKB_DEFAULT_LAYOUT=es
+want_layout fr '' 'SUGARPLUM_HARNESS_KEYBOARD_LAYOUT= fr , de' XKB_DEFAULT_LAYOUT=es
+want_layout de:nodeadkeys ' ' 'SUGARPLUM_HARNESS_KEYBOARD_LAYOUT= ' XKB_DEFAULT_LAYOUT=de,us XKB_DEFAULT_VARIANT=nodeadkeys,
 want_layout es '' XKB_DEFAULT_LAYOUT=es,us 'XKB_DEFAULT_VARIANT= '
 want_layout us '' XKB_DEFAULT_LAYOUT= XKB_DEFAULT_VARIANT=dvorak
-# No first entry: the compositor would refuse it, so nothing starts.
+# No first entry: nothing starts.
 want_layout 'status 1' ,de
 rm -f "$work/session/keyboard-layout"
 echo 'keyboard layout ok'
@@ -388,10 +385,10 @@ echo 'desktop clients ok'
 runner=$here/sugarplum-vm-sddm-session.sh
 layout_file() { # LAYOUT: what is in the file afterwards, which had another one before
     (
-        session=$tmp/runner-session SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=$1
+        session=$tmp/runner-session SUGARPLUM_HARNESS_KEYBOARD_LAYOUT=$1
         mkdir -p "$session"
         echo old > "$session/keyboard-layout"
-        eval "$(sed -n '/^log "watchdog started /,$p' "$runner" | sed -n '/^if \[\[ -n ${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-} \]\]; then$/,/^fi$/p')"
+        eval "$(sed -n '/^log "watchdog started /,$p' "$runner" | sed -n '/^if \[\[ -n ${SUGARPLUM_HARNESS_KEYBOARD_LAYOUT:-} \]\]; then$/,/^fi$/p')"
         cat "$session/keyboard-layout" 2>/dev/null || echo none
     )
 }

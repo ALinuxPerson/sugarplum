@@ -29,9 +29,6 @@ use sugarplum_models::{DesktopSize, DisplayScale, env, paths};
 use sugarplum_windowserver_base::Config;
 use tools::Tool;
 
-/// The longest layout name that is accepted.
-const MAX_LAYOUT_LEN: usize = 23;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum Backend {
     /// A window on the host Wayland compositor.
@@ -65,9 +62,6 @@ struct Args {
     /// Where screenshots are written [default: next to the log file].
     #[arg(long)]
     screenshot_dir: Option<PathBuf>,
-    /// XKB layout, or `layout:variant`. Empty falls back to XKB_DEFAULT_LAYOUT, then `us`.
-    #[arg(long, env = env::windowserver::KEYBOARD_LAYOUT)]
-    keyboard_layout: Option<String>,
 }
 
 /// Where screenshots go by default: next to the active log file.
@@ -76,24 +70,6 @@ fn default_screenshot_dir(log_file: &Path) -> PathBuf {
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
-}
-
-/// The session's layout: the first entry of `requested`, else of `xkb_default`, else `us`. It is only checked and
-/// logged here: apps read theirs from HIToolbox's preferences.
-fn keyboard_layout(requested: Option<&str>, xkb_default: Option<String>) -> anyhow::Result<String> {
-    let first_entry = |value: &str| value.split(',').next().unwrap_or("").trim().to_string();
-
-    let raw = requested
-        .filter(|value| !value.trim().is_empty())
-        .map(str::to_string)
-        .or(xkb_default);
-    let layout = raw.map_or_else(|| "us".to_string(), |raw| first_entry(&raw));
-    anyhow::ensure!(!layout.is_empty(), "keyboard layout has no first entry");
-    anyhow::ensure!(
-        layout.len() <= MAX_LAYOUT_LEN,
-        "keyboard layout {layout:?} is longer than {MAX_LAYOUT_LEN} bytes"
-    );
-    Ok(layout)
 }
 
 fn main() -> anyhow::Result<ExitCode> {
@@ -119,7 +95,6 @@ fn main() -> anyhow::Result<ExitCode> {
     let log_file = log_file_path();
     let _log = sugarplum_logging::init(&log_file)?;
 
-    let layout = keyboard_layout(args.keyboard_layout.as_deref(), env::xkb::default_layout())?;
     let screenshot_dir = args
         .screenshot_dir
         .unwrap_or_else(|| default_screenshot_dir(&log_file));
@@ -129,7 +104,6 @@ fn main() -> anyhow::Result<ExitCode> {
     }
     let ipc = IpcServer::bind(&args.socket)
         .with_context(|| format!("could not listen on {}", args.socket.display()))?;
-    tracing::info!("keyboard layout {}", layout);
     let config = Config {
         desktop: DesktopSize::new(args.width, args.height),
         scale: DisplayScale::default(),
@@ -256,20 +230,6 @@ mod tests {
         ] {
             assert!(parse(args).is_err(), "{args:?}");
         }
-    }
-
-    #[test]
-    fn picks_the_first_keyboard_layout() {
-        let xkb = || Some("de:nodeadkeys".to_string());
-        assert_eq!(keyboard_layout(None, None).unwrap(), "us");
-        assert_eq!(keyboard_layout(Some("fr, de"), xkb()).unwrap(), "fr");
-        assert_eq!(keyboard_layout(Some(" "), xkb()).unwrap(), "de:nodeadkeys");
-        assert_eq!(
-            keyboard_layout(None, Some("de,us".to_string())).unwrap(),
-            "de"
-        );
-        assert!(keyboard_layout(Some(",de"), None).is_err());
-        assert!(keyboard_layout(Some(&"x".repeat(24)), None).is_err());
     }
 
     #[test]

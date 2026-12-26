@@ -109,10 +109,6 @@ pub mod mach_relay {
 pub mod windowserver {
     use super::{OsString, PathBuf, path};
 
-    /// The session's keyboard layout, which WindowServer checks and logs. Clap reads it, so it has no
-    /// function here.
-    pub const KEYBOARD_LAYOUT: &str = "SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT";
-
     /// The backing pixel scale (1 or 2) WindowServer exposes. Clap reads it, so
     /// it has no function here.
     pub const SCALE: &str = "SUGARPLUM_WINDOWSERVER_SCALE";
@@ -120,40 +116,6 @@ pub mod windowserver {
     variables! {
         /// WindowServer's log file.
         LOG_FILE = "SUGARPLUM_WINDOWSERVER_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
-    }
-}
-
-/// The system's XKB variables.
-pub mod xkb {
-    use super::OsString;
-
-    /// Text that is not blank. A value that is not UTF-8 counts as unset.
-    fn text(value: Option<OsString>) -> Option<String> {
-        value
-            .and_then(|value| value.into_string().ok())
-            .filter(|value| !value.trim().is_empty())
-    }
-
-    variables! {
-        /// The default layout list.
-        DEFAULT_LAYOUT = "XKB_DEFAULT_LAYOUT" => fn layouts -> Option<String> = text;
-        /// The default variant list.
-        DEFAULT_VARIANT = "XKB_DEFAULT_VARIANT" => fn variants -> Option<String> = text;
-    }
-
-    /// The defaults as `layout` or `layout:variant`. With a variant, only the
-    /// first entry of each list is kept; without one, the layout list is
-    /// returned whole.
-    #[must_use]
-    pub fn default_layout() -> Option<String> {
-        fn first_entry(list: &str) -> &str {
-            list.split(',').next().unwrap_or("").trim()
-        }
-        let layout = layouts()?;
-        Some(match variants() {
-            Some(variant) => format!("{}:{}", first_entry(&layout), first_entry(&variant)),
-            None => layout,
-        })
     }
 }
 
@@ -167,7 +129,6 @@ mod tests {
     fn unset_variables_give_defaults() {
         with_vars(&[], || {
             assert_eq!(layer_readback::socket(), None);
-            assert_eq!(xkb::default_layout(), None);
             assert_eq!(log_filter(), None);
         });
     }
@@ -184,25 +145,6 @@ mod tests {
                 assert_eq!(windowserver::log_file().as_deref(), Some(Path::new("/x/y")));
             },
         );
-    }
-
-    #[test]
-    fn xkb_defaults_join_the_first_variant() {
-        let layout = |vars: &[(&str, &str)]| with_vars(vars, xkb::default_layout);
-        assert_eq!(
-            layout(&[
-                (xkb::DEFAULT_LAYOUT, "de,us"),
-                (xkb::DEFAULT_VARIANT, "nodeadkeys,"),
-            ])
-            .as_deref(),
-            Some("de:nodeadkeys")
-        );
-        assert_eq!(
-            layout(&[(xkb::DEFAULT_LAYOUT, "de,us")]).as_deref(),
-            Some("de,us")
-        );
-        assert_eq!(layout(&[(xkb::DEFAULT_VARIANT, "intl")]), None);
-        assert_eq!(layout(&[(xkb::DEFAULT_LAYOUT, " ")]), None);
     }
 
     #[test]

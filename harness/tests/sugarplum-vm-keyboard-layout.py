@@ -5,7 +5,7 @@ Usage:
   sugarplum-vm-keyboard-layout.py LAYOUT PREFERENCES_DIR
   sugarplum-vm-keyboard-layout.py --self-test
 
-LAYOUT is an XKB name as SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT has it, `layout` or `layout:variant`. PREFERENCES_DIR is the user's
+LAYOUT is an XKB name as SUGARPLUM_HARNESS_KEYBOARD_LAYOUT has it, `layout` or `layout:variant`. PREFERENCES_DIR is the user's
 Library/Preferences in the prefix; apple_skylight_keyboard_layout in sugarplum-vm-apple-skylight.sh checks that it is. HIToolbox
 reads the file when an app starts. It is replaced whatever the layout, `us` too, so that none stays from an earlier run. A
 layout that is not in the table gives a warning and US, and an unknown variant a warning and its plain layout. Stdlib only.

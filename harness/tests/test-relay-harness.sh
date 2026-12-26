@@ -180,11 +180,10 @@ for each in "$inserts:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsug
 done
 grep -qxF "$inserts" <<< "$(launched '')" || fail 'launch() inserts something else without launch_readback=1'
 if launched '' | grep -q READBACK; then fail 'launch() sets the readback variables without launch_readback=1'; fi
-# Both runners give the apps and the compositor the same layout, and the apps theirs before Darling's launchd is up.
+# The runners give the apps their layout before Darling's launchd is up.
 for runner in "$finder" "$here/sugarplum-vm-native-events.sh" "$here/sugarplum-vm-dock.sh"; do
     [[ $(grep -oE '^(apple_skylight_keyboard_layout "\$keyboard_layout"|relay_install)' "$runner" | cut -d' ' -f1 | xargs) == 'apple_skylight_keyboard_layout relay_install' ]] \
         || fail "${runner##*/} does not choose the apps' keyboard layout before it installs the relay"
-    grep -q '^ *SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" ' "$runner" || fail "${runner##*/} does not give the compositor the layout"
 done
 # So does the Dock runner in every mode, and it gives Dock what an app on Apple's SkyLight needs and nothing of ours.
 dock=$here/sugarplum-vm-dock.sh
@@ -471,8 +470,8 @@ done
 layout() { apple_skylight_layout_line "$logs/windowserver.log"; }
 letters() { echo "DEBUG sugarplum_windowserver_mach::connection: key translation layout pid=$1 letters=$2"; }
 use_layout() { # MODE [LAYOUT]: the mode's app, and the letters the runner expects, from its own lines
-    unset SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT
-    if (($# > 1)); then local SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=$2; fi
+    unset SUGARPLUM_HARNESS_KEYBOARD_LAYOUT
+    if (($# > 1)); then local SUGARPLUM_HARNESS_KEYBOARD_LAYOUT=$2; fi
     use_mode "$1"
     eval "$(sed -n '/^keyboard_layout=/p;/^if .*; then keyboard_layout=de; fi$/p;/^apple_skylight_expected_letters=/p' "$native")"
 }

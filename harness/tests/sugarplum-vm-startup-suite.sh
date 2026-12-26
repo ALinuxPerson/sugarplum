@@ -2,7 +2,7 @@
 # Run the roadmap controls sequentially without hiding a failed first launch.
 set -euo pipefail
 work=$HOME/sugarplum-work
-export SUGARPLUM_HARNESS_ATTEMPTS=1 SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=us
+export SUGARPLUM_HARNESS_ATTEMPTS=1 SUGARPLUM_HARNESS_KEYBOARD_LAYOUT=us
 summary=$(mktemp "$work/logs/startup-suite.XXXXXX")
 echo "SUMMARY=$summary"
 exec > >(tee "$summary") 2>&1

@@ -403,8 +403,8 @@ log "watchdog started deadline=${deadline}s+30"
 
 # The launcher gets the keyboard layout as a file too. finish() and the watchdog remove it, so it is only written now that both
 # are there.
-if [[ -n ${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-} ]]; then
-    printf '%s\n' "$SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT" > "$session/keyboard-layout"
+if [[ -n ${SUGARPLUM_HARNESS_KEYBOARD_LAYOUT:-} ]]; then
+    printf '%s\n' "$SUGARPLUM_HARNESS_KEYBOARD_LAYOUT" > "$session/keyboard-layout"
 else
     rm -f "$session/keyboard-layout"
 fi

@@ -121,8 +121,8 @@ apple_skylight_forget_windows() { # BUNDLE_ID...
     fi
     for id; do rm -rf -- "$saved/$id.savedState"; done
 }
-# Choose the apps' keyboard layout, an XKB name as the compositor takes it, in the prefix's HIToolbox preferences. Refuses a
-# folder that is not inside $DPREFIX once links are followed. Call it while Darling is down.
+# Choose the apps' keyboard layout, an XKB name, in the prefix's HIToolbox preferences. Refuses a folder that is not inside
+# $DPREFIX once links are followed. Call it while Darling is down.
 apple_skylight_keyboard_layout() { # LAYOUT
     local prefix preferences parent
     [[ -n ${DPREFIX:-} ]] || { echo 'ERROR: DPREFIX is not set: not writing any keyboard layout' >&2; return 1; }

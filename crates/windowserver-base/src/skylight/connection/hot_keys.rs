@@ -1,38 +1,33 @@
 //! Apple's hot key routines: the symbolic hot keys, which are the system's keyboard shortcuts, and the hot keys an app asks
 //! for itself.
 
-use sugarplum_models::{ConnectionId, ReturnCode, SymbolicHotKey};
+use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::{
     GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValue,
     GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
-    GetSymbolicHotKeyValuesAndStatesReply, HotKeyRepresentation, HotKeyState, HotKeyTrigger,
-    LAST_SYMBOLIC_HOT_KEY, RegisterForKey, RemoveHotKey, SetHotKey, SetSymbolicHotKeyEnabled,
-    SetSymbolicHotKeyWithOption, SpecialKey,
+    GetSymbolicHotKeyValuesAndStatesReply, HotKeyState, HotKeyTrigger, LAST_SYMBOLIC_HOT_KEY,
+    RegisterForKey, RemoveHotKey, SetHotKey, SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption,
+    SpecialKey,
 };
-use sugarplum_skylight_protocol::message::status_reply;
-use sugarplum_skylight_protocol::replies::done;
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 
-use super::helpers::refuse;
+use crate::Backings;
 use crate::limits::{MAX_HOT_KEYS_PER_CONNECTION, MAX_OWN_HOT_KEYS_PER_CONNECTION};
-use crate::skylight::helpers::{Answer, reply};
-use crate::{AppConnection, Backings, WindowServer};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 
-impl<B: Backings> WindowServer<B> {
-    /// `SetSymbolicHotKeyEnabled`: turn a symbolic hot key on or off for the session. Apple's server also tells its clients
-    /// of a change (notification `0x2f9` for off, `0x2fa` for on), which this one does not.
-    pub(crate) fn set_symbolic_hot_key_enabled(
-        &mut self,
-        request: SetSymbolicHotKeyEnabled,
-    ) -> Vec<u8> {
-        let SetSymbolicHotKeyEnabled { hot_key, enabled } = request;
+/// Turn a symbolic hot key on or off for the session. Apple's server also tells its clients of a change (notification `0x2f9`
+/// for off, `0x2fa` for on), which this one does not.
+impl Handler for SetSymbolicHotKeyEnabled {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let Self { hot_key, enabled } = self;
         if hot_key > LAST_SYMBOLIC_HOT_KEY {
-            return status_reply(SetSymbolicHotKeyEnabled::ID, ReturnCode::CG_RANGE_CHECK);
+            return Err(ReturnCode::CG_RANGE_CHECK);
         }
         let changed = if enabled {
-            self.disabled_hot_keys.remove(&hot_key)
+            cx.server.disabled_hot_keys.remove(&hot_key)
         } else {
-            self.disabled_hot_keys.insert(hot_key)
+            cx.server.disabled_hot_keys.insert(hot_key)
         };
         tracing::debug!(
             hot_key = hot_key.0,
@@ -40,148 +35,148 @@ impl<B: Backings> WindowServer<B> {
             changed,
             "SetSymbolicHotKeyEnabled"
         );
-        done::<SetSymbolicHotKeyEnabled>()
+        Ok(())
     }
+}
 
-    /// `GetSymbolicHotKeyRepresentation`: how a symbolic hot key is pressed.
-    pub(crate) fn hot_key_representation(
-        &mut self,
-        client: ConnectionId,
-        hot_key: SymbolicHotKey,
-    ) -> Vec<u8> {
-        self.symbolic_hot_key::<GetSymbolicHotKeyRepresentation>(client, hot_key)
-            .map_or_else(
-                |refusal| refusal,
-                |representation| {
-                    ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply {
-                        hot_key,
-                        representation,
-                    })
-                },
-            )
+/// How a symbolic hot key is pressed.
+impl Handler for GetSymbolicHotKeyRepresentation {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let hot_key = self.hot_key;
+        let representation = cx.server.symbolic_hot_key::<Self>(cx.client, hot_key)?;
+        Ok(GetSymbolicHotKeyRepresentationReply {
+            hot_key,
+            representation,
+        })
     }
+}
 
-    /// `GetSymbolicHotKeyValue`: the key a symbolic hot key is pressed with. One that is not pressed with a key has none.
-    pub(crate) fn hot_key_value(
-        &mut self,
-        client: ConnectionId,
-        hot_key: SymbolicHotKey,
-    ) -> Vec<u8> {
-        match self.symbolic_hot_key::<GetSymbolicHotKeyValue>(client, hot_key) {
-            Ok(HotKeyRepresentation {
-                trigger: HotKeyTrigger::Key(key),
-                ..
-            }) => ReplyMessage::encode(&GetSymbolicHotKeyValueReply { key }),
-            Ok(_) => status_reply(GetSymbolicHotKeyValue::ID, ReturnCode::CG_RANGE_CHECK),
-            Err(refusal) => refusal,
-        }
+/// The key a symbolic hot key is pressed with. One that is not pressed with a key has none.
+impl Handler for GetSymbolicHotKeyValue {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let pressed = cx
+            .server
+            .symbolic_hot_key::<Self>(cx.client, self.hot_key)?;
+        let HotKeyTrigger::Key(key) = pressed.trigger else {
+            return Err(ReturnCode::CG_RANGE_CHECK);
+        };
+        Ok(GetSymbolicHotKeyValueReply { key })
     }
+}
 
-    /// `GetSymbolicHotKeyValuesAndStates`: the keys of several symbolic hot keys, whatever they are pressed with, and
-    /// whether each is on.
-    pub(crate) fn hot_key_values(
-        &mut self,
-        client: ConnectionId,
-        request: &GetSymbolicHotKeyValuesAndStates,
-    ) -> Vec<u8> {
-        if request
+/// The keys of several symbolic hot keys, whatever they are pressed with, and whether each is on.
+impl Handler for GetSymbolicHotKeyValuesAndStates {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if self
             .hot_keys
             .iter()
             .any(|&hot_key| hot_key > LAST_SYMBOLIC_HOT_KEY)
         {
-            return status_reply(
-                GetSymbolicHotKeyValuesAndStates::ID,
-                ReturnCode::CG_ILLEGAL_ARGUMENT,
-            );
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
         }
-        let hot_keys = request
+        let hot_keys = self
             .hot_keys
             .iter()
             .map(|&hot_key| {
-                let enabled = self.symbolic_hot_key_enabled(hot_key);
-                self.symbolic_hot_key::<GetSymbolicHotKeyValuesAndStates>(client, hot_key)
+                let enabled = cx.server.symbolic_hot_key_enabled(hot_key);
+                cx.server
+                    .symbolic_hot_key::<Self>(cx.client, hot_key)
                     .map(|representation| HotKeyState {
                         key: representation.trigger.as_key(),
                         enabled,
                     })
             })
-            .collect::<Result<Vec<_>, _>>();
-        match hot_keys {
-            Ok(hot_keys) => {
-                ReplyMessage::encode(&GetSymbolicHotKeyValuesAndStatesReply { hot_keys })
-            }
-            Err(refusal) => refusal,
-        }
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(GetSymbolicHotKeyValuesAndStatesReply { hot_keys })
     }
+}
 
-    /// `RegisterForKey`: kept for the session. The checks come in the order of Apple's server.
-    pub(crate) fn register_for_key(
-        &mut self,
-        client: ConnectionId,
-        request: RegisterForKey,
-    ) -> Vec<u8> {
-        let refuse = |code| status_reply(RegisterForKey::ID, code);
-        let RegisterForKey { psn, key, register } = request;
+/// One entry for each hot key id, so a repeat replaces it.
+impl Handler for SetSymbolicHotKeyWithOption {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let app = cx.app()?;
+        if !app.hot_keys.contains_key(&self.hot_key)
+            && app.hot_keys.len() >= MAX_HOT_KEYS_PER_CONNECTION
+        {
+            return Err(ReturnCode::CG_FAILURE);
+        }
+        app.hot_keys.insert(self.hot_key, self);
+        Ok(())
+    }
+}
+
+/// Keep a hot key of the client's own, by the number it gave it. Nothing presses one yet.
+impl Handler for SetHotKey {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let app = cx.app()?;
+        tracing::debug!(
+            id = self.id.0,
+            key = ?self.key,
+            options = self.options.bits(),
+            "SetHotKey: kept, no event is sent for it"
+        );
+        if !self.has_valid_modifiers() {
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+        }
+        if !app.own_hot_keys.contains_key(&self.id)
+            && app.own_hot_keys.len() >= MAX_OWN_HOT_KEYS_PER_CONNECTION
+        {
+            return Err(ReturnCode::CG_FAILURE);
+        }
+        app.own_hot_keys.insert(self.id, self);
+        Ok(())
+    }
+}
+
+/// Forget a hot key of [`SetHotKey`].
+impl Handler for RemoveHotKey {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let removed = cx.app()?.own_hot_keys.remove(&self.id);
+        removed.map(|_| ()).ok_or(ReturnCode::CG_RANGE_CHECK)
+    }
+}
+
+/// Kept for the session. The checks come in the order of Apple's server.
+impl Handler for RegisterForKey {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        let Self { psn, key, register } = self;
         if key > SpecialKey::LAST {
-            return refuse(ReturnCode::PARAM_ERR);
+            return Err(ReturnCode::PARAM_ERR);
         }
-        if self.connections.application(psn).is_none() {
-            return refuse(ReturnCode::PROC_NOT_FOUND);
+        if cx.server.connections.application(psn).is_none() {
+            return Err(ReturnCode::PROC_NOT_FOUND);
         }
-        let holder = self.session.special_keys.get(&key).map(|&(psn, _)| psn);
+        let holder = cx.server.session.special_keys.get(&key);
+        let holder = holder.map(|&(psn, _)| psn);
         if !register {
             if holder != Some(psn) {
-                return refuse(ReturnCode::CG_INVALID_OPERATION);
+                return Err(ReturnCode::CG_INVALID_OPERATION);
             }
-            self.session.special_keys.remove(&key);
-            return done::<RegisterForKey>();
+            cx.server.session.special_keys.remove(&key);
+            return Ok(());
         }
-        if self.connections.app(client).and_then(AppConnection::psn) != Some(psn) {
-            return refuse(ReturnCode::CG_INVALID_OPERATION);
+        if cx.server.application_of(cx.client) != Some(psn) {
+            return Err(ReturnCode::CG_INVALID_OPERATION);
         }
         if holder.is_some_and(|holder| holder != psn) {
-            return refuse(ReturnCode::CG_NONE_AVAILABLE);
+            return Err(ReturnCode::CG_NONE_AVAILABLE);
         }
-        self.session.special_keys.insert(key, (psn, client));
-        done::<RegisterForKey>()
+        cx.server.session.special_keys.insert(key, (psn, cx.client));
+        Ok(())
     }
-}
-
-/// `SetSymbolicHotKeyWithOption`: one entry for each hot key id, so a repeat replaces it.
-pub(crate) fn set_hot_key(app: &mut AppConnection, request: SetSymbolicHotKeyWithOption) -> Answer {
-    if !app.hot_keys.contains_key(&request.hot_key)
-        && app.hot_keys.len() >= MAX_HOT_KEYS_PER_CONNECTION
-    {
-        return refuse::<SetSymbolicHotKeyWithOption>();
-    }
-    app.hot_keys.insert(request.hot_key, request);
-    reply(done::<SetSymbolicHotKeyWithOption>())
-}
-
-/// `SetHotKey`: keep a hot key of the client's own, by the number it gave it. Nothing presses one yet.
-pub(crate) fn set_own_hot_key(app: &mut AppConnection, request: SetHotKey) -> Answer {
-    tracing::debug!(
-        id = request.id.0,
-        key = ?request.key,
-        options = request.options.bits(),
-        "SetHotKey: kept, no event is sent for it"
-    );
-    if !request.has_valid_modifiers() {
-        return reply(status_reply(SetHotKey::ID, ReturnCode::CG_ILLEGAL_ARGUMENT));
-    }
-    if !app.own_hot_keys.contains_key(&request.id)
-        && app.own_hot_keys.len() >= MAX_OWN_HOT_KEYS_PER_CONNECTION
-    {
-        return reply(status_reply(SetHotKey::ID, ReturnCode::CG_FAILURE));
-    }
-    app.own_hot_keys.insert(request.id, request);
-    reply(done::<SetHotKey>())
-}
-
-/// `RemoveHotKey`: forget a hot key of [`set_own_hot_key`].
-pub(crate) fn remove_own_hot_key(app: &mut AppConnection, request: RemoveHotKey) -> Answer {
-    if app.own_hot_keys.remove(&request.id).is_none() {
-        return reply(status_reply(RemoveHotKey::ID, ReturnCode::CG_RANGE_CHECK));
-    }
-    reply(done::<RemoveHotKey>())
 }

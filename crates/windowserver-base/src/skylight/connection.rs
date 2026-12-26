@@ -38,13 +38,47 @@ use crate::limits::{
     MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES,
 };
 use crate::skylight::connection::helpers::refuse;
+use crate::skylight::handler::{Cx, run};
 use crate::skylight::helpers::{Answer, reply, words};
 use crate::{
     AppConnection, BackgroundRegion, Backings, Outgoing, ServiceRequest, Window, WindowServer,
 };
 
+pub(super) fn connection_call<B: Backings>(call: ConnectionCall, cx: &mut Cx<'_, B>) -> Answer {
+    use ConnectionCall as C;
+    Ok(match call {
+        C::ColorSpace(request) => run(request, cx),
+        C::RegisterColorSpace(request) => run(request, cx),
+        C::SetHotKeyEnabled(request) => run(request, cx),
+        C::DisplayService(request) => run(request, cx),
+        C::HotKeyRepresentation(request) => run(request, cx),
+        C::HotKeyValue(request) => run(request, cx),
+        C::HotKeyValues(request) => run(request, cx),
+        C::HotKey(request) => run(request, cx),
+        C::SetHotKey(request) => run(request, cx),
+        C::RemoveHotKey(request) => run(request, cx),
+        C::KeyFocus(request) => run(request, cx),
+        C::StealKeyFocus(request) => run(request, cx),
+        C::ReleaseKeyFocus(request) => run(request, cx),
+        C::RegisterCursor(request) => run(request, cx),
+        C::PresetCount(request) => run(request, cx),
+        C::ThermallyLimited(request) => run(request, cx),
+        C::DisplayInfo(request) => run(request, cx),
+        C::ReserveRegions(request) => run(request, cx),
+        C::AddRegion(request) => run(request, cx),
+        C::RemoveRegion(request) => run(request, cx),
+        C::TrackingForceConfig(request) => run(request, cx),
+        C::RegisterKey(request) => run(request, cx),
+        call => {
+            return cx
+                .server
+                .other_connection_call(cx.client, cx.pid, call, cx.fx);
+        }
+    })
+}
+
 impl<B: Backings> WindowServer<B> {
-    pub(crate) fn connection_call(
+    fn other_connection_call(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -52,7 +86,7 @@ impl<B: Backings> WindowServer<B> {
         fx: &mut Outgoing,
     ) -> Answer {
         use ConnectionCall as C;
-        if let Some(answer) = self.session_call(client, &call, fx) {
+        if let Some(answer) = self.session_call(&call, fx) {
             return answer;
         }
         let Some(app) = self.connections.app_mut(client) else {
@@ -68,9 +102,6 @@ impl<B: Backings> WindowServer<B> {
                 reply(done::<DisableUpdateForConnection>())
             }
             C::ReenableUpdate(request) => reenable_update(app, client, request, fx),
-            C::HotKey(request) => hot_keys::set_hot_key(app, request),
-            C::SetHotKey(request) => hot_keys::set_own_hot_key(app, request),
-            C::RemoveHotKey(request) => hot_keys::remove_own_hot_key(app, request),
             // The compositor draws the cursor, and has no wait cursor.
             C::WaitCursor(request) => {
                 tracing::debug!(
@@ -108,11 +139,6 @@ impl<B: Backings> WindowServer<B> {
                 reply(done::<CompleteServiceReq>())
             }
             C::ShowHide(request) => self.show_or_hide(client, &request),
-            C::KeyFocus(_) => self.key_focus_process(),
-            C::StealKeyFocus(request) => reply(self.steal_key_focus(client, request, fx)),
-            C::ReleaseKeyFocus(request) => {
-                reply(self.answer_release_key_focus(client, request, fx))
-            }
             // The menu bar never hides, so no animation reveals it that could be interrupted.
             C::InterruptMenuBar(_) => {
                 tracing::debug!("InterruptMenuBarReveal: nothing to interrupt");
@@ -125,7 +151,6 @@ impl<B: Backings> WindowServer<B> {
                 let registered = self.knows_cursor(client, &request.name);
                 reply(bool_reply::<IsCursorRegistered>(registered))
             }
-            C::RegisterCursor(request) => reply(self.register_cursor(client, request)),
             C::SetCursor(request) => {
                 app.current_cursor = Some(request.name);
                 reply(done::<SetRegisteredCursor>())
@@ -135,11 +160,6 @@ impl<B: Backings> WindowServer<B> {
             C::DisplayDataPort(_) => self.display_data_port(client, pid, fx),
             // Recorded constant, 56 of 56.
             C::RefreshTiming(_) => words::<DisplayGetRefreshTiming, _>([0, 0, 0x01fc_a055, 0]),
-            C::PresetCount(request) => reply(self.display_preset_count(request)),
-            C::ThermallyLimited(request) => reply(self.display_is_thermally_limited(request)),
-            C::DisplayInfo(request) => reply(self.display_info(request)),
-            C::ReserveRegions(request) => self.reserve_structural_ids(client, &request),
-            C::AddRegion(request) => self.add_structural_region(client, pid, request),
             C::RegionEventMask(request) => {
                 self.structural_change(client, request.id, |region| {
                     region.event_mask = request.mask
@@ -158,8 +178,6 @@ impl<B: Backings> WindowServer<B> {
                 });
                 reply(done::<StructuralRegionSetShape>())
             }
-            C::RemoveRegion(request) => self.remove_structural_region(client, request.id),
-            C::TrackingForceConfig(request) => reply(self.set_force_config(pid, &request)),
             C::TrackingEnabled(request) => {
                 self.structural_change(client, request.id, |region| {
                     region.enabled = request.enabled
@@ -168,26 +186,8 @@ impl<B: Backings> WindowServer<B> {
             }
             C::KeyTable(request) => self.set_key_table(client, pid, &request.table),
             C::BackgroundMask(request) => self.set_background_shape(client, request, fx),
-            // Answered above, before the connection is looked up.
-            C::Spaces(_)
-            | C::SpacesForWindows(_)
-            | C::SessionDictionary(_)
-            | C::ColorSpace(_)
-            | C::RegisterColorSpace(_)
-            | C::HotKeyEnabled(_)
-            | C::SetHotKeyEnabled(_)
-            | C::HotKeyRepresentation(_)
-            | C::HotKeyValue(_)
-            | C::HotKeyValues(_)
-            | C::WindowList(_)
-            | C::OnScreenCount(_)
-            | C::ShowCursor(_)
-            | C::ObscureCursor(_)
-            | C::DisplayService(_)
-            | C::Accelerator(_) => Err(MigError::BadArguments),
             C::SetProperty(request) => set_connection_property(app, client, request),
             C::AuxConnection(request) => reply(self.set_aux_connection(client, request)),
-            C::RegisterKey(request) => reply(self.register_for_key(client, request)),
             C::HotKeyMode(request) => {
                 app.hot_key_mode = request.mode;
                 reply(done::<SetGlobalHotKeyOperatingMode>())
@@ -200,29 +200,19 @@ impl<B: Backings> WindowServer<B> {
             C::EventCapture(request) => reply(self.set_event_capture(client, request)),
             // The compositor draws the cursor at one size.
             C::CursorScale(_) => reply(ReplyMessage::encode(&GetCursorScaleReply { scale: 1.0 })),
+            // Answered by its own handler, or above, before the connection is looked up.
+            _ => Err(MigError::BadArguments),
         }
     }
 
     /// Answer a routine that needs no connection of the sender's, or `None` for one that does.
     ///
-    /// The session port (`CopyColorSpace`, `RegisterColorSpace`, `IsSymbolicHotKeyEnabled`,
-    /// `SetSymbolicHotKeyEnabled`, `GetSymbolicHotKeyRepresentation`, `GetSymbolicHotKeyValue`, `GetSymbolicHotKeyValuesAndStates`,
-    /// `ShowCursor`, `ObscureCursor`, `AcceleratorForDisplayNumber`, `ServiceForDisplayNumber`) is also served on
+    /// The session port (`IsSymbolicHotKeyEnabled`, `ShowCursor`, `ObscureCursor`, `AcceleratorForDisplayNumber`) is also served on
     /// sockets that have no connection yet.
-    fn session_call(
-        &mut self,
-        client: ConnectionId,
-        call: &ConnectionCall,
-        fx: &mut Outgoing,
-    ) -> Option<Answer> {
+    fn session_call(&mut self, call: &ConnectionCall, fx: &mut Outgoing) -> Option<Answer> {
         use ConnectionCall as C;
         let ids = |ids: Vec<SpaceId>| ids.iter().flat_map(|id| id.0.to_le_bytes()).collect();
         Some(match call {
-            C::ColorSpace(request) => self.color_space(request.id),
-            C::RegisterColorSpace(request) => {
-                reply(self.register_color_space(client, &request.color_space))
-            }
-            C::SetHotKeyEnabled(request) => reply(self.set_symbolic_hot_key_enabled(*request)),
             C::HotKeyEnabled(request) => {
                 let enabled = self.symbolic_hot_key_enabled(request.hot_key);
                 words::<IsSymbolicHotKeyEnabled, _>([u32::from(enabled)])
@@ -253,18 +243,12 @@ impl<B: Backings> WindowServer<B> {
                     id,
                 }))
             }
-            C::DisplayService(request) => reply(self.display_service(*request)),
             // Any client may ask about any connection; 0 is all of them.
             C::OnScreenCount(request) => {
                 let count = self.windows_by_order(request.cid, true).count();
                 words::<GetOnScreenWindowCount, _>([count as u32])
             }
             C::WindowList(request) => self.window_list_with_tags(request),
-            C::HotKeyRepresentation(request) => {
-                reply(self.hot_key_representation(client, request.hot_key))
-            }
-            C::HotKeyValue(request) => reply(self.hot_key_value(client, request.hot_key)),
-            C::HotKeyValues(request) => reply(self.hot_key_values(client, request)),
             C::Spaces(request) => reply(array_reply::<CopySpaces>(ids(self.spaces(request.mask)))),
             C::SpacesForWindows(request) => reply(array_reply::<CopySpacesForWindows>(ids(
                 self.spaces_for_windows(request.mask, &request.windows)

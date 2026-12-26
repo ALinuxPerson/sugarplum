@@ -14,7 +14,7 @@ use sugarplum_skylight_protocol::routine::RequestMessage;
 
 use crate::skylight::handler::{Cx, Outcome, log_request, run};
 use crate::skylight::helpers::Answer;
-use crate::skylight::{backing, spaces, status_bar, surface, window};
+use crate::skylight::{backing, connection, spaces, status_bar, surface, window};
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
@@ -132,7 +132,7 @@ impl<B: Backings> WindowServer<B> {
             Call::GetDevices(request) => run(request, cx),
             Call::GetDisplaySystemState(request) => run(request, cx),
             Call::Window(call) => window::window_call(call, cx),
-            Call::Connection(call) => return self.connection_call(client, pid, call, fx),
+            Call::Connection(call) => return connection::connection_call(call, cx),
             Call::Spaces(call) => spaces::space_call(call, cx),
             Call::Backing(call) => backing::backing_call(call, cx),
             Call::SetUniversalOwner(request) => run(request, cx),

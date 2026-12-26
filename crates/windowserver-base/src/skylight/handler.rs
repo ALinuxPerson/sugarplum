@@ -2,10 +2,10 @@
 //! gives back. [`run`] is the one place that turns an answer into bytes.
 
 use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, ReturnCode};
-use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::message::{MigError, status_reply};
 use sugarplum_skylight_protocol::routine::{Reply, RequestMessage, routine_by_id};
 
-use crate::{Backings, Outgoing, WindowServer};
+use crate::{AppConnection, Backings, Outgoing, WindowServer};
 
 /// Who sent a request, and what answering it can reach.
 pub(super) struct Cx<'a, B> {
@@ -17,6 +17,14 @@ pub(super) struct Cx<'a, B> {
     pub port: PortKind,
     /// What the clients are sent, which the reply itself is not part of.
     pub fx: &'a mut Outgoing,
+}
+
+impl<B: Backings> Cx<'_, B> {
+    /// The sender's connection, or the error for a sender that has none.
+    pub fn app(&mut self) -> Result<&mut AppConnection, MigError> {
+        let app = self.server.connections.app_mut(self.client);
+        app.ok_or(MigError::BadArguments)
+    }
 }
 
 /// What a handler gives back: the routine's reply, or, for a request that is refused, the status that is all of the reply

@@ -17,7 +17,7 @@ impl Outcome {
     /// The outcome of a call that is not logged by [`run`](crate::skylight::handler::run), which its handler states.
     pub(super) const fn of(call: &Call) -> Option<Self> {
         match call {
-            Call::Connection(call) => Some(connection::helpers::outcome(call)),
+            Call::Connection(call) => connection::helpers::outcome(call),
             _ => None,
         }
     }

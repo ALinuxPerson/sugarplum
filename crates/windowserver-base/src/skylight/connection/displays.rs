@@ -5,60 +5,63 @@ use sugarplum_skylight_protocol::connection::{
     CopyDisplayInfoDictionary, DisplayGetPresetCount, DisplayIsThermallyLimited,
     ServiceForDisplayNumber, ServiceForDisplayNumberReply, display_info_dictionary,
 };
-use sugarplum_skylight_protocol::message::status_reply;
-use sugarplum_skylight_protocol::replies::{WordsReply, array_reply, bool_reply};
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::replies::{ArrayReply, WordsReply};
 
-use super::helpers::unknown_display;
-use crate::{Backings, WindowServer};
+use super::helpers::UNKNOWN_DISPLAY;
+use crate::Backings;
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 
-impl<B: Backings> WindowServer<B> {
-    /// `ServiceForDisplayNumber`: there is no IOKit service behind the display.
-    pub(crate) fn display_service(&mut self, request: ServiceForDisplayNumber) -> Vec<u8> {
-        let refuse = |code| status_reply(ServiceForDisplayNumber::ID, code);
-        match self.display_record(request.display) {
-            None => refuse(ReturnCode::CG_RANGE_CHECK),
-            Some(display) if display.unit != request.unit => {
-                refuse(ReturnCode::CG_ILLEGAL_ARGUMENT)
-            }
-            Some(_) => ReplyMessage::encode(&ServiceForDisplayNumberReply {}),
+/// There is no IOKit service behind the display.
+impl Handler for ServiceForDisplayNumber {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        match cx.server.display_record(self.display) {
+            None => Err(ReturnCode::CG_RANGE_CHECK),
+            Some(display) if display.unit != self.unit => Err(ReturnCode::CG_ILLEGAL_ARGUMENT),
+            Some(_) => Ok(ServiceForDisplayNumberReply {}),
         }
     }
+}
 
-    /// `DisplayGetPresetCount`: the display has no presets.
-    pub(crate) fn display_preset_count(&mut self, request: DisplayGetPresetCount) -> Vec<u8> {
-        self.display_record(request.display)
-            .map_or_else(unknown_display::<DisplayGetPresetCount>, |_| {
-                ReplyMessage::encode(&WordsReply::<DisplayGetPresetCount, 1>::new([0]))
-            })
+/// The display has no presets.
+impl Handler for DisplayGetPresetCount {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        let display = cx.server.display_record(self.display);
+        display.ok_or(UNKNOWN_DISPLAY)?;
+        Ok(WordsReply::new([0]))
     }
+}
 
-    /// `DisplayIsThermallyLimited`: the display is never dimmed.
-    pub(crate) fn display_is_thermally_limited(
-        &mut self,
-        request: DisplayIsThermallyLimited,
-    ) -> Vec<u8> {
-        self.display_record(request.display)
-            .map_or_else(unknown_display::<DisplayIsThermallyLimited>, |_| {
-                bool_reply::<DisplayIsThermallyLimited>(false)
-            })
+/// The display is never dimmed.
+impl Handler for DisplayIsThermallyLimited {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        let display = cx.server.display_record(self.display);
+        display.ok_or(UNKNOWN_DISPLAY)?;
+        Ok(false)
     }
+}
 
-    /// `CopyDisplayInfoDictionary`.
-    pub(crate) fn display_info(&mut self, request: CopyDisplayInfoDictionary) -> Vec<u8> {
-        let info = self.display_record(request.display).and_then(|display| {
-            let pixel_size = display.mode()?.pixel_size;
-            Some(display_info_dictionary(
-                display.id,
-                display.uuid,
-                pixel_size,
-                display.vendor,
-                display.model,
-            ))
-        });
-        info.map_or_else(
-            unknown_display::<CopyDisplayInfoDictionary>,
-            array_reply::<CopyDisplayInfoDictionary>,
-        )
+impl Handler for CopyDisplayInfoDictionary {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        let display = cx.server.display_record(self.display);
+        let display = display.ok_or(UNKNOWN_DISPLAY)?;
+        let mode = display.mode().ok_or(UNKNOWN_DISPLAY)?;
+        Ok(ArrayReply::new(display_info_dictionary(
+            display.id,
+            display.uuid,
+            mode.pixel_size,
+            display.vendor,
+            display.model,
+        )))
     }
 }

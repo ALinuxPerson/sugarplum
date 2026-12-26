@@ -63,13 +63,13 @@ impl<B: Backings> WindowServer<B> {
         displays.into_iter().find(|display| display.id == id)
     }
 
-    /// How a symbolic hot key is pressed, or the reply that refuses the request `R` for it: 1007 for an id past the last
+    /// How a symbolic hot key is pressed, or the status that refuses the request `R` for it: 1007 for an id past the last
     /// one, and 1000 for one this server has no default for, which Apple's has.
     pub(super) fn symbolic_hot_key<R: RequestMessage>(
         &mut self,
         client: ConnectionId,
         hot_key: SymbolicHotKey,
-    ) -> Result<HotKeyRepresentation, Vec<u8>> {
+    ) -> Result<HotKeyRepresentation, ReturnCode> {
         /// What a symbolic hot key is pressed with before anyone changes it: an entry of the defaults table in Apple's
         /// server. Only those a recorded client asks about are here. Nothing in this server changes one.
         const fn default_hot_key(hot_key: SymbolicHotKey) -> Option<HotKeyRepresentation> {
@@ -107,7 +107,7 @@ impl<B: Backings> WindowServer<B> {
         }
 
         if hot_key > LAST_SYMBOLIC_HOT_KEY {
-            return Err(status_reply(R::ID, ReturnCode::CG_RANGE_CHECK));
+            return Err(ReturnCode::CG_RANGE_CHECK);
         }
         default_hot_key(hot_key).ok_or_else(|| {
             peer_warn!(
@@ -119,7 +119,7 @@ impl<B: Backings> WindowServer<B> {
                 routine = R::routine().map(|routine| routine.name),
                 "symbolic hot key request refused: this server has no default for the hot key"
             );
-            status_reply(R::ID, ReturnCode::CG_FAILURE)
+            ReturnCode::CG_FAILURE
         })
     }
 
@@ -186,68 +186,51 @@ impl<B: Backings> WindowServer<B> {
     }
 }
 
-pub(in crate::skylight) const fn outcome(call: &ConnectionCall) -> Outcome {
+/// The outcome of a call that is not logged by [`run`](crate::skylight::handler::run), which its handler states.
+pub(in crate::skylight) const fn outcome(call: &ConnectionCall) -> Option<Outcome> {
     use ConnectionCall as C;
-    match call {
-        C::OnScreenCount(_)
-        | C::WindowList(_)
-        | C::HotKeyEnabled(_)
-        | C::HotKeyRepresentation(_)
-        | C::HotKeyValue(_)
-        | C::HotKeyValues(_)
-        | C::RegisterColorSpace(_)
-        | C::SeedValid(_)
-        | C::KeyFocus(_)
-        | C::StealKeyFocus(_)
-        | C::ReleaseKeyFocus(_)
-        | C::PresetCount(_)
-        | C::ThermallyLimited(_)
-        | C::DisplayInfo(_)
-        | C::CursorRegistered(_)
+    Some(match call {
+        C::HotKeyEnabled(_)
         | C::ObscureCursor(_)
-        | C::ColorSpace(_)
-        | C::GetProperty(_) => Outcome::Answered,
+        | C::OnScreenCount(_)
+        | C::WindowList(_)
+        | C::Spaces(_)
+        | C::SpacesForWindows(_)
+        | C::SessionDictionary(_)
+        | C::SeedValid(_)
+        | C::CursorRegistered(_)
+        | C::GetProperty(_)
+        | C::EventStream(_)
+        | C::BackgroundMask(_)
+        | C::CursorScale(_) => Outcome::Answered,
+        C::ShowCursor(_)
+        | C::Accelerator(_)
+        | C::WaitCursor(_)
+        | C::PressureConfiguration(_)
+        | C::InterruptMenuBar(_)
+        | C::EnsureSpace(_)
+        | C::DisplayDataPort(_)
+        | C::RefreshTiming(_)
+        | C::ExitKeyMode(_) => Outcome::Provisional,
         C::Coalesce(_)
         | C::DisableUpdate(_)
         | C::ReenableUpdate(_)
-        | C::HotKey(_)
-        | C::SetHotKeyEnabled(_)
-        | C::SetHotKey(_)
-        | C::RemoveHotKey(_)
-        | C::SetCursor(_)
         | C::Spinning(_)
-        | C::SetProperty(_)
-        | C::ShowHide(_)
         | C::CompleteService(_)
-        | C::Dequeue(_) => Outcome::Stored,
-        C::Spaces(_) | C::SpacesForWindows(_) | C::SessionDictionary(_) => Outcome::Answered,
-        C::EventStream(_) => Outcome::Answered,
-        C::EnsureSpace(_)
-        | C::InterruptMenuBar(_)
-        | C::DisplayService(_)
-        | C::DisplayDataPort(_)
-        | C::RefreshTiming(_)
-        | C::WaitCursor(_)
-        | C::ShowCursor(_)
-        | C::Accelerator(_)
-        | C::PressureConfiguration(_)
-        | C::TrackingForceConfig(_) => Outcome::Provisional,
-        C::ReserveRegions(_) | C::BackgroundMask(_) => Outcome::Answered,
-        C::AddRegion(_)
+        | C::ShowHide(_)
+        | C::Dequeue(_)
+        | C::SetCursor(_)
         | C::RegionEventMask(_)
         | C::RegionClipped(_)
         | C::RegionShape(_)
-        | C::RemoveRegion(_)
         | C::TrackingEnabled(_)
         | C::KeyTable(_)
+        | C::SetProperty(_)
         | C::AuxConnection(_)
-        | C::RegisterKey(_)
         | C::HotKeyMode(_)
-        | C::EventCapture(_)
-        | C::RegisterCursor(_) => Outcome::Stored,
-        C::ExitKeyMode(_) => Outcome::Provisional,
-        C::CursorScale(_) => Outcome::Answered,
-    }
+        | C::EventCapture(_) => Outcome::Stored,
+        _ => return None,
+    })
 }
 
 /// The answer to a request that is refused for a limit or an argument: the status reply `kCGErrorFailure`, nothing changed.
@@ -255,8 +238,6 @@ pub(super) fn refuse<R: RequestMessage>() -> Answer {
     reply(status_reply(R::ID, ReturnCode::CG_FAILURE))
 }
 
-/// The answer for a display that does not exist: the status that the routines about a display's Spaces have for it. Which one
+/// The status for a display that does not exist, which is the one that the routines about a display's Spaces have for it. Which one
 /// Apple's server has is not known.
-pub(super) fn unknown_display<R: RequestMessage>() -> Vec<u8> {
-    status_reply(R::ID, ReturnCode::CG_ILLEGAL_ARGUMENT)
-}
+pub(super) const UNKNOWN_DISPLAY: ReturnCode = ReturnCode::CG_ILLEGAL_ARGUMENT;

@@ -1,145 +1,137 @@
 //! Structural regions: the hit-test and tracking areas clients add to their windows, and the ids they reserve for them.
 
-use sugarplum_models::{ConnectionId, EventMask, Pid, ReturnCode, StructuralRegionId, WindowId};
+use sugarplum_models::{EventMask, ReturnCode, StructuralRegionId, WindowId};
 use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, RemoveStructuralRegion, ReserveStructuralRegionIDRange,
     TrackingRegionSetForceConfig,
 };
-use sugarplum_skylight_protocol::message::{MigError, status_reply};
-use sugarplum_skylight_protocol::replies::done;
-use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::message::MigError;
+use sugarplum_skylight_protocol::replies::WordsReply;
 
-use super::helpers::refuse;
+use crate::Backings;
 use crate::limits::{
     MAX_BLOB_BYTES, MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
 };
-use crate::skylight::helpers::{Answer, reply, words};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::structural_regions::StructuralRegion;
-use crate::{Backings, WindowServer};
 
-impl<B: Backings> WindowServer<B> {
-    /// `ReserveStructuralRegionIDRange`: a range of ids for this connection alone. Ranges never overlap, so an id names one
-    /// connection's region.
-    pub(crate) fn reserve_structural_ids(
-        &mut self,
-        client: ConnectionId,
-        request: &ReserveStructuralRegionIDRange,
-    ) -> Answer {
-        let Some(app) = self.connections.app_mut(client) else {
-            return Err(MigError::BadArguments);
-        };
-        let count = u64::from(request.count.max(1));
+/// A range of ids for this connection alone. Ranges never overlap, so an id names one connection's region.
+impl Handler for ReserveStructuralRegionIDRange {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let app = cx.server.connections.app_mut(cx.client);
+        let app = app.ok_or(MigError::BadArguments)?;
+        let count = u64::from(self.count.max(1));
         let reserved: u64 = app
             .structural_ranges
             .iter()
             .map(|range| range.end.0 - range.start.0)
             .sum();
-        let first = self.next_structural_id;
-        let Some(end) = first.0.checked_add(count).map(StructuralRegionId) else {
-            return refuse::<ReserveStructuralRegionIDRange>();
-        };
+        let first = cx.server.next_structural_id;
+        let end = first.0.checked_add(count).map(StructuralRegionId);
+        let end = end.ok_or(ReturnCode::CG_FAILURE)?;
         if reserved.saturating_add(count) > MAX_RESERVED_STRUCTURAL_IDS {
-            return refuse::<ReserveStructuralRegionIDRange>();
+            return Err(ReturnCode::CG_FAILURE);
         }
         app.structural_ranges.push(first..end);
-        self.next_structural_id = end;
-        words::<ReserveStructuralRegionIDRange, _>([first.0 as u32, (first.0 >> 32) as u32])
+        cx.server.next_structural_id = end;
+        Ok(WordsReply::new([first.0 as u32, (first.0 >> 32) as u32]))
     }
+}
 
-    /// `AddStructuralRegionOfType`. The id lies in a range this connection reserved, the window is the sender's (or 0,
-    /// which is no window) and the connection holds a bounded number of regions. A refused request has no reply port:
-    /// nothing is stored.
-    pub(crate) fn add_structural_region(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        request: AddStructuralRegionOfType,
-    ) -> Answer {
-        let Some(app) = self.connections.app(client) else {
-            return Err(MigError::BadArguments);
-        };
+/// The id lies in a range this connection reserved, the window is the sender's (or 0, which is no window) and the connection
+/// holds a bounded number of regions. A refused request has no reply port: nothing is stored.
+impl Handler for AddStructuralRegionOfType {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let app = cx.app()?;
         let in_range = app
             .structural_ranges
             .iter()
-            .any(|range| range.contains(&request.id));
-        let holds = self
+            .any(|range| range.contains(&self.id));
+        let holds = cx
+            .server
             .structural
             .values()
-            .filter(|region| region.owner == client)
+            .filter(|region| region.owner == cx.client)
             .count();
-        let replaces = self.structural.contains_key(&request.id);
+        let replaces = cx.server.structural.contains_key(&self.id);
         let own_window =
-            request.wid == WindowId::NONE || self.owns_window(client, pid, request.wid);
+            self.wid == WindowId::NONE || cx.server.owns_window(cx.client, cx.pid, self.wid);
         if !in_range
             || !own_window
             || (!replaces && holds >= MAX_STRUCTURAL_REGIONS_PER_CONNECTION)
-            || request.shape.encode().len() > MAX_BLOB_BYTES
+            || self.shape.encode().len() > MAX_BLOB_BYTES
         {
             peer_warn!(
-                self,
-                client,
+                cx.server,
+                cx.client,
                 "structural region refused",
-                cid = client.0,
-                id = request.id.0,
-                wid = request.wid.0,
+                cid = cx.client.0,
+                id = self.id.0,
+                wid = self.wid.0,
                 in_range,
                 own_window,
                 "AddStructuralRegionOfType refused"
             );
-            return reply(done::<AddStructuralRegionOfType>());
+            return Ok(());
         }
-        self.structural.insert(
-            request.id,
+        cx.server.structural.insert(
+            self.id,
             StructuralRegion {
-                owner: client,
-                wid: request.wid,
-                kind: request.kind,
-                shape: request.shape,
+                owner: cx.client,
+                wid: self.wid,
+                kind: self.kind,
+                shape: self.shape,
                 event_mask: EventMask::empty(),
                 clipped_by: WindowId::NONE,
                 enabled: false,
             },
         );
-        reply(done::<AddStructuralRegionOfType>())
+        Ok(())
     }
+}
 
-    /// `RemoveStructuralRegion`: drop a region the client added.
-    pub(crate) fn remove_structural_region(
-        &mut self,
-        client: ConnectionId,
-        id: StructuralRegionId,
-    ) -> Answer {
-        if self
-            .structural
-            .get(&id)
-            .is_some_and(|region| region.owner == client)
+/// Drop a region the client added.
+impl Handler for RemoveStructuralRegion {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        let structural = &mut cx.server.structural;
+        if structural
+            .get(&self.id)
+            .is_some_and(|region| region.owner == cx.client)
         {
-            self.structural.remove(&id);
+            structural.remove(&self.id);
         }
-        reply(done::<RemoveStructuralRegion>())
+        Ok(())
     }
+}
 
-    /// `TrackingRegionSetForceConfig`. Checked as Big Sur checks it, which lets every connection of a region's process change
-    /// the region, and then dropped: there is no trackpad that senses pressure.
-    pub(crate) fn set_force_config(
-        &self,
-        pid: Pid,
-        request: &TrackingRegionSetForceConfig,
-    ) -> Vec<u8> {
-        let code = match self.structural.get(&request.id) {
-            None => ReturnCode::CG_ILLEGAL_ARGUMENT,
-            Some(region) if self.pid_of(region.owner) != Some(pid) => {
-                ReturnCode::CG_INVALID_OPERATION
+/// Checked as Big Sur checks it, which lets every connection of a region's process change the region, and then dropped: there
+/// is no trackpad that senses pressure.
+impl Handler for TrackingRegionSetForceConfig {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        let checked = match cx.server.structural.get(&self.id) {
+            None => Err(ReturnCode::CG_ILLEGAL_ARGUMENT),
+            Some(region) if cx.server.pid_of(region.owner) != Some(cx.pid) => {
+                Err(ReturnCode::CG_INVALID_OPERATION)
             }
-            Some(_) if !request.configuration.is_valid() => ReturnCode::CG_FAILURE,
-            Some(_) => ReturnCode::SUCCESS,
+            Some(_) if !self.configuration.is_valid() => Err(ReturnCode::CG_FAILURE),
+            Some(_) => Ok(()),
         };
         tracing::debug!(
-            id = request.id.0,
-            bytes = request.configuration.byte_len(),
-            status = code.0,
+            id = self.id.0,
+            bytes = self.configuration.byte_len(),
+            status = checked.err().unwrap_or(ReturnCode::SUCCESS).0,
             "TrackingRegionSetForceConfig: not acted on"
         );
-        status_reply(TrackingRegionSetForceConfig::ID, code)
+        checked
     }
 }

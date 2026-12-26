@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Refuses a commit while another AI agent holds this working tree (scripts/agent-lock.sh), and one that would leave the docs
-# of sugarplum-skylight-protocol's requests and replies out of shape (scripts/check-mig-docs.py). Enable the hooks in this folder
-# once per clone with `just install-git-hooks`. An agent with its own entry passes the first check; one that is not Claude
+# of the sugarplum-skylight-protocol crates' requests and replies out of shape (scripts/check-mig-docs.py). Enable the hooks
+# in this folder once per clone with `just install-git-hooks`. An agent with its own entry passes the first check; one that is not Claude
 # Code sets SUGARPLUM_AGENT_LOCK_ID to its id for the commit.
 root=$(git rev-parse --show-toplevel)
 
@@ -16,7 +16,7 @@ MESSAGE
 fi
 
 docs=$root/scripts/check-mig-docs.py
-if [[ -f $docs ]] && ! git diff --cached --quiet -- "$root/crates/skylight-protocol/src" "$docs"; then
+if [[ -f $docs ]] && ! git -C "$root" diff --cached --quiet -- ":(glob)crates/skylight-protocol/*/src/**" "$docs"; then
     if ! out=$(python3 "$docs" --staged 2>&1); then
         cat >&2 <<MESSAGE
 $out

@@ -52,7 +52,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
      Declare a reply of a fixed size with `reply!`. Build any other with `MessageBuilder`; a raw struct is for a layout that is not a sequence of `Words`.
    - **`formats/` of `sugarplum-skylight-protocol`** holds the data formats that more than one routine module uses (`plist` and `region`) and depends on no routine module. A format that only one uses is in the module of the message that carries it, and moves to `formats/` when a second one needs it.
-   - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/src/window.rs` or below it is answered in `crates/windowserver-base/src/skylight/window.rs` or below it. The module that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is a method of `WindowServer` that reads its request, checks that the app may, calls an operation and builds the answer, in one function. So the groups have no `requests`, `replies` or `raw` level.
+   - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/meta/src/window.rs` or below it is answered in `crates/windowserver-base/src/skylight/window.rs` or below it. The module that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is a method of `WindowServer` that reads its request, checks that the app may, calls an operation and builds the answer, in one function. So the groups have no `requests`, `replies` or `raw` level.
 
      | File | Holds |
      | --- | --- |
@@ -108,7 +108,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 ## Documentation of Requests and Replies
 
-Every request and reply of `sugarplum-skylight-protocol` has a one-paragraph summary, a list with fixed labels, and then anything else in ordinary paragraphs. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check`, and in the pre-commit hook (`just install-git-hooks`) for a commit that touches `crates/skylight-protocol/src`.
+Every request and reply of `sugarplum-skylight-protocol` has a one-paragraph summary, a list with fixed labels, and then anything else in ordinary paragraphs. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check`, and in the pre-commit hook (`just install-git-hooks`) for a commit that touches a `crates/skylight-protocol/*/src`.
 
 ```rust
 /// `OrderWindow` (29210): put a window above or below another, or take it off the screen.

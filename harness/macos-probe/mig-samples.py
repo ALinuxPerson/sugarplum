@@ -98,9 +98,9 @@ def calls(records):
 
 
 def typed_ids():
-    """Message ids that crates/skylight-protocol has typed: `Name = N` in a `request!`, or `const ID: MessageId = MessageId(N)`."""
+    """Message ids that the crates in crates/skylight-protocol have typed: `Name = N` in a `request!`, or `const ID: MessageId = MessageId(N)`."""
     ids = set()
-    for path in (ROOT / "crates/skylight-protocol/src").rglob("*.rs"):
+    for path in ROOT.glob("crates/skylight-protocol/*/src/**/*.rs"):
         text = path.read_text()
         for pattern in (TYPED_BY_HAND, TYPED_BY_MACRO):
             ids.update(int(n) for n in pattern.findall(text))

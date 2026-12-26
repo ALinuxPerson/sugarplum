@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Check that the requests and replies of sugarplum-skylight-protocol are documented in the shape docs/RUST_STYLE.md sets
-("Documentation of Requests and Replies").
+"""Check that the requests and replies of the sugarplum-skylight-protocol crates are documented in the shape
+docs/RUST_STYLE.md sets ("Documentation of Requests and Replies").
 
 Run from anywhere in the repository: python3 scripts/check-mig-docs.py [--staged | --self-test]
 Covers `request!`, `reply!`, the types that implement RequestMessage or ReplyMessage by hand, and the
@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SOURCE = "crates/skylight-protocol/src"
+SOURCE = "crates/skylight-protocol/*/src"
 SKIPPED = ("macros.rs", "tests.rs")  # The macros' own examples and patterns, and the tests.
 # The labels in their order, and whether each is required.
 REQUEST_LABELS = {"Client": False, "Request": False, "Reply": True, "Samples": True}
@@ -180,9 +180,10 @@ def git(*arguments):
 
 def read(root, staged):
     if staged:
-        paths = [path for path in git("-C", root, "ls-files", "--", SOURCE).splitlines() if path.endswith(".rs")]
+        listed = git("-C", root, "ls-files", "--", f":(glob){SOURCE}/**").splitlines()
+        paths = [path for path in listed if path.endswith(".rs")]
         return {path: git("-C", root, "show", f":{path}") for path in paths}
-    return {str(path.relative_to(root)): path.read_text() for path in sorted((root / SOURCE).rglob("*.rs"))}
+    return {str(path.relative_to(root)): path.read_text() for path in sorted(root.glob(f"{SOURCE}/**/*.rs"))}
 
 
 SAMPLE_TABLE = 'Routine { id: MessageId(1), name: "GetPIDOf" }, Routine { id: MessageId(2), name: "Flush" },'

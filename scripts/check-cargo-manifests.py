@@ -2,9 +2,9 @@
 """Check the workspace's Cargo manifests against docs/RUST_STYLE.md ("Cargo Manifests").
 
 Run from anywhere in the repository: python3 scripts/check-cargo-manifests.py [--self-test]
-Checks the root Cargo.toml and every crates/*/Cargo.toml: inherited package fields and lints, crate names, where
-dependencies are declared, and their order. Prints each violation as FILE:LINE and exits nonzero if there is one.
-It only reports; it does not rewrite the manifests.
+Checks the root Cargo.toml and every crate one or two levels below crates/: the root's list of members, inherited package
+fields and lints, crate names, where dependencies are declared, and their order. Prints each violation as FILE:LINE and
+exits nonzero if there is one. It only reports; it does not rewrite the manifests.
 """
 
 import re
@@ -18,6 +18,7 @@ INHERITED = {"workspace": True}
 PACKAGE_FIELDS = ("version", "edition", "license")
 DEPENDENCY_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|\'[^\']*\'|#.*')
+GLOB = re.compile(r"[*?[]")
 KEY = re.compile(r"""\s*["']?([\w-]+)["']?\s*([.=])""")
 
 
@@ -138,19 +139,28 @@ def check_member(directory, text):
 
 
 def check_root(text, members):
-    """`members` maps each crate's name to its directory under crates/."""
+    """`members` maps each crate's name to its directory, relative to the root."""
     manifest, tables = tomllib.loads(text), scan(text)
     path = ("workspace", "dependencies")
-    dependencies = manifest.get("workspace", {}).get("dependencies", {})
+    workspace = manifest.get("workspace", {})
+    dependencies = workspace.get("dependencies", {})
     header, entries = tables.get(path, (1, []))
     lines = {name: line for name, line, *_ in entries}
     yield from check_table(tables, path, dependencies)
+    listed = workspace.get("members", [])
+    line = next((line for name, line, *_ in tables.get(("workspace",), (1, []))[1] if name == "members"), 1)
+    for member in listed:
+        if GLOB.search(member):
+            yield line, f"name every crate in `members` instead of the glob `{member}`"
+    for directory in members.values():
+        if directory not in listed:
+            yield line, f"add `{directory}` to `members`"
     for name, directory in members.items():
         spec = dependencies.get(name)
         if spec is None:
             yield header, f"declare the workspace crate `{name}`"
-        elif not isinstance(spec, dict) or spec.get("path") != f"crates/{directory}":
-            yield lines.get(name, header), f"`{name}` must have `path = \"crates/{directory}\"`"
+        elif not isinstance(spec, dict) or spec.get("path") != directory:
+            yield lines.get(name, header), f"`{name}` must have `path = \"{directory}\"`"
     for name in dependencies:
         if is_workspace_crate(name) and name not in members:
             yield lines.get(name, header), f"`{name}` is not a crate in crates/"
@@ -159,22 +169,23 @@ def check_root(text, members):
 def check(root):
     """Every violation in the workspace at `root`, as `FILE:LINE: message`, and the number of manifests."""
     found, members = [], {}
-    manifests = sorted(root.glob("crates/*/Cargo.toml"))
+    manifests = sorted([*root.glob("crates/*/Cargo.toml"), *root.glob("crates/*/*/Cargo.toml")])
     for path in manifests:
-        text, directory = path.read_text(), path.parent.name
+        text, directory = path.read_text(), path.parent.relative_to(root).as_posix()
         members[tomllib.loads(text).get("package", {}).get("name", directory)] = directory
-        found += [(path, *violation) for violation in check_member(directory, text)]
+        found += [(path, *violation) for violation in check_member(path.parent.name, text)]
     path = root / "Cargo.toml"
     found += [(path, *violation) for violation in check_root(path.read_text(), members)]
     return [f"{p.relative_to(root)}:{line}: {message}" for p, line, message in sorted(found)], len(manifests) + 1
 
 
 SAMPLE_ROOT = """[workspace]
-members = ["crates/*"]
+members = ["crates/a", "crates/a-base", "crates/group/d"]
 
 [workspace.dependencies]
 sugarplum-a = { path = "crates/a" }
 sugarplum-a-base = { path = "crates/a-base", default-features = false }
+sugarplum-group-d = { path = "crates/group/d" }
 
 libc = "0.2"
 objc2 = { version = "0.6", features = [
@@ -219,6 +230,7 @@ def self_test():
                 "Cargo.toml": SAMPLE_ROOT.replace(*root, 1),
                 "crates/a/Cargo.toml": SAMPLE_MEMBER.replace(*member, 1),
                 "crates/a-base/Cargo.toml": SAMPLE_MEMBER.split("[features]")[0].replace("-a\"", "-a-base\""),
+                "crates/group/d/Cargo.toml": SAMPLE_MEMBER.split("[features]")[0].replace("-a\"", "-group-d\""),
             }
             for name, text in files.items():
                 (base / name).parent.mkdir(parents=True, exist_ok=True)
@@ -247,10 +259,15 @@ def self_test():
         assert any(f.startswith(f"crates/a/Cargo.toml:{line}: ") and message in f for f in found), (new, found)
     root_cases = [
         ('sugarplum-a = { path = "crates/a" }\n', "", 4, "declare the workspace crate `sugarplum-a`"),
-        ('"crates/a"', '"crates/b"', 5, "must have `path"),
-        ('libc = "0.2"', 'zlib = "0.2"', 9, "sorted before `zlib`"),
-        ('\nlibc = "0.2"', 'libc = "0.2"', 7, "exactly one blank line"),
-        ('\nlibc = "0.2"', 'sugarplum-c = "1"\n\nlibc = "0.2"', 7, "not a crate"),
+        ('{ path = "crates/a" }', '{ path = "crates/b" }', 5, "must have `path"),
+        ('"crates/group/d" }', '"crates/d" }', 7, 'must have `path = "crates/group/d"`'),
+        (', "crates/group/d"]', "]", 2, "add `crates/group/d` to `members`"),
+        ('"crates/a", ', "", 2, "add `crates/a` to `members`"),
+        ('"crates/group/d"]', '"crates/group/*"]', 2, "instead of the glob `crates/group/*`"),
+        ('sugarplum-group-d = { path = "crates/group/d" }\n', "", 4, "declare the workspace crate `sugarplum-group-d`"),
+        ('libc = "0.2"', 'zlib = "0.2"', 10, "sorted before `zlib`"),
+        ('\nlibc = "0.2"', 'libc = "0.2"', 8, "exactly one blank line"),
+        ('\nlibc = "0.2"', 'sugarplum-c = "1"\n\nlibc = "0.2"', 8, "not a crate"),
     ]
     for old, new, line, message in root_cases:
         found = run(root=(old, new))

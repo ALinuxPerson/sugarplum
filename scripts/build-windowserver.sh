@@ -46,7 +46,7 @@ docker run --rm --network=host \
         export PKG_CONFIG_ALLOW_CROSS=1
         export PKG_CONFIG_LIBDIR=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
         if [[ $1 == --check || $1 == --test ]]; then
-            packages=(-p sugarplum-windowserver -p sugarplum-windowserver-base -p sugarplum-keyboard -p sugarplum-skylight-protocol -p sugarplum-logging)
+            packages=(-p sugarplum-windowserver -p sugarplum-windowserver-base -p sugarplum-keyboard -p "sugarplum-skylight-protocol*" -p sugarplum-logging)
             cargo clippy --locked "${packages[@]}" --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
             RUSTDOCFLAGS="-D warnings" cargo doc --locked "${packages[@]}" --no-deps --target x86_64-unknown-linux-gnu
             rm -rf /out/tests

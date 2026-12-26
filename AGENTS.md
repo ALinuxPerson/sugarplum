@@ -133,7 +133,7 @@ Sugarplum runs Apple's own frameworks and apps on Darling's runtime. Darling wor
 The private [Sugarplum project](https://github.com/users/ALinuxPerson/projects/13) tracks status. [`ROADMAP.md`](ROADMAP.md) and its backlog still own plans and **Done** tests. The orchestrator keeps issues current with `gh`.
 
 - **Issues**: follow [`docs/GITHUB_WORKFLOW.md`](docs/GITHUB_WORKFLOW.md) when you start, file or close one. Close an issue only after its **Done** test is verified.
-- **"Finish session"**: when the user says this (or something like it) after a task or goal, wrap up: run the offline checks, commit and push the changes, then do the GitHub routine above: close, open or update the affected issues, milestones and project fields. Report what was pushed and what changed on GitHub.
+- **"Finish session"**: when the user says this (or something like it) after a task or goal, wrap up: run the offline checks (skip them if they already passed recently, in this session, and no code, manifest or script changed since; if only Markdown did, run just `python3 scripts/check-md-links.py`), commit and push the changes, then do the GitHub routine above: close, open or update the affected issues, milestones and project fields. Report what was pushed and what changed on GitHub.
 - Never put Apple files, raw logs or credentials in issues. Ask before deleting issues, milestones, labels, fields or views.
 
 ## Tooling & Repo Conventions

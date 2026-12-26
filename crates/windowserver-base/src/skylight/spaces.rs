@@ -1,20 +1,15 @@
 //! Apple's routines about Spaces, answered from the session's Spaces model and its windows.
 
-pub(super) mod helpers;
-
 use euclid::Box2D;
 use sugarplum_models::{
-    ConnectionId, DisplayUuid, Pid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel,
-    WindowTags,
+    ConnectionId, DisplayUuid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::formats::region::Region;
-use sugarplum_skylight_protocol::message::status_reply;
-use sugarplum_skylight_protocol::replies::{ArrayReply, array_reply, bool_reply, done};
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces,
-    CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBoundsReply,
+    CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBounds, GetRevealedMenuBarBoundsReply,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
     ManagedDisplayGetCurrentSpaceReply, ManagedDisplaySetRoleWindow, ManagedSpace, NewSpace,
     NewSpaceType, ReassociateWindowsSpacesByGeometry, SetActiveMenuBarDisplayIdentifier,
@@ -25,144 +20,162 @@ use sugarplum_skylight_protocol::spaces::{
 };
 
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
-use crate::skylight::helpers::{Answer, reply};
-use crate::{Backings, SpaceRecord, Window, WindowServer};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome, run};
+use crate::{Backings, SpaceRecord, Window};
 
-impl<B: Backings> WindowServer<B> {
-    pub(crate) fn space_call(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        call: &SpaceCall,
-    ) -> Answer {
-        reply(match call {
-            SpaceCall::Name(request) => self.space_name(request.space).map_or_else(
-                || status_reply(SpaceCopyName::ID, ReturnCode::CG_INVALID_OPERATION),
-                |name| {
-                    ReplyMessage::encode(&SpaceCopyNameReply {
-                        name: name.to_owned(),
-                    })
-                },
-            ),
-            SpaceCall::Type(request) => self.space_type(request.space).map_or_else(
-                || status_reply(SpaceGetType::ID, ReturnCode::CG_INVALID_OPERATION),
-                |kind| ReplyMessage::encode(&SpaceGetTypeReply { kind }),
-            ),
-            // There is one display, and it shows every Space.
-            SpaceCall::ManagedShape(request) => {
-                let id = SpaceCopyManagedShape::ID;
-                if self.space_type(request.space).is_none() {
-                    return reply(status_reply(id, ReturnCode::CG_INVALID_OPERATION));
-                }
-                let display = Box2D::from_size(self.desktop().to_i32());
-                let region = Region::from_box(display);
-                array_reply::<SpaceCopyManagedShape>(region.encode())
-            }
-            SpaceCall::Current(request) => self.current_space(request.display).map_or_else(
-                || {
-                    let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
-                    status_reply(ManagedDisplayGetCurrentSpace::ID, code)
-                },
-                |space| ReplyMessage::encode(&ManagedDisplayGetCurrentSpaceReply { space }),
-            ),
-            SpaceCall::AllowsWindow(request) => self.space_allows_window(*request),
-            SpaceCall::MenuBarBounds(request) => {
-                let known = self.space_type(request.space).is_some();
-                ReplyMessage::encode(&GetRevealedMenuBarBoundsReply {
-                    bounds: known.then(|| self.menu_bar().rect),
-                })
-            }
-            // There is one display, whose menu bar is always the active one.
-            SpaceCall::ActiveMenuBarDisplay(request) => {
-                tracing::debug!(
-                    display = %request.display,
-                    time_ns = request.time.as_nanos(),
-                    "SetActiveMenuBarDisplayIdentifier: not acted on"
-                );
-                done::<SetActiveMenuBarDisplayIdentifier>()
-            }
-            // A window is in the current Space of the only display wherever it is, so there is no other to put it in.
-            SpaceCall::ReassociateWindows(request) => {
-                tracing::debug!(
-                    windows = request.windows.len(),
-                    "ReassociateWindowsSpacesByGeometry: nothing to change"
-                );
-                done::<ReassociateWindowsSpacesByGeometry>()
-            }
-            SpaceCall::RoleWindow(request) => self.answer_set_role_window(request),
-            SpaceCall::Windows(request) => self.windows_of_spaces(request),
-            SpaceCall::Create(request) => self.create_space(client, request),
-            SpaceCall::Destroy(request) => {
-                if self.destroy_connection_space(pid, request.space) {
-                    done::<SpaceDestroy>()
-                } else {
-                    status_reply(SpaceDestroy::ID, ReturnCode::CG_ILLEGAL_ARGUMENT)
-                }
-            }
-            SpaceCall::Show(request) => {
-                self.show_spaces(&request.spaces);
-                done::<ShowSpaces>()
-            }
-            SpaceCall::AddWindows(request) => {
-                self.add_windows_to_spaces(&request.windows, &request.spaces);
-                done::<AddWindowsToSpaces>()
-            }
-            SpaceCall::ManagedDisplays(_) => self.managed_display_spaces(),
-            SpaceCall::MenuBarDisplay(_) => {
-                ReplyMessage::encode(&ArrayReply::<CopyActiveMenuBarDisplayIdentifier>::new(
-                    display_identifier(DisplayUuid::MAIN),
-                ))
-            }
-            // Apple's server takes preferences that say nothing too.
-            SpaceCall::Preferences(request) => {
-                if let Some(switch) = request.switches_on_activation() {
-                    self.session.switch_space_on_activation = Some(switch);
-                }
-                done::<SetPreferencesForWorkspaces>()
-            }
-            SpaceCall::NotificationConnection(request) => {
-                self.session.spaces_listener = Some(request.cid);
-                done::<SetNotificationConnectionForWorkspaces>()
-            }
+pub(super) fn space_call<B: Backings>(call: SpaceCall, cx: &mut Cx<'_, B>) -> Option<Vec<u8>> {
+    match call {
+        SpaceCall::Name(request) => run(request, cx),
+        SpaceCall::Type(request) => run(request, cx),
+        SpaceCall::ManagedShape(request) => run(request, cx),
+        SpaceCall::Current(request) => run(request, cx),
+        SpaceCall::AllowsWindow(request) => run(request, cx),
+        SpaceCall::MenuBarBounds(request) => run(request, cx),
+        SpaceCall::ActiveMenuBarDisplay(request) => run(request, cx),
+        SpaceCall::ReassociateWindows(request) => run(request, cx),
+        SpaceCall::RoleWindow(request) => run(request, cx),
+        SpaceCall::Windows(request) => run(request, cx),
+        SpaceCall::Create(request) => run(request, cx),
+        SpaceCall::Destroy(request) => run(request, cx),
+        SpaceCall::Show(request) => run(request, cx),
+        SpaceCall::AddWindows(request) => run(request, cx),
+        SpaceCall::ManagedDisplays(request) => run(request, cx),
+        SpaceCall::MenuBarDisplay(request) => run(request, cx),
+        SpaceCall::Preferences(request) => run(request, cx),
+        SpaceCall::NotificationConnection(request) => run(request, cx),
+    }
+}
+
+impl Handler for SpaceCopyName {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let name = cx.server.space_name(self.space);
+        let name = name.ok_or(ReturnCode::CG_INVALID_OPERATION)?.to_owned();
+        Ok(SpaceCopyNameReply { name })
+    }
+}
+
+impl Handler for SpaceGetType {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let kind = cx.server.space_type(self.space);
+        Ok(SpaceGetTypeReply {
+            kind: kind.ok_or(ReturnCode::CG_INVALID_OPERATION)?,
         })
     }
+}
 
-    /// `ManagedDisplayCurrentSpaceAllowsWindow`. Provisional for a window with tag bit 42, for which Apple's server has rules
-    /// that are not read: a user Space allows every other one.
-    fn space_allows_window(&self, request: ManagedDisplayCurrentSpaceAllowsWindow) -> Vec<u8> {
-        let id = ManagedDisplayCurrentSpaceAllowsWindow::ID;
-        if self.find_window(request.wid).is_none() {
-            return status_reply(id, ReturnCode::CG_ILLEGAL_ARGUMENT);
+/// There is one display, and it shows every Space.
+impl Handler for SpaceCopyManagedShape {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if cx.server.space_type(self.space).is_none() {
+            return Err(ReturnCode::CG_INVALID_OPERATION);
         }
-        if self.current_space(request.display).is_none() {
-            return status_reply(id, ReturnCode::CG_FAILURE);
-        }
-        bool_reply::<ManagedDisplayCurrentSpaceAllowsWindow>(true)
+        let display = Box2D::from_size(cx.server.desktop().to_i32());
+        let region = Region::from_box(display);
+        Ok(ArrayReply::new(region.encode()))
     }
+}
 
-    /// `ManagedDisplaySetRoleWindow`. The status is 0 for a request that changes nothing too, as on Big Sur.
-    fn answer_set_role_window(&mut self, request: &ManagedDisplaySetRoleWindow) -> Vec<u8> {
+impl Handler for ManagedDisplayGetCurrentSpace {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let space = cx.server.current_space(self.display);
+        Ok(ManagedDisplayGetCurrentSpaceReply {
+            space: space.ok_or(ReturnCode::CG_ILLEGAL_ARGUMENT)?,
+        })
+    }
+}
+
+/// Provisional for a window with tag bit 42, for which Apple's server has rules that are not read: a user Space allows
+/// every other one.
+impl Handler for ManagedDisplayCurrentSpaceAllowsWindow {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if cx.server.find_window(self.wid).is_none() {
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+        }
+        if cx.server.current_space(self.display).is_none() {
+            return Err(ReturnCode::CG_FAILURE);
+        }
+        Ok(true)
+    }
+}
+
+impl Handler for GetRevealedMenuBarBounds {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let known = cx.server.space_type(self.space).is_some();
+        Ok(GetRevealedMenuBarBoundsReply {
+            bounds: known.then(|| cx.server.menu_bar().rect),
+        })
+    }
+}
+
+/// There is one display, whose menu bar is always the active one.
+impl Handler for SetActiveMenuBarDisplayIdentifier {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        tracing::debug!(
+            display = %self.display,
+            time_ns = self.time.as_nanos(),
+            "SetActiveMenuBarDisplayIdentifier: not acted on"
+        );
+        Ok(())
+    }
+}
+
+/// A window is in the current Space of the only display wherever it is, so there is no other to put it in.
+impl Handler for ReassociateWindowsSpacesByGeometry {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        tracing::debug!(
+            windows = self.windows.len(),
+            "ReassociateWindowsSpacesByGeometry: nothing to change"
+        );
+        Ok(())
+    }
+}
+
+/// The status is 0 for a request that changes nothing too, as on Big Sur.
+impl Handler for ManagedDisplaySetRoleWindow {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         // An empty text is the display that the window is on, so it names none without a window.
-        let display = match &request.display {
+        let display = match &self.display {
             DisplayIdentifier::Other(text) if text.is_empty() => {
-                (request.wid != WindowId::NONE).then_some(DisplayUuid::MAIN)
+                (self.wid != WindowId::NONE).then_some(DisplayUuid::MAIN)
             }
             identifier => identifier.uuid(),
         };
         let set =
-            display.is_some_and(|display| self.set_role_window(display, request.role, request.wid));
+            display.is_some_and(|display| cx.server.set_role_window(display, self.role, self.wid));
         tracing::debug!(
-            display = %request.display,
-            role = u64::from(request.role),
-            wid = request.wid.0,
+            display = %self.display,
+            role = u64::from(self.role),
+            wid = self.wid.0,
             set,
             "role window"
         );
-        done::<ManagedDisplaySetRoleWindow>()
+        Ok(())
     }
+}
 
-    /// `CopyWindowsWithOptionsAndTags`: the windows of the Spaces that exist among those asked about, front to back.
-    fn windows_of_spaces(&self, request: &CopyWindowsWithOptionsAndTags) -> Vec<u8> {
+/// The windows of the Spaces that exist among those asked about, front to back.
+impl Handler for CopyWindowsWithOptionsAndTags {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         /// Whether a window passes the tests of [`CopyWindowsWithOptionsAndTags`] besides the one for its Space.
         ///
         /// Three rules of Apple's server are missing: the parent of a window with tag bit 7, which decides whether the window is
@@ -205,75 +218,111 @@ impl<B: Backings> WindowServer<B> {
             (!sticky || options.contains(O::STICKY)) && (!tagged(44) || options.contains(O::TAG_44))
         }
 
-        let known: Vec<SpaceId> = request
+        let known: Vec<SpaceId> = self
             .spaces
             .iter()
             .copied()
-            .filter(|&space| self.space_type(space).is_some())
+            .filter(|&space| cx.server.space_type(space).is_some())
             .collect();
-        if known.is_empty() && !request.spaces.is_empty() {
-            return status_reply(
-                CopyWindowsWithOptionsAndTags::ID,
-                ReturnCode::CG_ILLEGAL_ARGUMENT,
-            );
+        if known.is_empty() && !self.spaces.is_empty() {
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
         }
         let in_spaces = |win: &Window| {
             known.is_empty()
-                || self
+                || cx
+                    .server
                     .spaces_for_windows(SpaceMask::ALL, &[win.wid()])
                     .iter()
                     .any(|space| known.contains(space))
         };
-        let ids = self
+        let ids = cx
+            .server
             .windows_front_to_back()
             .into_iter()
-            .filter(|win| in_spaces(win) && is_listed(win, request))
+            .filter(|win| in_spaces(win) && is_listed(win, &self))
             .flat_map(|win| win.wid().0.to_le_bytes())
             .collect();
-        array_reply::<CopyWindowsWithOptionsAndTags>(ids)
+        Ok(ArrayReply::new(ids))
     }
+}
 
-    /// `SpaceCreate`. Only a Space of the sender's connection is made: no client has asked for any other.
-    fn create_space(&mut self, client: ConnectionId, request: &SpaceCreate) -> Vec<u8> {
+/// Only a Space of the sender's connection is made: no client has asked for any other.
+impl Handler for SpaceCreate {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let NewSpace {
             kind,
             identifier,
             pids,
-        } = request.new_space();
-        let held = self.connection_spaces(client);
-        let allowed = request.options.contains(SpaceCreateOptions::CONNECTION)
+        } = self.new_space();
+        let held = cx.server.connection_spaces(cx.client);
+        let allowed = self.options.contains(SpaceCreateOptions::CONNECTION)
             && held < MAX_SPACES_PER_CONNECTION
             && identifier.len() <= MAX_PROPERTY_BYTES;
         let space = match kind {
-            NewSpaceType::Known(kind) if allowed => {
-                self.create_connection_space(client, kind, identifier)
-            }
+            NewSpaceType::Known(kind) if allowed => cx
+                .server
+                .create_connection_space(cx.client, kind, identifier),
             _ => None,
         };
         let Some(space) = space else {
             peer_warn!(
-                self,
-                client,
+                cx.server,
+                cx.client,
                 "SpaceCreate refused",
-                cid = client.0,
+                cid = cx.client.0,
                 ?kind,
-                options = ?request.options,
+                options = ?self.options,
                 held,
                 "SpaceCreate refused: over a limit, or a kind of Space this server does not make"
             );
-            return status_reply(SpaceCreate::ID, ReturnCode::CG_FAILURE);
+            return Err(ReturnCode::CG_FAILURE);
         };
         tracing::debug!(
             space = space.0,
             ?pids,
             "nothing is done for the processes a Space is for"
         );
-        ReplyMessage::encode(&SpaceCreateReply { space })
+        Ok(SpaceCreateReply { space })
     }
+}
 
-    /// `CopyManagedDisplaySpaces`: the one display, which is always the main one.
-    fn managed_display_spaces(&self) -> Vec<u8> {
-        let display = self.managed_display();
+impl Handler for SpaceDestroy {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if !cx.server.destroy_connection_space(cx.pid, self.space) {
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+        }
+        Ok(())
+    }
+}
+
+impl Handler for ShowSpaces {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server.show_spaces(&self.spaces);
+        Ok(())
+    }
+}
+
+impl Handler for AddWindowsToSpaces {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server.add_windows_to_spaces(&self.windows, &self.spaces);
+        Ok(())
+    }
+}
+
+/// The one display, which is always the main one.
+impl Handler for CopyManagedDisplaySpaces {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let display = cx.server.managed_display();
         let managed = |space: &SpaceRecord| ManagedSpace {
             id: space.id,
             kind: space.kind,
@@ -281,8 +330,39 @@ impl<B: Backings> WindowServer<B> {
             uuid: None,
         };
         let spaces: Vec<_> = display.spaces.iter().map(managed).collect();
-        ReplyMessage::encode(&ArrayReply::<CopyManagedDisplaySpaces>::new(
-            managed_displays(DisplayUuid::MAIN, managed(&display.current), &spaces),
-        ))
+        Ok(ArrayReply::new(managed_displays(
+            DisplayUuid::MAIN,
+            managed(&display.current),
+            &spaces,
+        )))
+    }
+}
+
+impl Handler for CopyActiveMenuBarDisplayIdentifier {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(ArrayReply::new(display_identifier(DisplayUuid::MAIN)))
+    }
+}
+
+/// Apple's server takes preferences that say nothing too.
+impl Handler for SetPreferencesForWorkspaces {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if let Some(switch) = self.switches_on_activation() {
+            cx.server.session.switch_space_on_activation = Some(switch);
+        }
+        Ok(())
+    }
+}
+
+impl Handler for SetNotificationConnectionForWorkspaces {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server.session.spaces_listener = Some(self.cid);
+        Ok(())
     }
 }

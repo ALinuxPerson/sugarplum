@@ -7,7 +7,7 @@ use sugarplum_skylight_protocol::request::Call;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 
 use crate::skylight::handler::Outcome;
-use crate::skylight::{connection, spaces, window};
+use crate::skylight::{connection, window};
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
 /// carries.
@@ -49,11 +49,12 @@ impl Outcome {
             | Call::GetDevices(_) => Self::Provisional,
             Call::Window(call) => window::helpers::outcome(call),
             Call::Connection(call) => connection::helpers::outcome(call),
-            Call::Spaces(call) => spaces::helpers::outcome(call),
             Call::PostBroadcastNotification(_) => Self::Answered,
-            Call::Backing(_) | Call::Surface(_) | Call::StatusBar(_) | Call::Unhandled(_) => {
-                return None;
-            }
+            Call::Spaces(_)
+            | Call::Backing(_)
+            | Call::Surface(_)
+            | Call::StatusBar(_)
+            | Call::Unhandled(_) => return None,
         })
     }
 }

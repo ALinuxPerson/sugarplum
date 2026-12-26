@@ -10,7 +10,7 @@ use sugarplum_models::{
     PixelSize, StatusItemRegistration, Stride, WindowId, WindowLevel, XkbKeycode,
 };
 use sugarplum_windowserver_base::{
-    Backings, Config, Effects, Event, Input, InputEvent, WindowKey, WindowServer,
+    BackgroundRegion, Backings, Config, Effects, Event, Input, InputEvent, WindowKey, WindowServer,
 };
 
 /// A time that only matters by its order among a test's others: `nanos` nanoseconds on the host's clock.
@@ -203,7 +203,7 @@ pub(crate) fn set_background_mask(server: &mut Server, client: Client, mask: Eve
     set_background(server, client, mask, None)
 }
 
-/// Set an app's background events. Without `rects` its shape stays as it is.
+/// Set an app's background events. Without `rects` it keeps the shape it has, if any.
 pub(crate) fn set_background(
     server: &mut Server,
     client: Client,
@@ -211,8 +211,8 @@ pub(crate) fn set_background(
     rects: Option<&[DesktopRect]>,
 ) -> Effects {
     act(server, |server, fx| {
-        let rects = rects.map(<[_]>::to_vec);
-        server.set_background(client.id, mask, rects, fx);
+        let region = rects.map(|rects| BackgroundRegion::Rects(rects.to_vec()));
+        server.set_background(client.id, mask, region, fx);
     })
 }
 

@@ -11,7 +11,9 @@ use std::time::Duration;
 
 use evdev::KeyCode;
 use sugarplum_mig::connection::event_stream::{EventRecord, FieldId, FieldValue, StreamRecord};
-use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser, SetKeyTranslationTable};
+use sugarplum_mig::connection::{
+    GetPortStreamOutofline, SessionUser, SetBackgroundEventMaskAndShape, SetKeyTranslationTable,
+};
 use sugarplum_mig::formats::region::Region;
 use sugarplum_mig::handshake::{ClientFlags, GetSessionPort, NewConnectionPort};
 use sugarplum_mig::message::Message;
@@ -22,9 +24,9 @@ use sugarplum_mig::window::{
     CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, ShapeWindow,
 };
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, EventType,
-    HostTime, OrderMode, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, ReturnCode,
-    Seq, WindowBox, WindowId, WindowLocal, WindowTags,
+    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, EventMask,
+    EventType, HostTime, OrderMode, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber,
+    ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::mach::FrontAppOutcome;
 use sugarplum_protocol::{ClientMessage, ServerMessage};
@@ -452,6 +454,95 @@ fn the_pointers_position_is_written_before_the_client_is_woken_for_the_move() {
         ServerMessage::MachMemoryWrite { .. }
     ));
     assert!(matches!(wake.message, ServerMessage::MachWake { .. }));
+}
+
+/// The mask HIToolbox sets while it tracks a menu: presses and releases of the buttons, moves, drags and the scroll wheel.
+const TRACKING_MASK: EventMask = EventMask::from_bits_retain(0x0240_00fe);
+
+/// `SLSSetBackgroundEventMask`, as Calculator sent it in `goal27-mig-paired-3`, but for its mask.
+fn background_mask(mask: EventMask) -> SetBackgroundEventMaskAndShape {
+    let requests = include_str!("fixtures/calculator-windows.txt");
+    let line = requests
+        .lines()
+        .find_map(|line| line.strip_prefix("29253 "))
+        .unwrap();
+    let recorded = hex(line.split(' ').next().unwrap());
+    let message = Message::parse(&recorded).unwrap();
+    let request = SetBackgroundEventMaskAndShape::decode(&message).unwrap();
+    assert!(!request.sets_shape && request.shape.is_null());
+    SetBackgroundEventMaskAndShape { mask, ..request }
+}
+
+#[test]
+fn a_background_mask_reaches_the_whole_screen_until_the_app_has_a_shape() {
+    let (mut rig, app, _) = calculator();
+    let mut other = rig.app(981, 0x34034);
+    let under = rig.window(&mut other, DesktopPoint::new(100, 100), (200, 200));
+    rig.activate(&app, 0x33033);
+    let control = rig.server.connect().unwrap();
+    let request = RequestMessage::encode(&GetEventShmem);
+    let _ = rig.send(control, app.pid, PortKind::Session, &request);
+
+    let alone = background_mask;
+    let shaped = |mask, shape| SetBackgroundEventMaskAndShape {
+        mask,
+        shape,
+        sets_shape: true,
+    };
+    let corner = Region::from_box(euclid::Box2D::new(
+        euclid::point2(0, 0),
+        euclid::point2(50, 50),
+    ));
+    let zero = EventMask::empty();
+    for (step, (request, everywhere)) in [
+        (alone(TRACKING_MASK), true),
+        (alone(zero), false),
+        (alone(TRACKING_MASK), true),
+        (shaped(TRACKING_MASK, corner), false),
+        (alone(TRACKING_MASK), false),
+        (alone(zero), false),
+        (alone(TRACKING_MASK), false),
+        (shaped(zero, Region::default()), false),
+        (alone(TRACKING_MASK), true),
+        (shaped(TRACKING_MASK, Region::default()), true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let payload = RequestMessage::encode(&request);
+        let _ = rig.send(app.client, app.pid, PortKind::Connection, &payload);
+        let _ = rig.fetch(&app);
+        // Over the other app's window, a new place each time.
+        let point = DesktopPoint::new(150 + step as i32, 150);
+        let moved = rig.input(Input::Motion(point), 1000 * MS);
+        // The pointer's position is written once and before any wakeup, whoever gets the move.
+        let writes = moved
+            .deliveries
+            .iter()
+            .filter(|d| matches!(d.message, ServerMessage::MachMemoryWrite { .. }))
+            .count();
+        assert_eq!((writes, moved.deliveries[0].to), (1, control), "{step}");
+        let (records, _) = rig.fetch(&app);
+        if !everywhere {
+            assert_eq!(types(&records), [], "{step}");
+            continue;
+        }
+        assert_eq!(types(&records), [EventType::MOUSE_MOVED], "{step}");
+        let event = events(&records)[0];
+        assert_eq!(event.get_int(FieldId::WINDOW), Some(under.0));
+        assert_eq!(event.get_int(FieldId::BACKGROUND), Some(1));
+        // The window's own app gets the move too.
+        let (records, _) = rig.fetch(&other);
+        assert_eq!(types(&records).last(), Some(&EventType::MOUSE_MOVED));
+    }
+    // A press elsewhere, which closes a menu that the app has open.
+    let press = Input::Button {
+        code: LEFT,
+        down: true,
+    };
+    let _ = rig.input(press, 1100 * MS);
+    let (records, _) = rig.fetch(&app);
+    assert_eq!(types(&records), [EventType::LEFT_MOUSE_DOWN]);
 }
 
 /// The fields a recorded event has that ours may not: the posting process's identity (the recording's events were posted

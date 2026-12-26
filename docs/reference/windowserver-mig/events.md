@@ -64,19 +64,22 @@ Our server: stored. Event routing does not use it.
 
 `29253` · connection port · request 64 bytes · one-way, no reply · 88 samples
 
-Asks for events on windows of other apps, optionally only inside a shape. [How the mask works](../../internals/events-and-menus.md#background-event-mask-and-shape).
+Asks for events wherever the app's own windows are: on the whole screen, or only inside a shape. `SLSSetBackgroundEventMask` sends it to change the mask alone, `SLSSetBackgroundEventMaskAndShape` to change both. [binary] [How the mask works](../../internals/events-and-menus.md#background-event-mask-and-shape).
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 28 | ool | shape, a [region](formats.md#regions) in desktop coordinates; empty in 54 samples | [inferred] |
 | request | 52 | u32 | event mask: 0, 0x4000014, 0x300, 0x340 or 0xa | [mac] |
 | request | 56 | u32 | byte count of the shape: 0, 36 or 44 | [mac] |
-| request | 60 | u32 | 1 in 54 samples, 0 in 34; unknown | [mac] |
+| request | 60 | u8 | whether the request sets the shape: 1 in 54 samples, 0 in 34 | [binary] |
 
 - Shapes recorded: the whole 1280×800 screen; one point along its left and right edges; one point along part of its top edge. That is why the coordinates are taken to be the desktop's. [mac]
-- The last word was 1 with every shape, and also in 20 of the 54 requests without one. [mac]
+- With 0 at 60 the connection keeps the shape it has, and the shape in the request is not read. With 1 the shape replaces it, and no bytes leave the connection without one. [binary]
+- A connection without a shape gets the events of the whole screen. [inferred]
+- A zero mask does not forget the shape. [binary]
+- The byte was 1 with every shape, and in 20 requests with no shape and a zero mask. The 34 requests with 0 set 0x4000014, and 0 again 30 to 350 ms later. [mac]
 
-Our server: answered. Reads the shape as desktop coordinates. The last word is not used.
+Our server: answered. Reads the shape as desktop coordinates. A release goes only to the connections that got the press, so a mask with releases and no presses, such as 0x4000014, gets nothing.
 
 ### SetGestureEventSubmask
 

@@ -3,11 +3,11 @@
 use sugarplum_models::{
     ConnectionId, DesktopPoint, EventMask, MouseButton, WindowId, WindowLevel, WindowPoint,
 };
-use sugarplum_windowserver_base::{Effects, Input, InputAction};
+use sugarplum_windowserver_base::{BackgroundRegion, Effects, Input, InputAction};
 
 use crate::support::{
-    TRACKING_MASK, add_window, at, connect, events_to, inputs, left, move_pointer, rect, server,
-    set_background, set_background_mask,
+    TRACKING_MASK, act, add_window, at, connect, events_to, inputs, left, move_pointer, rect,
+    server, set_background, set_background_mask,
 };
 
 /// The mask of an app that asks only for the pointer entering and leaving its shape.
@@ -162,6 +162,56 @@ fn a_mask_alone_keeps_the_shape() {
             (InputAction::Motion, WindowId::NONE)
         ]
     );
+}
+
+#[test]
+fn an_app_with_no_shape_gets_the_events_of_the_whole_screen_and_one_with_an_empty_shape_none() {
+    let mut server = server();
+    let app = connect(&mut server, 10);
+    let mut set = |region| {
+        let _ = act(&mut server, |server, fx| {
+            server.set_background(app.id, EventMask::MOUSE_MOVED, region, fx);
+        });
+        [(210, 10), (500, 500)]
+            .map(|(x, y)| !inputs(&move_pointer(&mut server, x, y, at(1))).is_empty())
+    };
+    let hot = BackgroundRegion::Rects(vec![rect(200, 0, 50, 50)]);
+    // No shape yet, a shape, none again, and one with nothing in it.
+    assert_eq!(set(None), [true, true]);
+    assert_eq!(set(Some(hot)), [true, false]);
+    assert_eq!(set(None), [true, false]);
+    assert_eq!(set(Some(BackgroundRegion::Screen)), [true, true]);
+    assert_eq!(set(Some(BackgroundRegion::Rects(Vec::new()))), [false; 2]);
+    assert_eq!(set(None), [false; 2]);
+}
+
+#[test]
+fn a_zero_mask_silences_an_app_and_the_next_mask_has_its_shape() {
+    let mut server = server();
+    let app = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let mask = CROSSINGS | EventMask::MOUSE_MOVED;
+    let _ = set_background(&mut server, app, mask, Some(&[rect(200, 0, 50, 50)]));
+    assert_eq!(inputs(&move_pointer(&mut server, 210, 10, at(1))).len(), 2);
+
+    assert!(inputs(&set_background_mask(&mut server, app, EventMask::empty())).is_empty());
+    for (x, y) in [(500, 500), (210, 10), (211, 10)] {
+        assert!(inputs(&move_pointer(&mut server, x, y, at(2))).is_empty());
+        assert!(inputs(&server.input(left(true), at(3))).is_empty());
+        assert!(inputs(&server.input(left(false), at(4))).is_empty());
+    }
+    // The pointer is in the shape, which the app has not been told since it asked for nothing.
+    let again = set_background_mask(&mut server, app, mask);
+    assert_eq!(
+        actions(&again, app.id),
+        [(InputAction::Entered, WindowId::NONE)]
+    );
+    let exited = move_pointer(&mut server, 500, 500, at(5));
+    assert_eq!(
+        actions(&exited, app.id),
+        [(InputAction::Exited, WindowId::NONE)]
+    );
+    assert!(inputs(&move_pointer(&mut server, 501, 500, at(6))).is_empty());
 }
 
 #[test]

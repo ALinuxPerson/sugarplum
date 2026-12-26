@@ -197,7 +197,7 @@ impl<U> Region<U> {
     /// documentation.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
-        if self.bands.is_empty() && !self.encoded_empty {
+        if self.is_null() {
             return Vec::new();
         }
         let mut words = vec![INT_MIN, 2];
@@ -221,6 +221,13 @@ impl<U> Region<U> {
         }
         words.push(INT_MAX);
         words.iter().flat_map(|word| word.to_le_bytes()).collect()
+    }
+
+    /// Whether this is no region, sent as no bytes: the client's was `NULL`. An empty region that it does have is sent as
+    /// one.
+    #[must_use]
+    pub const fn is_null(&self) -> bool {
+        self.bands.is_empty() && !self.encoded_empty
     }
 
     /// Whether nothing is in the region.

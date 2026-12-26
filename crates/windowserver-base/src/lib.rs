@@ -30,6 +30,7 @@ use sugarplum_models::{
     Pid, RefreshRate, SpaceId, SpaceMask, SpaceType, SurfaceId, WindowId, WindowRole,
 };
 
+pub use background::BackgroundRegion;
 pub use backing::Backings;
 pub use events::Event;
 pub use input::{HitStart, Hotkey, Input, InputAction, InputEvent, WindowHit, is_modifier};

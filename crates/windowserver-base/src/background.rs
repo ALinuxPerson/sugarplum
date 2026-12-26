@@ -13,19 +13,21 @@ use crate::window::Windows;
 use crate::{Backings, Effects, Event, InputAction, Window, WindowKey, WindowServer};
 
 /// Where the pointer must be for an app to get its background events.
-#[derive(Debug)]
-enum Region {
-    /// Anywhere on the screen: a mask set without a shape.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum BackgroundRegion {
+    /// Anywhere on the screen: the app has no shape.
+    #[default]
     Screen,
-    /// Inside any of these rectangles, such as the Dock's.
+    /// Inside any of these rectangles, such as the Dock's. With none of them it is nowhere.
     Rects(Vec<DesktopRect>),
 }
 
-/// What one app set with `SLSSetBackgroundEventMaskAndShape`.
+/// What one app set with `SLSSetBackgroundEventMask` and `SLSSetBackgroundEventMaskAndShape`.
 #[derive(Debug)]
 struct Shape {
+    /// The events it wants, which can be none: the region is kept for the next mask.
     mask: EventMask,
-    region: Region,
+    region: BackgroundRegion,
     /// Whether the pointer was over the region the last time it was looked at.
     inside: bool,
 }
@@ -33,8 +35,8 @@ struct Shape {
 impl Shape {
     fn contains(&self, point: DesktopPoint) -> bool {
         match &self.region {
-            Region::Screen => true,
-            Region::Rects(rects) => rects.iter().any(|rect| {
+            BackgroundRegion::Screen => true,
+            BackgroundRegion::Rects(rects) => rects.iter().any(|rect| {
                 let dx = i64::from(point.x) - i64::from(rect.origin.x);
                 let dy = i64::from(point.y) - i64::from(rect.origin.y);
                 (0..i64::from(rect.size.width)).contains(&dx)
@@ -90,8 +92,8 @@ const fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option
 }
 
 impl<B: Backings> WindowServer<B> {
-    /// Set, replace or (with an empty `mask`) clear an app's background events.
-    /// With no `rects`, the region already set stays, and an app with none gets the whole screen.
+    /// Set the background events an app wants, which are none for an empty `mask`, and where it wants them. With no `region`
+    /// the one it has stays, whatever its mask was: the whole screen until it sets another.
     ///
     /// A shape set under the pointer sends [`InputAction::Entered`] at once, as
     /// if the pointer had just arrived, if the mask asks for it.
@@ -99,28 +101,25 @@ impl<B: Backings> WindowServer<B> {
         &mut self,
         client: ConnectionId,
         mask: EventMask,
-        rects: Option<Vec<DesktopRect>>,
+        region: Option<BackgroundRegion>,
         fx: &mut Effects,
     ) {
         tracing::debug!(
             cid = client.0,
             mask = mask.bits(),
-            rects = rects.as_ref().map(Vec::len),
+            ?region,
             "background events"
         );
-        if mask.is_empty() {
-            self.background.shapes.remove(&client);
-            return;
-        }
         let old = self.background.shapes.remove(&client);
-        let was = old.as_ref().is_some_and(|shape| shape.inside);
+        // An app that wanted nothing was told of no crossing.
+        let was = old
+            .as_ref()
+            .is_some_and(|shape| shape.inside && !shape.mask.is_empty());
         let mut shape = Shape {
             mask,
-            region: match (rects, old) {
-                (Some(rects), _) => Region::Rects(rects),
-                (None, Some(old)) => old.region,
-                (None, None) => Region::Screen,
-            },
+            region: region
+                .or_else(|| old.map(|old| old.region))
+                .unwrap_or_default(),
             inside: false,
         };
         shape.inside = shape.contains(self.pointer.position);
@@ -171,8 +170,10 @@ impl<B: Backings> WindowServer<B> {
                 && event_type(InputAction::Motion, pressed).is_some_and(|event| shape.wants(event))
             {
                 let menu = match shape.region {
-                    Region::Screen => open_menu_window(&self.stacking, &self.windows, client),
-                    Region::Rects(_) => None,
+                    BackgroundRegion::Screen => {
+                        open_menu_window(&self.stacking, &self.windows, client)
+                    }
+                    BackgroundRegion::Rects(_) => None,
                 };
                 events.push((
                     client,
@@ -193,7 +194,7 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn open_menu_motion_target(&self, target: Option<Target>) -> Option<WindowKey> {
         let client = self.owner_of(target)?;
         let wants = self.background.shapes.get(&client).is_some_and(|shape| {
-            matches!(shape.region, Region::Screen) && shape.wants(EventType::MOUSE_MOVED)
+            matches!(shape.region, BackgroundRegion::Screen) && shape.wants(EventType::MOUSE_MOVED)
         });
         let menu = open_menu_window(&self.stacking, &self.windows, client)?;
         (wants && Some(Target::Window(menu)) != target).then_some(menu)

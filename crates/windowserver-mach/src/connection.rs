@@ -32,7 +32,7 @@ use sugarplum_models::{
     ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ReturnCode, SpaceId, WindowId, WindowTags,
 };
 use sugarplum_protocol::ServerMessage;
-use sugarplum_windowserver_base::{Backings, Window};
+use sugarplum_windowserver_base::{BackgroundRegion, Backings, Window};
 
 use crate::limits::{
     MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES, MAX_KEY_TABLE_BYTES,
@@ -466,23 +466,25 @@ impl<B: Backings> MachWindowServer<B> {
         reply(done::<SetKeyTranslationTable>())
     }
 
-    /// `SetBackgroundEventMaskAndShape`. An empty shape is no area, not the whole screen.
+    /// `SetBackgroundEventMaskAndShape`: the mask, and the shape if the request sets one. No shape is the whole screen, and an
+    /// empty one is no area.
     fn set_background_shape(
         &mut self,
         client: ConnectionId,
         request: SetBackgroundEventMaskAndShape,
         fx: &mut Outgoing,
     ) -> Answer {
-        // The recorded shapes fit the 1280x800 display, which does not establish their unit. They are read as desktop points.
-        let rects: Vec<_> = request
-            .shape
-            .cast_unit::<Desktop>()
-            .boxes()
-            .into_iter()
-            .map(DesktopRect::from_box)
-            .collect();
+        let region = request.sets_shape.then(|| {
+            if request.shape.is_null() {
+                return BackgroundRegion::Screen;
+            }
+            // The recorded shapes fit the 1280x800 display, which does not establish their unit. They are read as desktop
+            // points.
+            let boxes = request.shape.cast_unit::<Desktop>().boxes();
+            BackgroundRegion::Rects(boxes.into_iter().map(DesktopRect::from_box).collect())
+        });
         self.change(fx, |server, effects| {
-            server.set_background(client, request.mask, Some(rects), effects);
+            server.set_background(client, request.mask, region, effects);
         });
         reply(done::<SetBackgroundEventMaskAndShape>())
     }

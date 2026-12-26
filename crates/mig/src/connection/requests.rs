@@ -826,23 +826,24 @@ request! {
 }
 
 request! {
-    /// `SetBackgroundEventMaskAndShape` (29253): the events this connection wants from the whole screen.
+    /// `SetBackgroundEventMaskAndShape` (29253): the events this connection wants wherever its windows are, and where on
+    /// the screen it wants them.
     ///
-    /// - **Client:** `SLSSetBackgroundEventMask`.
-    /// - **Request:** complex, the shape is out of line: the mask, the shape's byte count and a word that is not
-    ///   understood.
+    /// - **Client:** `SLSSetBackgroundEventMask`, which sets the mask alone, and `SLSSetBackgroundEventMaskAndShape`.
+    /// - **Request:** complex, the shape is out of line: the mask, the shape's byte count and whether the shape is set.
     /// - **Reply:** none.
-    /// - **Samples:** 88. There is no shape (no bytes) in 54 and a region in 34. The last word is 1 in 54, every one
-    ///   with a shape among them, and 0 in 34.
+    /// - **Samples:** 88. 34 set a mask alone, 34 a shape, and 20 set a zero mask and no shape.
     #[derive(Eq)]
     SetBackgroundEventMaskAndShape = 29253 {
-        /// The events it wants. An empty mask clears them.
+        /// The events it wants. With an empty mask it gets none, and keeps its shape.
         mask: EventMask,
-        /// The shape. The recorded ones are the whole 1280x800 display, its left and right edges, and part of its top edge, one
-        /// point wide: desktop points by the look of it, but with one display at the origin nothing rules out another unit.
+        /// The shape, if [`sets_shape`](Self::sets_shape); otherwise it is not looked at. A [null](Region::is_null) one
+        /// leaves the connection without a shape. The recorded ones are the whole 1280x800 display, its left and right
+        /// edges, and part of its top edge, one point wide: desktop points by the look of it, but with one display at the
+        /// origin nothing rules out another unit.
         shape: Region<Unestablished> as OutOfLine,
-        /// The word after the byte count, carried as sent.
-        undecoded: UndecodedWords<1>,
+        /// Whether the shape replaces the connection's. If not, the connection keeps the one it has.
+        sets_shape: bool,
     }
 }
 

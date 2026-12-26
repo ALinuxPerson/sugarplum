@@ -102,7 +102,7 @@ Proposed layering:
 | Linux | **Debian 13 (trixie), x86_64** | Darling's build instructions require 64-bit x86 Linux; ARM64 is experimental. Darling ships only `.deb` packages (release v0.1.20260608), its CI builds `.deb`s, and it documents Debian 11, 12, 13 and testing. win4wine is tested only on a fresh Debian 13, so its greeter, session supervisor and wlroots/labwc patches match Debian 13's package versions. |
 | Hardware | **Apple Silicon-hosted Debian 13 x86_64 VM** | The VM passed the standalone Calculator and paired TextEdit/Calculator tests. Smithay used `virgl (Apple M3)`. |
 | macOS | **Big Sur (11.x), Intel build, one pinned version** | Big Sur has x86_64 builds of everything, and Darling's open-source components already match 11.5. Its shell is the simplest version of the current design: the first ControlCenter release, with no Stage Manager, desktop widgets or Liquid Glass. |
-| Display | **Smithay nested on KDE Wayland** | Aqua uses the SkyLight overlay’s Unix socket and shared-memory bridge for windows and input. |
+| Display | **Smithay nested on KDE Wayland** | Apps run on Apple's SkyLight. The Mach relay carries its messages to the compositor over a Unix socket, and an inserted library reads the windows' pixels back into shared memory. |
 
 **Pinned media (inspected 2026-12-07).**
 - **Installer:** Apple's `InstallAssistant.pkg` for **macOS Big Sur 11.7.11 (build 20G1443)**. The package ID is `com.apple.pkg.InstallAssistant.macOSBigSur` 20.6.1443, it's signed as "Apple Software", and its SHA-256 is `ee6cbf27…3dcc4`.

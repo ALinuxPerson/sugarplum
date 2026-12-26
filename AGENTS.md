@@ -45,8 +45,7 @@ Guidance for coding agents working on Sugarplum.
 
 - Rust crates live in `crates/`. Read [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) before writing Rust or editing a `Cargo.toml`: it sets crate boundaries, naming, lints, dependencies, logging and where `unsafe` is allowed.
 - [`flake.nix`](flake.nix) — Nix dev shell (`nix develop`, macOS keeps Apple's clang/`ar`/`otool`) and the Linux `sugarplum-windowserver` package; `.envrc` runs `use flake`.
-- [`crates/layer-readback/`](crates/layer-readback/src/lib.rs), inserted into apps that run on Apple's SkyLight, interposes only the symbols in [`interposed.txt`](crates/layer-readback/interposed.txt).
-- **Our own SkyLight has no source here any more.** The runners that do not run on Apple's SkyLight yet load a build of commit `1dfc727`, made by [`scripts/build-legacy-skylight.sh`](scripts/build-legacy-skylight.sh). It cannot be changed, so WindowServer keeps every socket message, runtime path and file name it uses until the last runner moves ([goal 27](docs/roadmap-backlog.md#27-apples-skylight-as-the-client)).
+- [`crates/layer-readback/`](crates/layer-readback/src/lib.rs), inserted into every app (they run on Apple's SkyLight), interposes only the symbols in [`interposed.txt`](crates/layer-readback/interposed.txt).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
 - [`iosurface_limits_probe.c`](overlays/src/iosurface_limits_probe.c) is a superseded limit override, kept for the archive.
 - **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/apple-lsd/`, `dist/darling/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/logs/`, `dist/*.tar.zst`, `__pycache__/`.
@@ -67,10 +66,9 @@ Guidance for coding agents working on Sugarplum.
    cargo test --target x86_64-apple-darwin -p sugarplum-layer-readback -p sugarplum-sys
    ```
    - The tests run under Rosetta. If GNU binutils precedes Apple's tools in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`.
-   - SkyLight and `SkyLightStock` come from `build-legacy-skylight.sh`, which skips the build while they match its stamp.
    - `build-compat-overlays.sh` compiles with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
    - **Verify every rebuild**:
-     - `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` is **absent** (`otool -l .../SkyLight`). Darling's pinned `dyld` fails on chained fixups.
+     - `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` is **absent** (`otool -l`) in every library and program it builds; the script fails otherwise. Darling's pinned `dyld` fails on chained fixups.
      - Check the ABI of a symbol to interpose against Big Sur `dyld_shared_cache_x86_64` before implementing (return and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).
 
 3. **Smithay Nested Wayland Compositor (`sugarplum-windowserver`)**:
@@ -97,7 +95,7 @@ Guidance for coding agents working on Sugarplum.
 - **Match the VM run to the change**: run the smallest set of `just vm-test` modes that exercises what changed. Do not run `suite` as a routine check before committing or handing off.
   - Docs, comments, or Mac-side or offline-testable harness changes: no VM run. Run the offline checks.
   - Changes confined to one app's runner or overlay (for example Finder): that app's mode only.
-  - Shared runtime changes (SkyLight, launchservicesd, compositor, dyld probe): one `paired` run. Add `calculator` or `layout-de` only if the change touches standalone launch or keyboard layout.
+  - Shared runtime changes (the readback library, the Mach relay, launchservicesd, compositor, dyld probe): one `paired` run. Add `calculator` or `layout-de` only if the change touches standalone launch or keyboard layout.
   - `suite`: only when the user asks for it, or to accept a change meant to improve startup reliability (see [`ROADMAP.md`](ROADMAP.md)). Do not repeat it on a build that already passed.
   - Say which modes ran. A single pass shows that the change works, not that startup is reliable.
 - **Verify after every remote run**: compare the `/usr/local/libexec/darling/usr/lib/dyld` mtime before and after the test.
@@ -120,7 +118,7 @@ Sugarplum runs Apple's own frameworks and apps on Darling's runtime. Darling wor
 - **In scope**: a Darling bug or gap that stops Apple's binaries in one of our runners, such as the `mldr` loader, darlingserver, kernel emulation or system daemons like `iokitd`. Every patch in the series is like this.
 - **Out of scope**: Darling's own replacements for Apple frameworks and apps that this project bypasses: its Cocotron-based AppKit, stub SkyLight, Finder, System Preferences and X11/Wayland window path. If Darling's version of a library loads where Apple's should, fix the image list ([`calculator-boundary-selection.txt`](config/cache-allowlists/calculator-boundary-selection.txt) or an app's own list), not Darling.
 - **Deciding where a fix goes**, in order:
-  1. If it can be done outside Darling, do it there: an overlay library, one of our Rust services, an inserted library or the harness. This is why SkyLight is a crate here, not a Darling patch.
+  1. If it can be done outside Darling, do it there: an overlay library, one of our Rust services, an inserted library or the harness. This is why the pixel readback is an inserted library, not a Darling patch.
   2. If it must change Darling's core, add one minimal patch per issue to the series with a one-line reason. Write it so upstream could accept it, offer it upstream, and drop it when a pin bump brings in the fix.
   3. If it is a whole Darling subsystem, such as the ARM64 port, Metal on Vulkan or XPC shared memory, use upstream's work, patch only the blockers our runners hit, and record the dependency in [`ROADMAP.md`](ROADMAP.md). Taking over such a subsystem is a deliberate decision recorded in the roadmap, made only if upstream stalls and the roadmap cannot move without it.
 - **Third-party Mac apps** follow the same rules: a failure in a shared runtime piece our session depends on is in scope, preferably fixed upstream. A failure only in a Darling component we bypass is not.
@@ -128,7 +126,7 @@ Sugarplum runs Apple's own frameworks and apps on Darling's runtime. Darling wor
 ## Runtime Logging
 
 - Components send the same events to stderr and an append-only file. `SUGARPLUM_LOG` filters both, with `info` as the default. The code conventions are in [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md#logging).
-- WindowServer logs to `$XDG_STATE_HOME/sugarplum/windowserver.log` and SkyLight to a per-process host `/tmp/sugarplum/logs/skylight-<pid>.log`. Override them with `SUGARPLUM_WINDOWSERVER_LOG_FILE` and `SUGARPLUM_SKYLIGHT_LOG_FILE`; use the VM harness run directory for explicit overrides.
+- WindowServer logs to `$XDG_STATE_HOME/sugarplum/windowserver.log`, and the Mach relay and the readback library to `mach-relay.log` and a per-process `layer-readback-<pid>.log` in the host's `/tmp/sugarplum/logs/`. Override them with `SUGARPLUM_WINDOWSERVER_LOG_FILE`, `SUGARPLUM_MACH_RELAY_LOG_FILE` and `SUGARPLUM_LAYER_READBACK_LOG_FILE`; use the VM harness run directory for explicit overrides.
 
 ## GitHub Issues & Project
 
@@ -143,7 +141,7 @@ The private [Sugarplum project](https://github.com/users/ALinuxPerson/projects/1
 - **Remove superseded code paths.** Once the replacement passes the relevant acceptance tests, remove the old implementation in the same change, including any switches, bindings, harness modes and tests used only by that path. Preserve regression coverage for supported behavior and update the active documentation.
 - **Environment variables**: name them after whatever reads them. Every variable is listed in [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md); update it with any change.
   - Read by Darling, including our patches to it: `DARLING_*` (`DARLING_DSMOS_KEY`, `DARLING_DYLD_CACHE_PROBE_IMAGE`).
-  - Read by Sugarplum: `SUGARPLUM_<CONSUMER>_*`, where the consumer is `WINDOWSERVER`, `SKYLIGHT`, `RBS` (the RunningBoard shim), `MACH_RELAY`, `LAYER_READBACK` (the readback library), `HARNESS` (`harness/`), `BUILD` (the overlay build) or `CROSS_BUILD` (the Darling cross-build container). A runner that only passes a component's variable through keeps the component's name.
+  - Read by Sugarplum: `SUGARPLUM_<CONSUMER>_*`, where the consumer is `WINDOWSERVER`, `RBS` (the RunningBoard shim), `MACH_RELAY`, `LAYER_READBACK` (the readback library), `HARNESS` (`harness/`), `BUILD` (the Big Sur probe's build) or `CROSS_BUILD` (the Darling cross-build container). A runner that only passes a component's variable through keeps the component's name.
   - Shared by the Rust components: `SUGARPLUM_LOG`, the log filter.
   - Names owned by others stay as they are: `DPREFIX`, `STUB_VERBOSE` (Darling's stock stubs), `DYLD_*`, `XKB_*` and so on.
 - **Git on macOS**: Invoke `/Library/Developer/CommandLineTools/usr/bin/git` in agent/sandbox shells if `/usr/bin/git` fails with `xcrun_db` permission errors. Local repo has `commit.gpgsign=false`.

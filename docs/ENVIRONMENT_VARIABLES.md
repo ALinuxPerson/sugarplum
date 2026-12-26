@@ -1,13 +1,13 @@
 # Environment variables
 
-The variables Sugarplum reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read theirs through [`sugarplum_models::env`](../crates/models/src/env.rs); the `SUGARPLUM_SKYLIGHT_*` ones are read only by the pinned build of our own SkyLight. Update this file when you add, rename or remove a variable.
+The variables Sugarplum reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read theirs through [`sugarplum_models::env`](../crates/models/src/env.rs). Update this file when you add, rename or remove a variable.
 
-Update any saved `A4D_*` settings to the corresponding `SUGARPLUM_*` names. Rebuild and deploy SkyLight and WindowServer together so both use the same settings.
+Update any saved `A4D_*` settings to the corresponding `SUGARPLUM_*` names.
 
 Set a variable in the environment of the process that reads it:
 
 - The compositor runs on the Linux host.
-- Our own SkyLight (the pinned build) and the layer readback library run inside each app in Darling, so pass their variables inside the guest, for example `darling shell /usr/bin/env SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug …`.
+- The layer readback library runs inside each app in Darling, so pass its variables inside the guest, for example `darling shell /usr/bin/env SUGARPLUM_LOG=info,sugarplum_layer_readback=debug …`.
 - The VM runners set several component variables themselves and overwrite yours. See [Harness](#harness) for the ones they let you choose.
 
 ## Darling
@@ -21,7 +21,7 @@ Set a variable in the environment of the process that reads it:
 
 | Variable | Values and default |
 | --- | --- |
-| `SUGARPLUM_LOG` | Log filter for the compositor, our own SkyLight, the Mach relay and the readback library, in `tracing` directive syntax. Default `info`. Add `sugarplum_skylight_ffi::stubs=debug` to trace our own SkyLight's stub calls. Darling uses its own `STUB_VERBOSE`. `RUST_LOG` is not read. |
+| `SUGARPLUM_LOG` | Log filter for the compositor, the Mach relay and the readback library, in `tracing` directive syntax. Default `info`. Darling uses its own `STUB_VERBOSE`. `RUST_LOG` is not read. |
 
 ## Compositor (`sugarplum-windowserver`)
 
@@ -38,15 +38,6 @@ The relay runs inside Darling as a launchd job and forwards Apple's SkyLight's M
 | --- | --- |
 | `SUGARPLUM_MACH_RELAY_SOCKET` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
 | `SUGARPLUM_MACH_RELAY_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/mach-relay.log`, which is under `/tmp/sugarplum/logs/` on the host. `SUGARPLUM_LOG` filters it. |
-
-## Our own SkyLight
-
-Read by the build that [`build-legacy-skylight.sh`](../scripts/build-legacy-skylight.sh) makes from commit `1dfc727`; Apple's SkyLight reads none of them. It delivers input through the native event port and activates apps with AppKit-defined events. It sends the open-application AppleEvent once, after the first successful compositor connection.
-
-| Variable | Values and default |
-| --- | --- |
-| `SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
-| `SUGARPLUM_SKYLIGHT_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-<pid>.log`, which is under `/tmp/sugarplum/logs/` on the host. |
 
 ## Layer readback library (`sugarplum-layer-readback`)
 
@@ -137,7 +128,7 @@ The SDDM session and the `dock-launch` runner write `SUGARPLUM_RBS_CHILD_LOG` in
 | --- | --- |
 | `SUGARPLUM_HARNESS_PIXEL_REPORT` | `1` makes the pixel checks of the desktop runner (`systemuiserver`, `controlcenter`, `desktop-session`) report every mismatch (`Unexpected pixels in … expected …, got <hash>`) and continue, then fail at the end, so one run collects every new reference hash. `layout-de` ignores it: a wrong text always fails that run. Forwarded by `vm-test`. |
 | `SUGARPLUM_HARNESS_OS_LOG_DEBUG` | `1` turns on debug-level os_log in the Mac processes the VM runners start: they put `OS_ACTIVITY_MODE=debug` in the environment of the apps (`darling shell /usr/bin/env ...`, and the apps RunningBoard starts through its environment file) and in the wrappers that start Apple's `launchservicesd`, `iconservicesd` and `iconservicesagent`. Unset or `0`: debug messages stay dropped, as on macOS, except where a check reads them: in Dock's own process in the Dock database runs (`db`, `icons`, `dock-launch`), for its "Loaded LS database" message, and in the two icon services in `icons`. Forwarded by `just vm-test`; the SDDM session gets it through the file `~/sugarplum-work/session/os-log-debug` that the SDDM runner writes or removes. |
-| `SUGARPLUM_HARNESS_APP_LOG` | Extra `SUGARPLUM_LOG` filters appended for the apps a runner launches inside Darling. On Apple's SkyLight (the native, Finder, `menus` and Dock runners, and Dock, Finder, Calculator, TextEdit, SystemUIServer and ControlCenter in the SDDM session) it defaults to `sugarplum_layer_readback=debug`, for `layer-readback.log`. For Dock the default leaves out `sugarplum_layer_readback::bitmap`, which at `debug` writes every frame to a file. It does not reach what the session starts itself: Dock, Finder and the Calculator of the Dock tile. On ours, for example `sugarplum_skylight::input_trace=debug` shows per-event input and the answers of the button and modifier state calls in `skylight.log`. Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_APP_LOG` | Extra `SUGARPLUM_LOG` filters appended for the apps a runner launches inside Darling. Defaults to `sugarplum_layer_readback=debug`, for `layer-readback.log`. For Dock the default leaves out `sugarplum_layer_readback::bitmap`, which at `debug` writes every frame to a file. It does not reach what the session starts itself: Dock, Finder and the Calculator of the Dock tile. Forwarded by `vm-test`. |
 | `SUGARPLUM_HARNESS_BACKEND` | `winit` (default) runs the compositor nested in KDE. `drm` runs it on a spare VT under seatd in the native and Finder runners, through [`sugarplum-vm-backend.sh`](../harness/tests/sugarplum-vm-backend.sh). |
 | `SUGARPLUM_HARNESS_VT` | Virtual terminal for the DRM smoke and the `drm` backend. Default `8`. KDE's VT (tty1, or tty2 with SDDM autologin), any VT a logind session is on (SDDM's greeter, a Sugarplum session) and any VT with a process on it are refused. |
 | `SUGARPLUM_HARNESS_VT_DEADLINE` | Seconds before the watchdog returns to KDE's VT. Default `600`. |
@@ -164,7 +155,6 @@ Used by [`harness/macos-probe/`](../harness/macos-probe/README.md) inside the Bi
 
 | Variable | Values and default |
 | --- | --- |
-| `SUGARPLUM_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../overlays/build-compat-overlays.sh) and [`build-legacy-skylight.sh`](../scripts/build-legacy-skylight.sh). Default `dist/overlays/`. |
 | `SUGARPLUM_BUILD_PROBE_DIR` | Output directory of [`harness/macos-probe/build.sh`](../harness/macos-probe/build.sh), also read by `deploy.sh`. Default `dist/macos-probe/`. |
 | `SUGARPLUM_HARNESS_INSTALLER` | Big Sur 20G1443 installer for [`ota-source.sh`](../harness/tools/ota-source.sh): `InstallAssistant.pkg`, a createinstallmedia `.iso`/`.dmg`, a `SharedSupport.dmg`, an `Install macOS*.app` folder or the OTA zip. Default `InstallAssistant.pkg` in the repository root. Read by [`extract-finder-icons.sh`](../harness/tools/extract-finder-icons.sh), [`extract-bootstrap-media.sh`](../harness/tools/extract-bootstrap-media.sh) and `vm-bootstrap.sh` (`--installer` overrides it). |
 | `SUGARPLUM_HARNESS_OTA_ZIP` | An already open OTA zip. `ota-source.sh` uses it without mounting anything; `extract-bootstrap-media.sh` sets it so its children share one mount. |

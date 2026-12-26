@@ -1,12 +1,12 @@
 # SkyLight windows and surfaces
 
-Build: Big Sur `20G1443`, Intel `x86_64`. Our own SkyLight is a pinned build and its source is no longer in the repository: signatures and cache addresses are next to each export in [`crates/skylight-ffi/` at `1dfc727`](https://github.com/ALinuxPerson/sugarplum/blob/1dfc727/crates/skylight-ffi/src/lib.rs).
+Build: Big Sur `20G1443`, Intel `x86_64`. Our own SkyLight, which apps ran on until December 2026, is gone. What these notes say about it was seen then. Signatures and cache addresses are next to each export in [`crates/skylight-ffi/` at `1dfc727`](https://github.com/ALinuxPerson/sugarplum/blob/1dfc727/crates/skylight-ffi/src/lib.rs).
 
 ## Framework loading
 
 - Apple's SkyLight links CoreGraphics and QuartzCore. CoreGraphics links back to SkyLight with `LC_LOAD_UPWARD_DYLIB`. **[binary]**
-- The overlay (our own SkyLight) links a Rust static archive with Clang. Using `objc2-app-kit` for `NSApplication` and `NSWindow` methods and `objc2-quartz-core` for `CALayer` and `CATransaction` left no AppKit or QuartzCore dependency in the final Mach-O. Class lookup still happens at runtime. Check the overlay with `otool -L` since Cargo test binaries link separately. **[binary]**
-- Generated `NSEvent` constructors and menu methods also leave the overlay free of an AppKit load command. The observer imports `CFRunLoopGetMain`, `CFRunLoopObserverCreateWithHandler` and `CFRunLoopAddObserver` from the existing CoreFoundation dependency. **[binary]**
+- Our own SkyLight linked a Rust static archive with Clang. Using `objc2-app-kit` for `NSApplication` and `NSWindow` methods and `objc2-quartz-core` for `CALayer` and `CATransaction` left no AppKit or QuartzCore dependency in the final Mach-O. Class lookup still happens at runtime. Check such a library with `otool -L`, since Cargo test binaries link separately. **[binary]**
+- Generated `NSEvent` constructors and menu methods also left it free of an AppKit load command. The observer imports `CFRunLoopGetMain`, `CFRunLoopObserverCreateWithHandler` and `CFRunLoopAddObserver` from the existing CoreFoundation dependency. **[binary]**
 - Adding `-framework CoreGraphics` supplied the bitmap, drawing and color space imports, including `kCGColorSpaceSRGB`. The private `CGSGetRegionBounds` still uses runtime lookup. **[binary]**
 - With all three binding crates, the DRM [paired run](../archive/checkpoints.md#generated-framework-bindings) rendered both apps, resized TextEdit and returned focus to Calculator for `2 + 3 = 5`. **[run]**
 - Dock installed the generated run-loop observer in the [SystemUIServer control](../archive/checkpoints.md#appkit-events-and-run-loop-observers). Both status menus opened and dismissed with the generated popup method. **[run]**
@@ -71,16 +71,9 @@ What `renderInContext:` does to a light Big Sur menu, and why the readback libra
 - Measured there and no help: filling the bitmap before drawing, `multiplyBlendMode` or `darkenBlendMode` instead of `plusD`. Without a filter the whole panel is lost. The label layer alone, over a filled bitmap, draws correctly, and so does a small tree made by hand. Which step of QuartzCore's drawing goes wrong is not known. **[mac]**
 - Filling the panel's color in behind the finished drawing closes the holes. The labels are then blended normally, a little lighter than plus darker makes them. **[run]**
 
-## When window contents are read back and published
+## Which windows AppKit flushes
 
-This is what the pinned build of our own SkyLight does. For apps on Apple's SkyLight, see the [readback library](../../crates/layer-readback/src/lib.rs).
-
-SkyLight reads a window's layers with software readback and sends the frame to WindowServer only when something asks. A layer change by itself triggers nothing: there is no hook on a CoreAnimation commit. **[run]**
-
-- AppKit's `SLSFlushWindowContentRegion` and `SLSFlushWindow` publish the window named (always). AppKit calls them for the menu bar window but not for the browser windows of Finder, which host layers: the trace shows no flush call for those after a view change. **[run]**
-- `schedule_repaint` reads every window with a layer context or surface, on the main queue, at most one pass pending. It runs on input events that are not plain motion, on app activation, on `SLSReenableUpdateTokenWithSeed` and on surface changes. While a menu is open, only the pop-up level windows and the menu bar are read and published each time, and the others at most every 250 ms.
-- The run-loop observer (after CoreAnimation's commit observer) repaints only windows with surfaces, as the Dock needs. Its interval starts at 16 ms, doubles while passes find nothing new up to 1 s, and returns to 16 ms on a change or an input event.
-- A menu that closes by ordering out its pop-up level window starts four further passes, at 250, 600, 1000 and 1500 ms, which publish only changed frames, because the command it chose runs after the close with no input to follow. A change in any other window with no input and no flush call stays unpublished until one of the triggers above. **[inferred]**
+- AppKit calls `SLSFlushWindowContentRegion` and `SLSFlushWindow` for the menu bar window, but not for the browser windows of Finder, which host layers: the trace shows no flush call for those after a view change. **[run]**
 
 ## Display
 
@@ -92,7 +85,7 @@ SkyLight reads a window's layers with software readback and sends the frame to W
 - Dock calls `SLSGetPotentiallyActiveDisplayList` twice, `(0, NULL, &count)` and then `(count + 5, buf, &count)`, before it creates its desktop picture window; a count of 0 makes it skip the display queries that precede `SLSNewConnection`. **[mac]**
 - Big Sur `20G1443` Dock sends orientation codes 2, 3, and 4 to `SLSSetDockRectWithOrientation`. The reconstructed HIServices header assigns those values to Bottom, Left, and Right. It also lists Top as 1, which this Dock call site does not emit. **[binary]** **[inferred]** [CoreDockPrivate.h](https://github.com/rcarmo/qsb-mac/blob/master/QuickSearchBox/externals/UndocumentedGoodness/CoreDock/CoreDockPrivate.h)
 - The same Dock call site passes reason separately from orientation. Its callers supply 1, 4, and 5 on several paths. The older `SLSSetDockRectWithReason` wrapper supplies zero for the extra orientation argument. The binary establishes these values but leaves the reason names unresolved. **[binary]**
-- AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets we fill are in [`display.rs`](https://github.com/ALinuxPerson/sugarplum/blob/1dfc727/crates/skylight/src/display.rs). **[binary]** **[run]**
+- AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets our own SkyLight filled are in [`display.rs`](https://github.com/ALinuxPerson/sugarplum/blob/1dfc727/crates/skylight/src/display.rs). **[binary]** **[run]**
 - HIToolbox sizes stack buffers from the display count (`SLGetActiveDisplayList`, `CGGetDisplaysWithPoint`). A stub that reports success without writing the count crashes the caller. **[run]**
 - `SLSServerMightHaveAcceleration` returns a one-byte bool (`setne al` or `xor eax, eax`). **[binary]** It was false in every call on the `GPU=off` boot. **[mac]**
 - The VM's main display ID is `0x5b81c5c0`, not a small integer. `SLDisplayCopyAllDisplayModes` returns a real array of mode objects; the one AppKit queried was 640×480 with IOFlags `0x0200040b`. **[mac]**
@@ -114,7 +107,7 @@ Big Sur `20G1443`, software rendering (`GPU=off`), from the [SkyLight tracer](..
 
 - SkyLight exports 1502 functions; no two share an address, so interposing one name never catches another **[binary]**. The `CGS*` names apps such as Dock import are not SkyLight's: CoreGraphics exports them and calls the `SLS*` function **[binary]**.
 - `DYLD_INSERT_LIBRARIES` interposing reaches calls made from AppKit, HIToolbox and CoreGraphics inside the shared cache, and from launchd agents when the variable is set with `launchctl setenv` in the GUI domain before the job restarts **[mac]**.
-- A launch plus a few idle seconds of Calculator, TextEdit, Finder and Dock calls 236 distinct SkyLight functions (Calculator 177, TextEdit 136, Finder 185, Dock 79, tracer records included) **[mac]**. Our SkyLight exports 109 of them; the other 127 reach Darling's stock stubs.
+- A launch plus a few idle seconds of Calculator, TextEdit, Finder and Dock calls 236 distinct SkyLight functions (Calculator 177, TextEdit 136, Finder 185, Dock 79, tracer records included) **[mac]**. Our own SkyLight exported 109 of them; the other 127 reached Darling's stock stubs.
 - The most frequent of those 127: `SLPixelAccessRelease` (all four apps), the `SLSDevice*` family (`GetResolution`, `GetGeometry`, `GetProfile`, `Lock`, `Unlock`; Calculator and Finder), tracking and structural regions (`SLSAddTrackingRegion`, `SLSStructuralRegionSetEventMask`, `SLSTrackingRegionSetIsEnabled`, `SLSRemoveStructuralRegion`), `SLSRegisterConnectionNotifyProc` (all four) and the gesture submask pair **[mac]**.
 - `SLSAddTrackingRegion` returns a new region ID in `rax` (TextEdit: `0x139e`, `0x139f`, …), after which AppKit enables each region (`SLSTrackingRegionSetIsEnabled`) and sets structural regions and their event masks (`SLSStructuralRegionSetEventMask`, `…SetShape`, `…SetClippedByWindow`, `SLSRemoveStructuralRegion`). **[mac]** Darling's stock stub returns 0, and TextEdit then makes none of the follow-up calls, so tracking areas and cursor rectangles never reach WindowServer. **[run]**
 - Window properties set during these launches (`SLSSetWindowProperty`): `SpacesUnmovable` (true on Finder's desktop window, false elsewhere), `SetsCursorInBackground` false on the menu bar image window, `kCGSWindowTitle` on each Dock window (`Desktop Picture - DefaultDesktop.heic`, `LPSpringboard`, `Dock`) and `CaptureOnlyEventRegion` true on Dock's two windows. No fade key. **[mac]**

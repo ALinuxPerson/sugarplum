@@ -14,7 +14,7 @@ pub const MAX_WINDOWS_PER_CONNECTION: usize = 64;
 pub const MAX_PROPERTIES_PER_WINDOW: usize = 256;
 /// Properties on all of one connection's windows together. Observed: 12.
 pub const MAX_PROPERTIES_PER_CONNECTION: usize = 2048;
-/// The bytes of one property value, as a plist or text. Observed: 63.
+/// The bytes of one property value, as a plist or text, and so of a window's title. Observed: 63.
 pub const MAX_PROPERTY_BYTES: usize = 4096;
 /// Connection properties (`SetConnectionProperty`) on one connection. Observed: 2.
 pub const MAX_CONNECTION_PROPERTIES: usize = 64;

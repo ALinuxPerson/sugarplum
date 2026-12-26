@@ -221,7 +221,7 @@ Sets a named property of a window.
 
 - Keys: `kCGSWindowTitle` (a string), `SpacesUnmovable`, `SetsCursorInBackground` and `CaptureOnlyEventRegion` (booleans). [mac]
 
-Our server: stored. The title, `FadeOnOrderOut` and `FadeDuration` also take effect. At most 256 properties per window, 2048 per connection and 4096 bytes each.
+Our server: stored. The title, `FadeOnOrderOut` and `FadeDuration` also take effect. At most 256 properties per window, 2048 per connection and 4096 bytes each, which bounds the title too.
 
 ### DeleteWindowProperty
 

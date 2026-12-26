@@ -10,21 +10,6 @@ use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
 /// Where a new window goes on an axis if the app asks for a spot off screen.
 const OFF_SCREEN_PLACEMENT: i32 = 120;
 
-/// The most bytes of a window title that are kept.
-const MAX_TITLE_BYTES: usize = 23;
-
-/// A title cut to [`MAX_TITLE_BYTES`], at a character boundary.
-fn truncated_title(mut title: String) -> String {
-    if title.len() > MAX_TITLE_BYTES {
-        let mut end = MAX_TITLE_BYTES;
-        while !title.is_char_boundary(end) {
-            end -= 1;
-        }
-        title.truncate(end);
-    }
-    title
-}
-
 impl<B: Backings> WindowServer<B> {
     /// Create a window for `client` where it asks for it, or at 120, 120 if that is off screen, on top of the windows of the
     /// default level. The window is on screen from its first frame, unless it is ordered out before. `None` once
@@ -141,14 +126,14 @@ impl<B: Backings> WindowServer<B> {
         );
     }
 
-    /// Title a window.
+    /// Title a window. The title is kept whole: whoever takes it from a client bounds its length.
     pub fn set_window_title(&mut self, key: WindowKey, title: String, fx: &mut Effects) {
         let (pid, wid) = key;
         let Some(win) = self.windows.get_mut(key) else {
             return;
         };
         fx.redraw = true;
-        win.title = truncated_title(title);
+        win.title = title;
         tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
         // Mark the extra before its first frame and before AppKit's
         // later status-slot registration can identify it.

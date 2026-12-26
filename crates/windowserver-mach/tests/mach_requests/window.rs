@@ -766,7 +766,7 @@ fn an_empty_list_of_tags_succeeds_and_changes_nothing() {
 }
 
 #[test]
-fn window_properties_regions_and_blobs_are_bounded_and_a_title_is_cut() {
+fn window_properties_regions_and_titles_are_bounded() {
     use sugarplum_mig::window::{PropertyValue, SetWindowProperty, SetWindowRegionInline};
     use sugarplum_windowserver_mach::limits::{
         MAX_NAMED_REGIONS_PER_WINDOW, MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES,
@@ -834,39 +834,37 @@ fn window_properties_regions_and_blobs_are_bounded_and_a_title_is_cut() {
         )),
         1000
     );
-    // A title longer than the server keeps is cut, at a character boundary.
+    // A title is a property like the others: kept whole up to the limit, and refused past it.
     let (client, wid) = client_with_window(&mut server, 1901);
-    let long = format!("{}é{}", "a".repeat(22), "b".repeat(20));
-    let title = SetWindowProperty {
-        wid,
-        key: "kCGSWindowTitle".into(),
-        value: PropertyValue::String(long),
-    };
-    assert_eq!(
-        retcode(&ask(
+    let mut set_title = |title: &str| {
+        let title = SetWindowProperty {
+            wid,
+            key: "kCGSWindowTitle".into(),
+            value: PropertyValue::String(title.into()),
+        };
+        let answer = ask(
             &mut server,
             client,
             1901,
             43,
-            &RequestMessage::encode(&title)
-        )),
-        0
-    );
-    let (list, _) = server.server().window_list();
-    let shown = list["windows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|w| w["number"].as_u64() == Some(u64::from(wid.0)))
-        .unwrap()["title"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(
-        shown,
-        "a".repeat(22),
-        "23 bytes would split the two-byte character"
-    );
+            &RequestMessage::encode(&title),
+        );
+        let (list, _) = server.server().window_list();
+        let shown = list["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["number"].as_u64() == Some(u64::from(wid.0)))
+            .unwrap()["title"]
+            .clone();
+        (retcode(&answer), shown)
+    };
+    let longest = "\u{e9}".repeat(MAX_PROPERTY_BYTES / 2);
+    for title in ["Screenshot 2026-12-25 at 10.41.07.png", &longest] {
+        assert_eq!(set_title(title), (0, title.into()));
+    }
+    let too_long = format!("{longest}a");
+    assert_eq!(set_title(&too_long), (1000, longest.into()));
 }
 
 #[test]

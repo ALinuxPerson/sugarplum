@@ -19,8 +19,9 @@
 //! - `backing`: the memory a client draws a window into.
 //!
 //! A handler is an implementation of `Handler` on the type of the request. The file of a group holds the functions that match
-//! on a request and run its handler, and the handlers. What these use is in the group's `helpers` module, with what is called
-//! when no request is being answered.
+//! on a request and run its handler, and the handlers. In a group with several subjects (`connection`, `window` and `session`)
+//! these are in a module for each, named as in the protocol crate. What they use is in the group's `helpers` module, with what
+//! is called when no request is being answered.
 
 mod backing;
 mod connection;

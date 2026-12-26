@@ -3,15 +3,17 @@
 
 use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::{
-    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValue,
-    GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
-    GetSymbolicHotKeyValuesAndStatesReply, HotKeyState, HotKeyTrigger, LAST_SYMBOLIC_HOT_KEY,
-    RegisterForKey, RemoveHotKey, SetHotKey, SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption,
-    SpecialKey,
+    ExitSpecialKeyMode, GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
+    GetSymbolicHotKeyValue, GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
+    GetSymbolicHotKeyValuesAndStatesReply, HotKeyState, HotKeyTrigger, IsSymbolicHotKeyEnabled,
+    LAST_SYMBOLIC_HOT_KEY, RegisterForKey, RemoveHotKey, SetGlobalHotKeyOperatingMode, SetHotKey,
+    SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption, SpecialKey,
 };
+use sugarplum_skylight_protocol::replies::WordsReply;
 
 use crate::Backings;
 use crate::limits::{MAX_HOT_KEYS_PER_CONNECTION, MAX_OWN_HOT_KEYS_PER_CONNECTION};
+use crate::skylight::connection::helpers::stored_on_connection;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::Reason;
 
@@ -33,6 +35,15 @@ impl Handler for SetSymbolicHotKeyEnabled {
             "SetSymbolicHotKeyEnabled"
         );
         Ok(())
+    }
+}
+
+impl Handler for IsSymbolicHotKeyEnabled {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let enabled = cx.server.hot_keys.is_enabled(self.hot_key);
+        Ok(WordsReply::new([u32::from(enabled)]))
     }
 }
 
@@ -172,4 +183,19 @@ impl Handler for RegisterForKey {
             Reason::SpecialKeyTaken { key, holder }.with(ReturnCode::CG_NONE_AVAILABLE)
         })
     }
+}
+
+/// No special key is ever pressed, so none has a mode to leave.
+impl Handler for ExitSpecialKeyMode {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        tracing::debug!(key = self.key.0, "ExitSpecialKeyMode: not acted on");
+        Ok(())
+    }
+}
+
+stored_on_connection! {
+    SetGlobalHotKeyOperatingMode => |app, sent| app.hot_key_mode = sent.mode;
 }

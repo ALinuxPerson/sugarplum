@@ -2,12 +2,64 @@
 //! making one current changes nothing on screen.
 
 use sugarplum_models::ReturnCode;
-use sugarplum_skylight_protocol::connection::{RegisterCursorImages, RegisterCursorImagesReply};
+use sugarplum_skylight_protocol::connection::{
+    ForceWaitCursorActive, GetCursorScale, GetCursorScaleReply, IsCursorRegistered, ObscureCursor,
+    RegisterCursorImages, RegisterCursorImagesReply, SetRegisteredCursor, ShowCursor,
+};
 
 use crate::Backings;
 use crate::limits::{MAX_CURSORS_PER_CONNECTION, MAX_SESSION_CURSORS};
+use crate::skylight::connection::helpers::stored_on_connection;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::Reason;
+
+/// No connection can hide the cursor, so there is no hide to undo.
+impl Handler for ShowCursor {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        tracing::debug!(
+            cid = self.cid.0,
+            force = self.force,
+            "ShowCursor: not acted on"
+        );
+        Ok(())
+    }
+}
+
+impl Handler for ObscureCursor {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let pid = cx.server.pid_of(self.cid);
+        let pid =
+            pid.ok_or(Reason::NoConnection(self.cid).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
+        let hidden = cx.server.obscure_cursor(pid);
+        tracing::debug!(pid = pid.0, hidden, "ObscureCursor");
+        cx.fx.redraw |= hidden;
+        Ok(())
+    }
+}
+
+/// The compositor draws the cursor, and has no wait cursor.
+impl Handler for ForceWaitCursorActive {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        tracing::debug!(active = self.active, "ForceWaitCursorActive: not acted on");
+        Ok(())
+    }
+}
+
+impl Handler for IsCursorRegistered {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        Ok(cx.server.knows_cursor(cx.client, &self.name))
+    }
+}
 
 /// Keep the name. One that is registered already stays so, as on Big Sur, where the new cursor replaces the old. The seed is
 /// counted here for the cursors that are taken at once. It is not written to the scoreboard, so an app that compares the two
@@ -50,4 +102,18 @@ impl Handler for RegisterCursorImages {
             seed: cx.server.cursors.seed,
         })
     }
+}
+
+/// The compositor draws the cursor at one size.
+impl Handler for GetCursorScale {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        Ok(GetCursorScaleReply { scale: 1.0 })
+    }
+}
+
+stored_on_connection! {
+    SetRegisteredCursor => |app, sent| app.current_cursor = Some(sent.name);
 }

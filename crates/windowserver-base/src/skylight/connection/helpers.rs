@@ -17,6 +17,40 @@ use crate::{
     WindowServer,
 };
 
+/// Implements [`Handler`] for the routines that only store what was sent, on the sender's connection.
+macro_rules! stored_on_connection {
+    ($($request:ty => |$app:ident, $sent:ident| $store:expr;)*) => {
+        $(impl Handler for $request {
+            const OUTCOME: Outcome = Outcome::Stored;
+
+            fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+                let ($app, $sent) = (cx.app()?, self);
+                $store;
+                Ok(())
+            }
+        })*
+    };
+}
+pub(super) use stored_on_connection;
+
+/// Implements [`Handler`] for the routines that only store what was sent, on a structural region of the sender's.
+macro_rules! stored_on_region {
+    ($($request:ty => |$region:ident, $sent:ident| $store:expr;)*) => {
+        $(impl Handler for $request {
+            const OUTCOME: Outcome = Outcome::Stored;
+
+            fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+                cx.app()?;
+                let $sent = self;
+                cx.server
+                    .structural_change(cx.client, $sent.id, |$region| $store);
+                Ok(())
+            }
+        })*
+    };
+}
+pub(super) use stored_on_region;
+
 impl<B: Backings> WindowServer<B> {
     /// The windows of the connection `cid`, or all of them for 0, that are ordered in or that are not, front to back.
     pub(super) fn windows_by_order(

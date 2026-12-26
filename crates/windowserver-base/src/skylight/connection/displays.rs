@@ -2,15 +2,28 @@
 
 use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::{
-    CopyDisplayInfoDictionary, DisplayGetPresetCount, DisplayIsThermallyLimited,
-    ServiceForDisplayNumber, ServiceForDisplayNumberReply, display_info_dictionary,
+    AcceleratorForDisplayNumber, AcceleratorForDisplayNumberReply, AcceleratorId,
+    CopyDisplayInfoDictionary, DisplayChangedSeedCheckValidity, DisplayGetPresetCount,
+    DisplayGetRefreshTiming, DisplayIsThermallyLimited, ServiceForDisplayNumber,
+    ServiceForDisplayNumberReply, display_info_dictionary,
 };
 use sugarplum_skylight_protocol::replies::{ArrayReply, WordsReply};
 
-use super::helpers::UNKNOWN_DISPLAY;
 use crate::Backings;
+use crate::skylight::connection::helpers::UNKNOWN_DISPLAY;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::Reason;
+
+/// No display has an accelerator. Its id is the unit, as in every recorded reply.
+impl Handler for AcceleratorForDisplayNumber {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(AcceleratorForDisplayNumberReply {
+            id: AcceleratorId(self.unit.0),
+        })
+    }
+}
 
 /// There is no IOKit service behind the display.
 impl Handler for ServiceForDisplayNumber {
@@ -25,6 +38,27 @@ impl Handler for ServiceForDisplayNumber {
             }
             Some(_) => Ok(ServiceForDisplayNumberReply {}),
         }
+    }
+}
+
+impl Handler for DisplayChangedSeedCheckValidity {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        let config = cx.server.display();
+        let seeds = cx.server.display_description.seeds(config);
+        Ok(self.seed == seeds.changed)
+    }
+}
+
+/// Recorded constant, 56 of 56.
+impl Handler for DisplayGetRefreshTiming {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.app()?;
+        Ok(WordsReply::new([0, 0, 0x01fc_a055, 0]))
     }
 }
 

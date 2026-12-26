@@ -58,6 +58,27 @@ macro_rules! on_window {
 }
 pub(super) use on_window;
 
+/// Implements [`WindowHandler`] for the routines that only store what was sent, up to a limit if one is named.
+macro_rules! stored {
+    ($($request:ty => |$held:ident, $sent:ident| $store:expr $(, limit $limit:expr)?;)*) => {
+        $(impl WindowHandler for $request {
+            on_window!(Change, Stored);
+
+            $(fn over_limit<B: Backings>(&self, _: WindowKey, _: &Cx<'_, B>) -> Option<&'static str> {
+                let $sent = self;
+                $limit
+            })?
+
+            fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+                let $sent = self;
+                cx.server.set_on_window(key, |$held| $store);
+                Ok(())
+            }
+        })*
+    };
+}
+pub(super) use stored;
+
 impl<R: WindowHandler> Handler for R {
     const OUTCOME: Outcome = <R as WindowHandler>::OUTCOME;
 

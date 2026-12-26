@@ -3,11 +3,14 @@
 use sugarplum_models::{EventMask, ReturnCode, WindowId};
 use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, RemoveStructuralRegion, ReserveStructuralRegionIDRange,
-    ReserveStructuralRegionIDRangeReply, TrackingRegionSetForceConfig,
+    ReserveStructuralRegionIDRangeReply, StructuralRegionSetClippedByWindow,
+    StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetForceConfig,
+    TrackingRegionSetIsEnabled,
 };
 
 use crate::Backings;
 use crate::limits::MAX_BLOB_BYTES;
+use crate::skylight::connection::helpers::stored_on_region;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::{Reason, status};
 use crate::structural_regions::{ReserveError, StructuralRegion};
@@ -110,4 +113,11 @@ impl Handler for TrackingRegionSetForceConfig {
         );
         checked
     }
+}
+
+stored_on_region! {
+    StructuralRegionSetEventMask => |region, sent| region.event_mask = sent.mask;
+    StructuralRegionSetClippedByWindow => |region, sent| region.clipped_by = sent.window;
+    StructuralRegionSetShape => |region, sent| region.shape = sent.shape;
+    TrackingRegionSetIsEnabled => |region, sent| region.enabled = sent.enabled;
 }

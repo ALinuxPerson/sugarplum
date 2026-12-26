@@ -581,7 +581,7 @@ Adds a structural region.
   4. With neither of them: 1010 for a window that does not exist (window 0 too), and 1001 for one the connection has no rights to. With one of them: 1001 if it is unknown or its window is another than the one named, and 1010 if the connection may not change it.
   5. 1000 for an empty or unreadable shape, and when the region cannot be made.
 
-Our server: stored. Refused with the same statuses: 1001 for an id outside the connection's ranges, 1010 for a window that does not exist and 1001 for one that the sender does not own, then 1000 for a shape over the size limit or more than 4096 regions per connection. The other checks are missing: it accepts window 0 without a layer context, any type, and an id that is in use, whose region it replaces. Events do not use the regions, and the words at 60 to 76 are not read.
+Our server: stored. The same checks with the same statuses, and 1000 also for a shape over the size limit or more than 4096 regions per connection. It cannot tell whether a layer context exists, because the readback library takes those over in the app, so it accepts any. Events do not use the regions, and the word at 76 is not read.
 
 ### StructuralRegionSetShape
 

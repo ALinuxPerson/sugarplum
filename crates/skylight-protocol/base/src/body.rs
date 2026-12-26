@@ -48,12 +48,12 @@
 
 use euclid::{Rect, Transform2D};
 use sugarplum_models::{
-    AppearanceTheme, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DisplayChangedSeed,
-    DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, GroupOrdering,
-    HostTime, KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale, PortHandle,
-    ProcessSerialNumber, SpaceId, SpaceMask, SpaceType, Stride, StructuralRegionId, SurfaceId,
-    SymbolicHotKey, TransformPlacement, UpdateSeed, VirtualKeycode, WindowId, WindowLevel,
-    WindowRole, WindowTags,
+    AppearanceTheme, ColorSpaceId, ConnectionId, ContextId, DesktopPoint, DesktopRect,
+    DisplayChangedSeed, DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask,
+    GroupOrdering, HostTime, KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale, PortHandle,
+    ProcessSerialNumber, SpaceId, SpaceMask, SpaceType, Stride, StructuralRegionId,
+    StructuralRegionType, SurfaceId, SymbolicHotKey, TransformPlacement, UpdateSeed,
+    VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{F64, U32, U64};
@@ -316,6 +316,7 @@ wire!(newtype Field:
     KeyFocusId,
     UpdateSeed,
     ColorSpaceId,
+    ContextId,
     SurfaceId,
     SymbolicHotKey,
     Stride,
@@ -323,6 +324,14 @@ wire!(newtype Field:
     WindowId,
 );
 wire!(bitflags Field: EventFlags, EventMask, KeyFocusOptions, SpaceMask);
+impl Field for StructuralRegionType {
+    fn from_word(word: u32) -> Self {
+        Self::from(word)
+    }
+    fn word(self) -> u32 {
+        self.into()
+    }
+}
 impl Field for WindowLevel {
     fn from_word(word: u32) -> Self {
         Self::from(word as i32)

@@ -1,10 +1,13 @@
 //! What the connection-level routines use to answer, and what tells those concerned of a change of the key focus.
 
 use sugarplum_models::{
-    ConnectionId, ProcessSerialNumber, ReturnCode, StructuralRegionId, SymbolicHotKey,
+    ConnectionId, ContextId, Pid, ProcessSerialNumber, ReturnCode, StructuralRegionId,
+    SymbolicHotKey, WindowId,
 };
 use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
-use sugarplum_skylight_protocol::connection::{HotKeyRepresentation, LAST_SYMBOLIC_HOT_KEY};
+use sugarplum_skylight_protocol::connection::{
+    AddStructuralRegionOfType, HotKeyRepresentation, LAST_SYMBOLIC_HOT_KEY,
+};
 
 use crate::hot_keys::default_hot_key;
 use crate::skylight::refusal::{Reason, Refusal};
@@ -70,6 +73,47 @@ impl<B: Backings> WindowServer<B> {
         }
         default_hot_key(hot_key)
             .ok_or(Reason::HotKeyWithoutDefault(hot_key).with(ReturnCode::CG_FAILURE))
+    }
+
+    /// Check what a new structural region goes into: a region, a layer context or a window, and only a layer context without a
+    /// window. The statuses and their order are Big Sur's.
+    pub(super) fn check_region_place(
+        &self,
+        client: ConnectionId,
+        pid: Pid,
+        request: &AddStructuralRegionOfType,
+    ) -> Result<(), Refusal> {
+        let (id, wid, parent) = (request.id, request.wid, request.parent);
+        let in_region = parent != StructuralRegionId::NONE;
+        let in_context = request.layer_context != ContextId::NONE;
+        if in_region && in_context {
+            return Err(Reason::RegionInTwo(id).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        }
+        if in_region {
+            let found = self.structural_regions.get(parent);
+            let Some(region) = found.filter(|region| region.wid == wid) else {
+                let reason = Reason::RegionInNoRegion { id, parent, wid };
+                return Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+            };
+            // Every connection of its process may change a region.
+            if self.pid_of(region.owner) != Some(pid) {
+                let reason = Reason::RegionInOtherRegion { id, parent };
+                return Err(reason.with(ReturnCode::CG_INVALID_OPERATION));
+            }
+            return Ok(());
+        }
+        if in_context && wid == WindowId::NONE {
+            return Ok(());
+        }
+        if self.find_window(wid).is_none() {
+            let reason = Reason::RegionOfNoWindow { id, wid };
+            return Err(reason.with(ReturnCode::CG_INVALID_OPERATION));
+        }
+        if !self.owns_window(client, pid, wid) {
+            let reason = Reason::RegionOfOtherWindow { id, wid };
+            return Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        }
+        Ok(())
     }
 
     /// Change a structural region the client added.

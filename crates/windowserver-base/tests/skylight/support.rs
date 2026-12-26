@@ -2,11 +2,12 @@
 
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
-    BackingType, BufferGeneration, ConnectionId, DesktopSize, FrameNumber, MessageId, OrderMode,
-    OrderPlace, Pid, PortKind, Stride, StructuralRegionId, WindowId, WindowTags,
+    BackingType, BufferGeneration, ConnectionId, ContextId, DesktopSize, FrameNumber, MessageId,
+    OrderMode, OrderPlace, Pid, PortKind, Stride, StructuralRegionId, StructuralRegionType,
+    WindowId, WindowTags,
 };
+use sugarplum_skylight_protocol::connection::AddStructuralRegionOfType;
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
-use sugarplum_skylight_protocol::connection::{AddStructuralRegionOfType, UndecodedWords};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
@@ -306,10 +307,11 @@ pub(crate) const fn region(
     shape: sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal>,
 ) -> AddStructuralRegionOfType {
     AddStructuralRegionOfType {
-        kind: 1,
+        kind: StructuralRegionType::Tracking,
         wid,
         shape,
-        undecoded: UndecodedWords([0; 3]),
+        parent: StructuralRegionId::NONE,
+        layer_context: ContextId::NONE,
         after_count: 0,
         id: StructuralRegionId(id),
     }

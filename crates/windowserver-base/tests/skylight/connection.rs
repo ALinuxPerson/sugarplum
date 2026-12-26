@@ -3,12 +3,14 @@
 use euclid::{point2, size2};
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{
-    ConnectionId, Pid, PortHandle, PortKind, SymbolicHotKey, UpdateSeed, WindowId,
+    ConnectionId, ContextId, Pid, PortHandle, PortKind, StructuralRegionId, StructuralRegionType,
+    SymbolicHotKey, UpdateSeed, WindowBox, WindowId,
 };
 use sugarplum_skylight_protocol::connection::{
-    CursorImage, DisableUpdateForConnection, IsCursorRegistered, ReenableUpdateForConnectionSync,
-    RegisterCursorImages,
+    AddStructuralRegionOfType, CursorImage, DisableUpdateForConnection, IsCursorRegistered,
+    ReenableUpdateForConnectionSync, RegisterCursorImages,
 };
+use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::window::TerminateWindow;
 use sugarplum_windowserver_base::{Outgoing, WindowServer, limits};
@@ -37,8 +39,6 @@ fn add_region(
 
 #[test]
 fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_their_window() {
-    // Before: `AddStructuralRegionOfType` stored any client-chosen id for any window (and window 0 under any id), so each of
-    // the refused additions below was stored and the counts were higher.
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1700);
     let (other, other_wid) = client_with_window(&mut server, 1701);
@@ -48,9 +48,13 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
     let other_first = u64::from(word(&other_range, 12)) | (u64::from(word(&other_range, 16)) << 32);
     assert!(other_first >= first + 100, "ranges do not overlap");
     let count = |server: &WindowServer<NoPixels>| server.structural_regions().count();
-    // An id inside the range, on the sender's window, and on window 0: kept.
+    // An id inside the range, on the sender's window, and in a layer context without a window: kept.
     add_region(&mut server, client, 1700, wid, first);
-    add_region(&mut server, client, 1700, WindowId::NONE, first + 1);
+    let in_context = AddStructuralRegionOfType {
+        layer_context: ContextId(0x75ec_ef90),
+        ..region(first + 1, WindowId::NONE, window_region(10, 10))
+    };
+    tell(&mut server, client, 1700, &in_context.encode());
     assert_eq!(count(&server), 2);
     // An id outside every reserved range, one in another connection's range, and another connection's window: refused.
     add_region(&mut server, client, 1700, wid, first + 100);
@@ -69,7 +73,11 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
         status(&mut server, client, 1700, &TerminateWindow { wid }),
         0
     );
-    assert_eq!(count(&server), 1, "only the window 0 region is left");
+    assert_eq!(
+        count(&server),
+        1,
+        "only the region without a window is left"
+    );
     let _ = server.disconnect(client);
     assert_eq!(count(&server), 0);
 }
@@ -135,7 +143,7 @@ fn reserved_ranges_and_regions_are_bounded() {
         MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
     };
     let mut server = server();
-    let (client, _) = client_with_window(&mut server, 1800);
+    let (client, wid) = client_with_window(&mut server, 1800);
     let answer = reserve(
         &mut server,
         client,
@@ -158,7 +166,7 @@ fn reserved_ranges_and_regions_are_bounded() {
         "the connection has reserved all it may"
     );
     for index in 0..MAX_STRUCTURAL_REGIONS_PER_CONNECTION as u64 + 10 {
-        add_region(&mut server, client, 1800, WindowId::NONE, first + index);
+        add_region(&mut server, client, 1800, wid, first + index);
     }
     assert_eq!(
         server.structural_regions().count(),
@@ -600,53 +608,169 @@ fn ids_and_show_or_hide_requests_are_answered_with_these_whole_messages() {
     assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), nothing);
 }
 
+/// Add regions with the ids of the connection's one range, and expect a status for each. Requests are changed to have the
+/// next id, so that none is refused for one that was used.
+struct Regions {
+    server: WindowServer<NoPixels>,
+    next_id: u64,
+}
+
+impl Regions {
+    /// Expect this status, and that only a region that is not refused is stored.
+    #[track_caller]
+    fn add(
+        &mut self,
+        client: ConnectionId,
+        pid: u32,
+        request: AddStructuralRegionOfType,
+        code: i32,
+    ) {
+        let stored = self.server.structural_regions().count();
+        let request = request.encode();
+        let answer = ask(&mut self.server, client, pid, 5, &request);
+        assert_eq!((answer.len(), retcode(&answer)), (36, code));
+        let added = usize::from(code == 0);
+        assert_eq!(self.server.structural_regions().count(), stored + added);
+    }
+
+    /// The same for the next id.
+    #[track_caller]
+    fn next(&mut self, client: ConnectionId, request: AddStructuralRegionOfType, code: i32) {
+        let id = StructuralRegionId(self.next_id);
+        self.next_id += 1;
+        self.add(
+            client,
+            1850,
+            AddStructuralRegionOfType { id, ..request },
+            code,
+        );
+    }
+}
+
 #[test]
 fn a_structural_region_is_refused_with_big_surs_statuses_in_its_order() {
-    use sugarplum_windowserver_base::limits::{
-        MAX_BLOB_BYTES, MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
-    };
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1850);
-    let (_, other) = client_with_window(&mut server, 1851);
-    let ids = MAX_RESERVED_STRUCTURAL_IDS;
-    let first = u64::from(word(&reserve(&mut server, client, 1850, ids as u32), 12));
-    let outside = first + ids;
-    let small = || window_region(10, 10);
-    let large = || region_of_bands(MAX_BLOB_BYTES as i32 / 16);
-    let none = WindowId(0xffff);
-    add_region(&mut server, client, 1850, wid, first);
-    // The status with a reply port. Without one nothing is sent, and a refused region is not stored either way.
-    let mut answer = |request, stored: usize| {
-        let request = RequestMessage::encode(&request);
-        let answer = ask(&mut server, client, 1850, 5, &request);
-        assert_eq!(answer.len(), 36);
-        tell(&mut server, client, 1850, &request);
-        assert_eq!(server.structural_regions().count(), stored);
-        retcode(&answer)
+    let (other, foreign) = client_with_window(&mut server, 1851);
+    let sibling = connect(&mut server, 1850, "com.apple.calculator");
+    let first = u64::from(word(&reserve(&mut server, client, 1850, 100), 12));
+    let others = u64::from(word(&reserve(&mut server, other, 1851, 10), 12));
+    let siblings = u64::from(word(&reserve(&mut server, sibling, 1850, 10), 12));
+    let mut regions = Regions {
+        server,
+        next_id: first,
     };
-    let id = first + 1;
-    assert_eq!(answer(region(outside, wid, small()), 1), 1001);
-    assert_eq!(answer(region(id, none, small()), 1), 1010);
-    assert_eq!(answer(region(id, other, small()), 1), 1001);
-    assert_eq!(answer(region(id, wid, large()), 1), 1000);
-    assert_eq!(answer(region(id, WindowId::NONE, large()), 1), 1000);
-    // The id is looked at before the window, and the window before the shape.
-    assert_eq!(answer(region(outside, none, large()), 1), 1001);
-    assert_eq!(answer(region(id, none, large()), 1), 1010);
-    assert_eq!(answer(region(id, other, large()), 1), 1001);
-    // A refused region doesn't replace the one that has its id.
-    assert_eq!(answer(region(first, other, small()), 1), 1001);
-    // Up to the limit, and one more. A region that replaces another still can.
-    for added in 1..MAX_STRUCTURAL_REGIONS_PER_CONNECTION {
-        let new = region(first + added as u64, WindowId::NONE, small());
-        assert_eq!(answer(new, added + 1), 0);
+    let empty = || Region::from_box(WindowBox::zero());
+    let large = || region_of_bands(limits::MAX_BLOB_BYTES as i32 / 16);
+    let on = |wid| region(0, wid, window_region(10, 10));
+    let inside = |parent, wid| AddStructuralRegionOfType {
+        parent: StructuralRegionId(parent),
+        ..on(wid)
+    };
+    let in_context = |wid| AddStructuralRegionOfType {
+        layer_context: ContextId(9),
+        ..on(wid)
+    };
+    let none = WindowId(0xffff);
+    regions.next(client, on(wid), 0);
+    regions.add(other, 1851, region(others, foreign, window_region(9, 9)), 0);
+
+    // An id outside the range, and one that was used, come before all else.
+    let everything_wrong = |id| AddStructuralRegionOfType {
+        kind: StructuralRegionType::Other(2),
+        ..region(id, none, empty())
+    };
+    regions.add(client, 1850, everything_wrong(first + 100), 1001);
+    regions.add(client, 1850, everything_wrong(first), 1001);
+    // Then the type, and then being in two places.
+    let both = |kind| AddStructuralRegionOfType {
+        kind,
+        parent: StructuralRegionId(others),
+        ..in_context(none)
+    };
+    regions.next(client, both(StructuralRegionType::Other(2)), 1008);
+    regions.next(client, both(StructuralRegionType::Structural), 1001);
+    // A window that does not exist, none at all, and another process's.
+    regions.next(client, on(none), 1010);
+    regions.next(client, on(WindowId::NONE), 1010);
+    regions.next(client, on(foreign), 1001);
+    // A region that does not exist, that is of another window, and that is another process's.
+    regions.next(client, inside(first + 99, wid), 1001);
+    regions.next(client, inside(first, WindowId::NONE), 1001);
+    regions.next(client, inside(others, foreign), 1010);
+    // Any layer context, but not with every window.
+    regions.next(client, in_context(none), 1010);
+    regions.next(client, in_context(foreign), 1001);
+    // The place comes before the shape.
+    for shape in [Region::default(), empty(), large()] {
+        let with = |request| AddStructuralRegionOfType {
+            shape: shape.clone(),
+            ..request
+        };
+        regions.next(client, with(on(none)), 1010);
+        regions.next(client, with(on(wid)), 1000);
+        regions.next(client, with(in_context(WindowId::NONE)), 1000);
     }
-    let held = MAX_STRUCTURAL_REGIONS_PER_CONNECTION;
-    let past = first + held as u64;
-    assert_eq!(answer(region(past, wid, small()), held), 1000);
-    assert_eq!(answer(region(first, WindowId::NONE, small()), held), 0);
-    let replaced = server.structural_regions().find(|(id, _)| id.0 == first);
-    assert_eq!(replaced.unwrap().1.wid, WindowId::NONE);
+
+    // What is accepted is kept as it was sent, also in a region that another connection of the process added.
+    let next = regions.next_id;
+    for request in [
+        inside(first, wid),
+        in_context(WindowId::NONE),
+        in_context(wid),
+    ] {
+        regions.next(client, request, 0);
+    }
+    let of_sibling = AddStructuralRegionOfType {
+        id: StructuralRegionId(siblings),
+        ..inside(first, wid)
+    };
+    regions.add(sibling, 1850, of_sibling, 0);
+    let kept = regions.server.structural_regions();
+    let kept = kept.filter(|(id, _)| (next..next + 3).contains(&id.0));
+    let kept: Vec<_> = kept
+        .map(|(_, region)| (region.parent.0, region.layer_context.0, region.wid))
+        .collect();
+    assert_eq!(kept, [(first, 0, wid), (0, 9, WindowId::NONE), (0, 9, wid)]);
+}
+
+#[test]
+fn an_id_of_a_structural_region_is_used_up_by_the_first_request_with_it() {
+    use sugarplum_skylight_protocol::connection::RemoveStructuralRegion;
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 1860);
+    let most = limits::MAX_STRUCTURAL_REGIONS_PER_CONNECTION as u64;
+    let first = u64::from(word(
+        &reserve(&mut server, client, 1860, most as u32 + 9),
+        12,
+    ));
+    let add = |server: &mut _, id, wid| {
+        status(
+            server,
+            client,
+            1860,
+            &region(id, wid, window_region(10, 10)),
+        )
+    };
+    // A refused region uses its id, and so does one that is removed.
+    assert_eq!(add(&mut server, first, WindowId(0xffff)), 1010);
+    assert_eq!(add(&mut server, first, wid), 1001);
+    let id = StructuralRegionId(first + 1);
+    assert_eq!(add(&mut server, id.0, wid), 0);
+    tell(
+        &mut server,
+        client,
+        1860,
+        &RemoveStructuralRegion { id }.encode(),
+    );
+    assert_eq!(server.structural_regions().count(), 0);
+    assert_eq!(add(&mut server, id.0, wid), 1001);
+    // Up to the limit, and one more.
+    for index in 0..most {
+        assert_eq!(add(&mut server, first + 2 + index, wid), 0);
+    }
+    assert_eq!(add(&mut server, first + 2 + most, wid), 1000);
+    assert_eq!(server.structural_regions().count() as u64, most);
 }
 
 #[test]

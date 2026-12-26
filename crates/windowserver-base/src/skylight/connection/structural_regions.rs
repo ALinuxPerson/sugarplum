@@ -1,6 +1,6 @@
 //! Structural regions: the hit-test and tracking areas clients add to their windows, and the ids they reserve for them.
 
-use sugarplum_models::{EventMask, ReturnCode, WindowId};
+use sugarplum_models::{EventMask, ReturnCode, StructuralRegionType, WindowId};
 use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, RemoveStructuralRegion, ReserveStructuralRegionIDRange,
     ReserveStructuralRegionIDRangeReply, StructuralRegionSetClippedByWindow,
@@ -13,7 +13,7 @@ use crate::limits::MAX_BLOB_BYTES;
 use crate::skylight::connection::helpers::stored_on_region;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::{Reason, status};
-use crate::structural_regions::{ReserveError, StructuralRegion};
+use crate::structural_regions::{IdError, ReserveError, StructuralRegion};
 
 /// A range of ids for this connection alone. Ranges never overlap, so an id names one connection's region.
 impl Handler for ReserveStructuralRegionIDRange {
@@ -36,27 +36,27 @@ impl Handler for ReserveStructuralRegionIDRange {
 /// The checks and their statuses are Big Sur's, in its order, but for the two limits, which are ours and have its status for a
 /// shape or a region it can't make. The client sends no reply port, so only the log says that a request is refused.
 ///
-/// Big Sur checks more: the type, that an id is used once, and the parent region or layer context that a region without a
-/// window needs. Here window 0 is always accepted, and an id that is used again replaces its region.
+/// This server does not see the layer contexts of its clients, so it accepts any for a region without a window.
 impl Handler for AddStructuralRegionOfType {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         let (id, wid) = (self.id, self.wid);
-        if !cx.server.structural_regions.has_reserved(cx.client, id) {
-            let reason = Reason::UnreservedRegion { id, wid };
+        if let Err(error) = cx.server.structural_regions.use_id(cx.client, id) {
+            let reason = match error {
+                IdError::NotReserved => Reason::UnreservedRegion { id, wid },
+                IdError::Used => Reason::UsedRegion { id, wid },
+            };
             return Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
-        if wid != WindowId::NONE {
-            if cx.server.find_window(wid).is_none() {
-                let reason = Reason::RegionOfNoWindow { id, wid };
-                return Err(reason.with(ReturnCode::CG_INVALID_OPERATION));
-            }
-            if !cx.server.owns_window(cx.client, cx.pid, wid) {
-                let reason = Reason::RegionOfOtherWindow { id, wid };
-                return Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
-            }
+        let kind = self.kind;
+        if let StructuralRegionType::Other(_) = kind {
+            return Err(Reason::RegionType { id, kind }.with(ReturnCode::CG_TYPE_CHECK));
+        }
+        cx.server.check_region_place(cx.client, cx.pid, &self)?;
+        if self.shape.is_empty() {
+            return Err(Reason::EmptyRegion(id).with(ReturnCode::CG_FAILURE));
         }
         let bytes = self.shape.encode().len();
         if bytes > MAX_BLOB_BYTES {
@@ -65,7 +65,9 @@ impl Handler for AddStructuralRegionOfType {
         let region = StructuralRegion {
             owner: cx.client,
             wid,
-            kind: self.kind,
+            parent: self.parent,
+            layer_context: self.layer_context,
+            kind,
             shape: self.shape,
             event_mask: EventMask::empty(),
             clipped_by: WindowId::NONE,

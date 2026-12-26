@@ -1,9 +1,12 @@
 //! The hit-test and tracking areas that clients added to windows, and the ids that connections reserved for them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use sugarplum_models::{ConnectionId, EventMask, StructuralRegionId, WindowId, WindowLocal};
+use sugarplum_models::{
+    ConnectionId, ContextId, EventMask, StructuralRegionId, StructuralRegionType, WindowId,
+    WindowLocal,
+};
 use sugarplum_skylight_protocol::formats::region::Region;
 
 use crate::limits::{MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION};
@@ -16,8 +19,12 @@ pub struct StructuralRegion {
     pub owner: ConnectionId,
     /// The window.
     pub wid: WindowId,
-    /// The type word (1 in the samples).
-    pub kind: u32,
+    /// The region it goes inside, 0 for none. It is not followed: that one may be gone.
+    pub parent: StructuralRegionId,
+    /// The layer context it belongs to, 0 for none.
+    pub layer_context: ContextId,
+    /// What it is for. No region of a type that does not exist is added.
+    pub kind: StructuralRegionType,
     /// The shape in window coordinates.
     pub shape: Region<WindowLocal>,
     /// `StructuralRegionSetEventMask`.
@@ -41,11 +48,29 @@ pub(crate) enum ReserveError {
     Limit,
 }
 
+/// Why a connection may not add a region with an id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum IdError {
+    /// It is in no range that the connection reserved.
+    #[error("the connection did not reserve the structural region id")]
+    NotReserved,
+    /// The connection has used it before.
+    #[error("the structural region id was used before")]
+    Used,
+}
+
+/// The ids of one connection. No more can be used than are reserved, so [`MAX_RESERVED_STRUCTURAL_IDS`] limits both.
+#[derive(Default)]
+struct ReservedIds {
+    ranges: Vec<Range<StructuralRegionId>>,
+    used: BTreeSet<StructuralRegionId>,
+}
+
 /// The structural regions that clients added, and the ids they reserved for them.
 pub(crate) struct StructuralRegions {
     regions: BTreeMap<StructuralRegionId, StructuralRegion>,
     /// The ids each connection reserved. No two ranges overlap, so an id names one connection's region.
-    reserved: BTreeMap<ConnectionId, Vec<Range<StructuralRegionId>>>,
+    reserved: BTreeMap<ConnectionId, ReservedIds>,
     /// The first id of the next range. It never goes back, so no id is given out twice.
     next_id: StructuralRegionId,
 }
@@ -75,27 +100,40 @@ impl StructuralRegions {
         let first = self.next_id;
         let end = first.0.checked_add(count).ok_or(ReserveError::Exhausted)?;
         let end = StructuralRegionId(end);
-        let held = self.reserved.get(&client).into_iter().flatten();
+        let held = self.reserved.get(&client).into_iter();
+        let held = held.flat_map(|ids| &ids.ranges);
         let held: u64 = held.map(|range| range.end.0 - range.start.0).sum();
         if held.saturating_add(count) > MAX_RESERVED_STRUCTURAL_IDS {
             return Err(ReserveError::Limit);
         }
-        self.reserved.entry(client).or_default().push(first..end);
+        let ids = self.reserved.entry(client).or_default();
+        ids.ranges.push(first..end);
         self.next_id = end;
         Ok(first)
     }
 
-    /// Whether an id is in a range that this connection reserved.
-    pub fn has_reserved(&self, client: ConnectionId, id: StructuralRegionId) -> bool {
-        let ranges = self.reserved.get(&client);
-        ranges.is_some_and(|ranges| ranges.iter().any(|range| range.contains(&id)))
-    }
-
-    /// Add a region, in place of the one that has the id already. The caller has checked that its owner reserved the id.
+    /// Use up an id for a region of this connection, whether the region is added in the end or not.
     ///
     /// # Errors
     ///
-    /// Returns how many regions the owner has, and changes nothing, if it may have no more. Replacing one is always allowed.
+    /// Returns [`IdError`] if the connection did not reserve the id or has used it before.
+    pub fn use_id(&mut self, client: ConnectionId, id: StructuralRegionId) -> Result<(), IdError> {
+        let ids = self.reserved.get_mut(&client).ok_or(IdError::NotReserved)?;
+        if !ids.ranges.iter().any(|range| range.contains(&id)) {
+            return Err(IdError::NotReserved);
+        }
+        if ids.used.insert(id) {
+            Ok(())
+        } else {
+            Err(IdError::Used)
+        }
+    }
+
+    /// Add a region. The caller has [used up](Self::use_id) the id for it.
+    ///
+    /// # Errors
+    ///
+    /// Returns how many regions the owner has, and changes nothing, if it may have no more.
     pub fn insert(
         &mut self,
         id: StructuralRegionId,
@@ -106,7 +144,7 @@ impl StructuralRegions {
             .values()
             .filter(|other| other.owner == region.owner);
         let held = own.count();
-        if held >= MAX_STRUCTURAL_REGIONS_PER_CONNECTION && !self.regions.contains_key(&id) {
+        if held >= MAX_STRUCTURAL_REGIONS_PER_CONNECTION {
             return Err(held);
         }
         self.regions.insert(id, region);
@@ -147,7 +185,7 @@ impl StructuralRegions {
         self.reserved.remove(&client);
     }
 
-    /// Drop the regions of a window that is gone. Their ids stay reserved.
+    /// Drop the regions of a window that is gone. Their ids stay used.
     pub fn forget_window(&mut self, wid: WindowId) {
         self.regions.retain(|_, region| region.wid != wid);
     }
@@ -166,7 +204,9 @@ mod tests {
         StructuralRegion {
             owner,
             wid,
-            kind: 1,
+            parent: StructuralRegionId::NONE,
+            layer_context: ContextId::NONE,
+            kind: StructuralRegionType::Tracking,
             shape: Region::default(),
             event_mask: EventMask::empty(),
             clipped_by: WindowId::NONE,
@@ -198,11 +238,31 @@ mod tests {
         for (client, count) in [(A, 3), (B, 2), (A, 1)] {
             assert!(regions.reserve(client, count).is_ok());
         }
-        let regions = &regions;
-        let owned =
-            |client| (0..8).filter(move |&id| regions.has_reserved(client, StructuralRegionId(id)));
-        assert_eq!(owned(A).collect::<Vec<_>>(), [1, 2, 3, 6]);
-        assert_eq!(owned(B).collect::<Vec<_>>(), [4, 5]);
+        let mut used = |client| {
+            let used = (0..8).filter(|&id| regions.use_id(client, StructuralRegionId(id)).is_ok());
+            used.collect::<Vec<_>>()
+        };
+        assert_eq!(used(A), [1, 2, 3, 6]);
+        assert_eq!(used(B), [4, 5]);
+    }
+
+    #[test]
+    fn an_id_is_used_once_whatever_becomes_of_its_region() {
+        let mut regions = StructuralRegions::default();
+        assert_eq!(regions.reserve(A, 2), Ok(StructuralRegionId(1)));
+        let (first, second) = (StructuralRegionId(1), StructuralRegionId(2));
+        assert_eq!(regions.use_id(B, first), Err(IdError::NotReserved));
+        assert_eq!(regions.use_id(A, first), Ok(()));
+        assert_eq!(regions.use_id(A, first), Err(IdError::Used));
+        assert_eq!(regions.insert(first, region(A, WINDOW)), Ok(()));
+        regions.remove(A, first);
+        assert_eq!(regions.use_id(A, first), Err(IdError::Used));
+        assert_eq!(regions.use_id(A, second), Ok(()));
+        regions.forget_window(WINDOW);
+        assert_eq!(regions.use_id(A, second), Err(IdError::Used));
+        // Nothing of it is left once the connection closes.
+        regions.forget_connection(A);
+        assert!(regions.reserved.is_empty());
     }
 
     #[test]
@@ -234,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn a_connection_at_the_limit_only_replaces_regions() {
+    fn a_connection_at_the_limit_adds_no_regions() {
         let mut regions = StructuralRegions::default();
         let most = MAX_STRUCTURAL_REGIONS_PER_CONNECTION as u64;
         for id in 1..=most {
@@ -247,10 +307,6 @@ mod tests {
         let held = MAX_STRUCTURAL_REGIONS_PER_CONNECTION;
         assert_eq!(regions.insert(new, region(A, WINDOW)), Err(held));
         assert_eq!(regions.get(new), None);
-        let other = region(A, WindowId(101));
-        let last = StructuralRegionId(most);
-        assert_eq!(regions.insert(last, other.clone()), Ok(()));
-        assert_eq!(regions.get(last), Some(&other));
         assert_eq!(regions.iter().count(), held);
         // The limit is each connection's own.
         assert_eq!(regions.insert(new, region(B, WINDOW)), Ok(()));
@@ -277,7 +333,9 @@ mod tests {
         for (client, first) in [(A, 1), (B, 3)] {
             assert_eq!(regions.reserve(client, 2), Ok(StructuralRegionId(first)));
             for (id, wid) in [(first, WINDOW), (first + 1, WindowId(101))] {
-                let added = regions.insert(StructuralRegionId(id), region(client, wid));
+                let id = StructuralRegionId(id);
+                assert_eq!(regions.use_id(client, id), Ok(()));
+                let added = regions.insert(id, region(client, wid));
                 assert_eq!(added, Ok(()));
             }
         }
@@ -289,17 +347,21 @@ mod tests {
         let mut regions = two_connections();
         regions.forget_connection(A);
         assert_eq!(ids(&regions), [3, 4]);
-        assert!(!regions.has_reserved(A, StructuralRegionId(1)));
-        assert!(regions.has_reserved(B, StructuralRegionId(3)));
+        let gone = regions.use_id(A, StructuralRegionId(1));
+        assert_eq!(gone, Err(IdError::NotReserved));
+        let used = regions.use_id(B, StructuralRegionId(3));
+        assert_eq!(used, Err(IdError::Used));
         assert_eq!(regions.reserved.len(), 1);
     }
 
     #[test]
-    fn a_window_that_goes_takes_its_regions_and_their_ids_stay_reserved() {
+    fn a_window_that_goes_takes_its_regions_and_their_ids_stay_used() {
         let mut regions = two_connections();
         regions.forget_window(WINDOW);
         assert_eq!(ids(&regions), [2, 4]);
-        assert!(regions.has_reserved(A, StructuralRegionId(1)));
-        assert!(regions.has_reserved(B, StructuralRegionId(3)));
+        for (client, id) in [(A, 1), (B, 3)] {
+            let used = regions.use_id(client, StructuralRegionId(id));
+            assert_eq!(used, Err(IdError::Used));
+        }
     }
 }

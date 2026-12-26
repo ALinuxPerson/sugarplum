@@ -5,8 +5,8 @@
 
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayId, KeyFocusId, OrderMode, Pid, PortKind,
-    ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId, SurfaceId, SymbolicHotKey,
-    WindowId,
+    ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId, StructuralRegionType, SurfaceId,
+    SymbolicHotKey, WindowId,
 };
 use sugarplum_skylight_protocol::connection::{HotKeyId, SpecialKey};
 use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
@@ -187,6 +187,29 @@ pub(super) enum Reason {
         id: StructuralRegionId,
         wid: WindowId,
     },
+    #[error("structural region {id} for window {wid}, whose id was used before")]
+    UsedRegion {
+        id: StructuralRegionId,
+        wid: WindowId,
+    },
+    #[error("structural region {id} of type {}, which does not exist", u32::from(*.kind))]
+    RegionType {
+        id: StructuralRegionId,
+        kind: StructuralRegionType,
+    },
+    #[error("structural region {0} in both a region and a layer context")]
+    RegionInTwo(StructuralRegionId),
+    #[error("structural region {id} in region {parent}, which is none of window {wid}")]
+    RegionInNoRegion {
+        id: StructuralRegionId,
+        parent: StructuralRegionId,
+        wid: WindowId,
+    },
+    #[error("structural region {id} in region {parent}, which is another process's")]
+    RegionInOtherRegion {
+        id: StructuralRegionId,
+        parent: StructuralRegionId,
+    },
     #[error("structural region {id} for window {wid}, which does not exist")]
     RegionOfNoWindow {
         id: StructuralRegionId,
@@ -197,6 +220,8 @@ pub(super) enum Reason {
         id: StructuralRegionId,
         wid: WindowId,
     },
+    #[error("structural region {0} has an empty shape")]
+    EmptyRegion(StructuralRegionId),
     #[error("over the limit of shape bytes: structural region {id} has {bytes}")]
     RegionShape {
         id: StructuralRegionId,
@@ -258,6 +283,12 @@ impl Reason {
             Self::KeyFocusLimit => Some("key focus limit"),
             Self::ShowHideLimit { .. } => Some("show or hide request refused"),
             Self::UnreservedRegion { .. }
+            | Self::UsedRegion { .. }
+            | Self::RegionType { .. }
+            | Self::RegionInTwo(_)
+            | Self::RegionInNoRegion { .. }
+            | Self::RegionInOtherRegion { .. }
+            | Self::EmptyRegion(_)
             | Self::RegionOfNoWindow { .. }
             | Self::RegionOfOtherWindow { .. }
             | Self::RegionShape { .. }

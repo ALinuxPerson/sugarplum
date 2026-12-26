@@ -64,6 +64,19 @@ pub enum WindowRole {
     Other(u64),
 }
 
+/// What a structural region of a window is for (`SLSAddStructuralRegionOfType`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, num_enum::FromPrimitive, num_enum::IntoPrimitive)]
+#[repr(u32)]
+pub enum StructuralRegionType {
+    /// A plain structural region. No recording has one.
+    Structural = 0,
+    /// A tracking region, as in every recorded request.
+    Tracking = 1,
+    /// Any other number, as sent. Apple's server refuses it.
+    #[num_enum(catch_all)]
+    Other(u32),
+}
+
 #[expect(
     clippy::derivable_impls,
     reason = "num_enum treats #[default] as an alternative to #[num_enum(catch_all)]"

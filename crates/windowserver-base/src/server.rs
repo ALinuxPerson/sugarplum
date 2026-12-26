@@ -567,7 +567,8 @@ impl<B: Backings> WindowServer<B> {
 mod tests {
     use euclid::{Rect, point2, size2};
     use sugarplum_models::{
-        DesktopRect, DockOrientation, DockReason, EventMask, ProcessSerialNumber,
+        ContextId, DesktopRect, DockOrientation, DockReason, EventMask, ProcessSerialNumber,
+        StructuralRegionId, StructuralRegionType,
     };
     use sugarplum_skylight_protocol::connection::SpecialKey;
     use sugarplum_skylight_protocol::formats::region::Region;
@@ -575,6 +576,7 @@ mod tests {
 
     use super::*;
     use crate::skylight::request::tests::{new_client, send, sender, server};
+    use crate::structural_regions::IdError;
     use crate::{DockPlace, InputAction};
 
     const DOCK_PLACE: DockPlace = DockPlace {
@@ -610,7 +612,9 @@ mod tests {
         let region = StructuralRegion {
             owner: client,
             wid: WindowId::NONE,
-            kind: 1,
+            parent: StructuralRegionId::NONE,
+            layer_context: ContextId(0x9),
+            kind: StructuralRegionType::Tracking,
             shape: Region::default(),
             event_mask: EventMask::empty(),
             clipped_by: WindowId::NONE,
@@ -642,7 +646,8 @@ mod tests {
         let _ = server.disconnect(client);
         assert_eq!(server.memory.scoreboard(client), None);
         assert_eq!(server.structural_regions().count(), 0);
-        assert!(!server.structural_regions.has_reserved(client, id));
+        let used = server.structural_regions.use_id(client, id);
+        assert_eq!(used, Err(IdError::NotReserved));
         let other = server.connect(None).unwrap();
         let registered = server.hot_keys.register_special(key, others, other);
         assert_eq!(registered, Ok(()));

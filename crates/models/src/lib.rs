@@ -47,6 +47,6 @@ pub use status_item::{
 pub use surfaces::{Surface, Surfaces};
 pub use time::HostTime;
 pub use window::{
-    BackingType, FrontOptions, GroupOrdering, InvalidOrderMode, OrderMode, OrderPlace, WindowLevel,
-    WindowRole, WindowTags,
+    BackingType, FrontOptions, GroupOrdering, InvalidOrderMode, OrderMode, OrderPlace,
+    StructuralRegionType, WindowLevel, WindowRole, WindowTags,
 };

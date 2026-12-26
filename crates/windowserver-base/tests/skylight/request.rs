@@ -1,8 +1,11 @@
 //! What every request goes through: the errors it is refused with, and the warnings a client can cause.
 
+use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, MessageId, PortKind, ProcessSerialNumber, WindowId, WindowTags,
+    BackingType, ConnectionId, ContextId, MessageId, Pid, PortKind, ProcessSerialNumber,
+    StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
 };
+use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::WindowServer;
@@ -201,6 +204,24 @@ fn any_other_refusal_is_logged_at_debug() {
 }
 
 #[test]
+fn a_refused_presenter_is_logged_with_the_process_it_named_and_its_own() {
+    let lines = logged("presenter refused", || {
+        let mut server = server();
+        let _ = connect(&mut server, 2500, "com.apple.calculator");
+        for peer in [Some(Pid(2501)), None] {
+            let socket = server.connect(peer).unwrap();
+            let _ = server.handle(socket, ClientMessage::Present { pid: Pid(2500) });
+        }
+    });
+    let line = |cid, peer| format!("presenter refused cid={cid} pid=2500 peer={peer}");
+    let expected = [
+        (Level::WARN, line(FIRST.0 + 1, "Some(2501)")),
+        (Level::WARN, line(FIRST.0 + 2, "None")),
+    ];
+    assert_eq!(lines, expected);
+}
+
+#[test]
 fn a_refused_structural_region_warns_once_and_says_which_check_it_failed() {
     use sugarplum_skylight_protocol::connection::AddStructuralRegionOfType;
     use sugarplum_windowserver_base::limits::{
@@ -221,12 +242,28 @@ fn a_refused_structural_region_warns_once_and_says_which_check_it_failed() {
         };
         add(region(5001, wid, small()));
         add(region(1, WindowId(999), small()));
-        add(region(1, other, small()));
-        add(region(1, wid, large));
-        for id in 1..=MAX_STRUCTURAL_REGIONS_PER_CONNECTION as u64 + 1 {
+        add(region(2, other, small()));
+        add(region(3, wid, large));
+        for id in 4..=MAX_STRUCTURAL_REGIONS_PER_CONNECTION as u64 + 4 {
             add(region(id, wid, small()));
         }
         add(region(5001, wid, small()));
+        add(region(4, wid, small()));
+        let inside = |id, parent| AddStructuralRegionOfType {
+            parent: StructuralRegionId(parent),
+            ..region(id, wid, small())
+        };
+        let context = ContextId(9);
+        add(AddStructuralRegionOfType {
+            kind: StructuralRegionType::Other(2),
+            ..inside(4200, 0)
+        });
+        add(AddStructuralRegionOfType {
+            layer_context: context,
+            ..inside(4201, 4)
+        });
+        add(inside(4202, 1));
+        add(region(4203, wid, Region::default()));
     });
     let line = |code: i32, reason: &str| {
         format!(
@@ -248,24 +285,56 @@ fn a_refused_structural_region_warns_once_and_says_which_check_it_failed() {
             Level::DEBUG,
             line(
                 1001,
-                "structural region 1 for window 101, which is not the sender's",
+                "structural region 2 for window 101, which is not the sender's",
             ),
         ),
         (
             Level::DEBUG,
             line(
                 1000,
-                "over the limit of shape bytes: structural region 1 has 65556",
+                "over the limit of shape bytes: structural region 3 has 65556",
             ),
         ),
         (
             Level::DEBUG,
             line(
                 1000,
-                "over the limit of structural regions: 4097 for a connection that has 4096",
+                "over the limit of structural regions: 4100 for a connection that has 4096",
             ),
         ),
         (Level::DEBUG, unreserved),
+        (
+            Level::DEBUG,
+            line(
+                1001,
+                "structural region 4 for window 100, whose id was used before",
+            ),
+        ),
+        (
+            Level::DEBUG,
+            line(
+                1008,
+                "structural region 4200 of type 2, which does not exist",
+            ),
+        ),
+        (
+            Level::DEBUG,
+            line(
+                1001,
+                "structural region 4201 in both a region and a layer context",
+            ),
+        ),
+        (
+            Level::DEBUG,
+            line(
+                1001,
+                "structural region 4202 in region 1, which is none of window 100",
+            ),
+        ),
+        (
+            Level::DEBUG,
+            line(1000, "structural region 4203 has an empty shape"),
+        ),
     ];
     assert_eq!(lines, expected);
 }

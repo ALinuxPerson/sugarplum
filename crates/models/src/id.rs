@@ -107,6 +107,11 @@ newtype! {
     ContextId(u32)
 }
 
+impl ContextId {
+    /// No context.
+    pub const NONE: Self = Self(0);
+}
+
 impl SessionId {
     /// The one session this server has, the console session. 257 is the id of the console session on the Big Sur reference
     /// VM, a recorded constant.
@@ -139,6 +144,11 @@ impl WindowId {
 
 impl SurfaceId {
     /// No surface.
+    pub const NONE: Self = Self(0);
+}
+
+impl StructuralRegionId {
+    /// No region. Reserved ids start at 1.
     pub const NONE: Self = Self(0);
 }
 
@@ -277,6 +287,8 @@ impl ReturnCode {
     /// `kCGErrorRangeCheck`: the answer of `GetSymbolicHotKeyRepresentation` and `GetSymbolicHotKeyValue` to an id past the
     /// last hot key, and of `RemoveHotKey` to one that is not set.
     pub const CG_RANGE_CHECK: Self = Self(1007);
+    /// `kCGErrorTypeCheck`: `AddStructuralRegionOfType`'s answer to a type of region that does not exist.
+    pub const CG_TYPE_CHECK: Self = Self(1008);
     /// `kCGErrorInvalidOperation`: `SpaceGetType`'s answer to a Space that does not exist.
     pub const CG_INVALID_OPERATION: Self = Self(1010);
     /// `kCGErrorNoneAvailable`: `RegisterForKey`'s answer for a key that another process has.

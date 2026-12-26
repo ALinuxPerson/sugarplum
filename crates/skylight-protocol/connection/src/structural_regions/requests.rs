@@ -1,11 +1,13 @@
 //! The requests about structural regions.
 
-use sugarplum_models::{EventMask, StructuralRegionId, WindowId, WindowLocal};
+use sugarplum_models::{
+    ContextId, EventMask, StructuralRegionId, StructuralRegionType, WindowId, WindowLocal,
+};
 use sugarplum_skylight_protocol_base::body::OutOfLine;
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::request;
 
-use super::{ReserveStructuralRegionIDRangeReply, UndecodedWords};
+use super::ReserveStructuralRegionIDRangeReply;
 use crate::PressureConfiguration;
 
 request! {
@@ -107,13 +109,14 @@ request! {
     /// At most one of the parent and the layer context may be set, and window 0 needs one of them.
     #[derive(Eq)]
     AddStructuralRegionOfType = 29593 -> () {
-        /// The region type: 0 for a structural region and 1 for a tracking region. The server refuses a higher one.
-        kind: u32,
+        /// The type of the region.
+        kind: StructuralRegionType,
         /// The window it belongs to.
         wid: WindowId,
-        /// The three words after the window, carried and sent back unchanged: the first two are the id of the region this one
-        /// goes inside, as a `u64`, and the third is the id of a layer context. Each is 0 for none.
-        undecoded: UndecodedWords<3>,
+        /// The region this one goes inside, 0 for none.
+        parent: StructuralRegionId,
+        /// The layer context it belongs to, 0 for none.
+        layer_context: ContextId,
         /// The shape in window coordinates: the recorded shapes include the title bar's buttons at 7 6 to 61 22 and boxes starting
         /// at -4, and extend to 330 in a window whose frame was 326 wide at x=171, so they are not desktop coordinates.
         shape: Region<WindowLocal> as OutOfLine,

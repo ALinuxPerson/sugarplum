@@ -40,12 +40,14 @@ builder() { # SCRIPT NAME OUTPUT...
     { echo '#!/usr/bin/env bash'; echo "source $T/build-lib.sh $name"; for f in "$@"; do echo "put $f"; done; } > "$script"
     chmod 755 "$script"
 }
-sky=dist/overlays/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
 builder scripts/build-windowserver.sh windowserver dist/windowserver/sugarplum-windowserver
-builder overlays/build-compat-overlays.sh overlays "$sky" dist/overlays/System/Library/CoreServices/SystemVersion.plist \
+builder overlays/build-compat-overlays.sh overlays dist/overlays/System/Library/CoreServices/SystemVersion.plist \
     dist/overlays/usr/lib/lib{aqua-app-metadata-test,sugarplum-layer-readback,sugarplum-preference-access}.dylib \
     dist/overlays/probes/{memory-entry-probe,skylight-client-probe} dist/overlays/relay/sugarplum-mach-relay
-builder scripts/build-legacy-skylight.sh unused
+# The overlay build first removes what an earlier one left, by the real script's own line.
+clean=$(grep '^rm -rf "${overlay_dir:?}"/' "$repo/overlays/build-compat-overlays.sh")
+sed -i.bak "2a\\
+overlay_dir=dist/overlays; $clean" "$r/overlays/build-compat-overlays.sh"
 builder harness/shims/build-finder-compat.sh finder dist/overlays/finder/{libsystem_eligibility.dylib,freadlink-probe,finder-services-probe,libfinder-page-trace.dylib}
 builder harness/shims/build-apple-lsd.sh apple-lsd dist/apple-lsd/lsd/{launchservicesd,RunningBoard}
 builder harness/shims/build-apple-lsd-list.sh apple-lsd-list dist/apple-lsd/list/apple-lsd-list
@@ -163,6 +165,13 @@ ran && [[ $(builds) == 'dyld-cache-probe windowserver' ]] || fail "another conta
 echo old > "$r/dist/windowserver/sugarplum-windowserver"
 vm_test
 ran && [[ $(builds) == windowserver && $(cat "$ws") == *untracked* ]] || fail "another file in dist/: built '$(builds)'"
+
+stray=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+mkdir -p "$r/dist/overlays/${stray%/*}"
+echo old > "$r/dist/overlays/$stray"
+vm_test
+ran && [[ $(builds) == overlays && ! -e $r/dist/overlays/$stray && ! -e $vm/sugarplum-work/stage/bootstrap/overlays/$stray ]] \
+    || fail "a library in dist/ that is not built any more: built '$(builds)', staged '$(staged)'"
 
 hook() { echo "$1" > "$T/hook-build"; echo "$2" > "$T/hook"; } # NAME COMMANDS: what the build NAME does first
 echo three > "$r/crates/ws/src/main.rs"

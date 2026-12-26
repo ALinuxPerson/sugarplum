@@ -38,8 +38,6 @@ grep -Eq '^BuildVersion:[[:space:]]+20G1443$' "$logs/version.log"
 relay_wait "$logs/mach-relay.log" || { echo 'the Mach relay did not start (see relay-launchd.log): ending the session' >&2; false; }
 
 finder_images="$selection:$(paste -sd: "$stage/finder-images.txt")"
-# shellcheck disable=SC2034 # read by start_desktop_client
-launch_readback=1
 start_desktop_client Dock "$finder_images:$(paste -sd: "$stage/dock-images.txt"):$apple_skylight" \
     :/usr/local/libexec/libapple-db-shim.dylib:/usr/local/libexec/libapple-icons-cache.dylib:/usr/local/libexec/libapple-dock-prefs-shim.dylib
 start_desktop_client Finder "$finder_images:$apple_skylight" '' -QuitMenuItem YES

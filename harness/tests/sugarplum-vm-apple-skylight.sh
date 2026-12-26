@@ -14,11 +14,10 @@
 # then so does SystemAdministration, which TimeMachine.menu needs.
 private=/System/Library/PrivateFrameworks
 apple_skylight=$private/SkyLight.framework/Versions/A/SkyLight:$private/WatchdogClient.framework/Versions/A/WatchdogClient:$private/login.framework/login
-# SkyLight in the shared cache of Big Sur 20G1443. The pinned build of ours has another UUID, and so has Darling's stock one.
+# SkyLight in the shared cache of Big Sur 20G1443. Darling's stock one has another UUID.
 apple_skylight_uuid=370EFABF-8439-32C8-9136-0CB058CEE1A1
 # Which SkyLight an app loaded, from the `dyld: loaded:` lines of its output (DYLD_PRINT_LIBRARIES=1): a cache image has the same
-# path there as our overlay on disk, so the UUID decides. Fails unless it is Apple's and nothing else (SkyLightStock only comes
-# with ours).
+# path there as a file on disk, so the UUID decides. Fails unless it is Apple's and nothing else.
 apple_skylight_image_line() { # APP APP_LOG
     local images skylight=not-apple
     images=$(LC_ALL=C sed -nE 's|.*dyld: loaded: <([0-9A-F-]+)> .*/SkyLight\.framework/(.*/)?([^/]+)$|\3:\1|p' "$2" 2>/dev/null | sort -u | paste -sd, -) || true
@@ -161,10 +160,10 @@ apple_skylight_report() {
             echo "-- ${app#"$logs"/}: tail"
             tail -n 40 "$app"
         done
-        echo "== which SkyLight the apps loaded (dyld image lines; then what is at its path in the prefix: nothing in the apple-skylight layer, ours in the others)"
+        echo "== which SkyLight the apps loaded (dyld image lines; then what is at its path in the prefix: nothing)"
         grep -E 'dyld: loaded:.*(SkyLight|WatchdogClient)' "${dirs[@]/%//app.log}" < /dev/null 2>/dev/null || echo "(no SkyLight/WatchdogClient dyld line in an app.log)"
         local sky=$DPREFIX/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A
-        ls -l "$sky/SkyLight" "$sky/SkyLightStock" 2>&1 || true
+        ls -l "$sky/SkyLight" 2>&1 || true
         echo "== where an app was stuck at the deadline (gdb sample taken before the kill, thread 1 is the main thread; raw frames"
         echo "   on the VM, symbolize them on the Mac with harness/tools/symbolize-frames.py <this report or stack.log>)"
         for dir in "${dirs[@]}"; do

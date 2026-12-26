@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Configure Apple's process manager for native events, SDDM, Finder and Dock.
-# just vm-test and just vm-stage stage the daemon, RunningBoard, SkyLight and the shim.
+# just vm-test and just vm-stage stage the daemon, RunningBoard and the shim.
 # The session case prepares its prefix without starting a second compositor.
 # shellcheck disable=SC2154 # os_log_env comes from sugarplum-vm-os-log.sh
 set -Eeuo pipefail
@@ -16,7 +16,6 @@ case ${1:-native-events} in
         # The daemon, its job and the shims are installed below, as for every other mode: an app in a prefix without them
         # would wait for launchservicesd forever.
         runner=native-events
-        layer=apple-skylight
         prefix=$work/prefix-apple-skylight
         if [[ ${1:-native-events} != native-events ]]; then export SUGARPLUM_HARNESS_MODE=$1; fi ;;
     session) runner=session ;;
@@ -36,7 +35,7 @@ case ${1:-native-events} in
 esac
 daemon=$stage/apple-lsd/launchservicesd
 job=System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist
-for file in launchservicesd RunningBoard SkyLight libapple-lsd-shim.dylib; do
+for file in launchservicesd RunningBoard libapple-lsd-shim.dylib; do
     test -s "$stage/apple-lsd/$file" || { echo "Missing $file. Run just vm-stage." >&2; exit 1; }
 done
 [[ ! -L $prefix ]]
@@ -90,19 +89,11 @@ PY
 chmod 644 "$prefix/$job"
 rm -f "$hostlog"
 install -m 0755 "$daemon" "$prefix/System/Library/CoreServices/launchservicesd"
-# The Rust SkyLight overlay goes into every prefix except the apple-skylight one, where Apple's SkyLight is the point.
-# There the framework path is Darling's own stock SkyLight (from its root, under the prefix): launchservicesd reaches it
-# only as a link-time dependency of CoreGraphics (RunningBoardServices -> BaseBoard -> CoreGraphics -> SkyLight) and
-# calls nothing in it.
-if [[ $layer != apple-skylight ]]; then
-    install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
-fi
 # Fail loudly when what the runner is about to launch an app against is not there.
 for file in "$job" System/Library/CoreServices/launchservicesd "${wrapper#/}" "usr/local/libexec/libapple-lsd-shim.dylib" \
     System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A/RunningBoard; do
     [[ -s $prefix/$file ]] || { echo "ERROR: $prefix/$file is missing after the install; refusing to run" >&2; exit 1; }
 done
-if [[ $layer == apple-skylight ]]; then aqua_prefix_skylight_expect "$prefix" || exit 1; fi
 if [[ $runner == session ]]; then exit 0; fi
 if [[ $runner != native-events ]]; then
     if [[ $1 == db || $1 == icons || $1 == dock-launch ]]; then

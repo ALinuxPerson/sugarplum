@@ -258,8 +258,6 @@ if [[ -n ${database_mode:-} ]]; then
 fi
 # shellcheck source=harness/tests/sugarplum-vm-apps.sh
 source "$stage/sugarplum-vm-apps.sh"
-# shellcheck disable=SC2034 # read by readback_setup here and by launch() for the apps of sugarplum-vm-lifecycle.sh
-launch_readback=1
 readback_setup "$logs"
 # Not debug for the bitmap module: it would write every frame of Dock's screen-sized window to a file.
 dock_log=info,${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug,sugarplum_layer_readback::bitmap=info}

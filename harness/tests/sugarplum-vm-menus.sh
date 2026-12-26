@@ -23,18 +23,18 @@ menu_launch() {
     first=$(( $(wc -l < "$logs/wayland.log") + 1 ))
     launch "$name" "$executable" "$images" -ApplePersistenceIgnoreState YES
     # The verdict judges the app by the list of when it was ready, since the run closes TextEdit's window.
-    if [[ ${launch_readback:-} == 1 ]]; then apps+=("$name@$name-ready"); fi
+    apps+=("$name@$name-ready")
     while :; do
         startup_budget "$name" 1
         menu_apps_alive
         if owner=$(ready_window "${executable##*/}" "$attempt_dir" "$logs/wayland.log" "$first" "$frame"); then
             echo "READY $name pid/wid=$owner"
-            if [[ ${launch_readback:-} == 1 ]]; then apple_skylight_window_list "$sock" "$name-ready" || true; fi
+            apple_skylight_window_list "$sock" "$name-ready" || true
             return
         fi
         if ((SECONDS - started >= deadline)); then
             echo "$name startup timed out"
-            if [[ ${launch_readback:-} == 1 ]]; then apple_skylight_window_list "$sock" "$name-ready" || true; fi
+            apple_skylight_window_list "$sock" "$name-ready" || true
             return 1
         fi
         sleep .25
@@ -61,8 +61,6 @@ check_menu_frame() { # LABEL [IMAGE]: what $logs/IMAGE.png, or $logs/LABEL.png, 
         calculator-return|closed) check_region "$image" "$display_region" \
             909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544 \
             224325581a621d4a349b6941a58c96b3d683ff832c154dc7ce62b2e9e6a9e268 ;;
-        # On Apple's SkyLight Finder's sidebar is about 15 points wider than it was on ours, so the content of its window is
-        # that much further right.
         finder|icons) check_region "$image" "190x25+351+$((folder_y + 130))" \
             7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 \
             9fbf1690e6cea0d4a98bf69cd84c1289b3c55722385a21c23458a6159835bbac ;;
@@ -231,7 +229,7 @@ run_menus() {
 # (sugarplum-vm-menu-perf.py), so helper startup and SSH latency do not count. Budgets, rounds and the sweep length
 # come from SUGARPLUM_HARNESS_MENU_* (docs/ENVIRONMENT_VARIABLES.md).
 run_menu_perf() {
-    local log=$logs/wayland.log finder_pid finder_wid popup first perf_first skylight_first round title status=0
+    local log=$logs/wayland.log finder_pid finder_wid popup first perf_first round title status=0
     local rounds=${SUGARPLUM_HARNESS_MENU_PERF_ROUNDS:-2} sweep_seconds=${SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS:-3}
     local -a titles=("124,12" "165,12" "218,12") # File, Edit, View
     wait_for_event 'window titled .*title="FinderTest"$' "${first_folder_line:?}"

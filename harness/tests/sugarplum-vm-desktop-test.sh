@@ -166,7 +166,7 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
     dsmos_key=$(< "$work/secrets/dsmos-key")
     test "${#dsmos_key}" = 64
     images="$selection:$(cat "$stage"/{finder,dock,systemuiserver}-images.txt | paste -sd: -)"
-    launch_readback=1 start_desktop_client SystemUIServer "$images:$apple_skylight" '' -menuExtras "($paths)"
+    start_desktop_client SystemUIServer "$images:$apple_skylight" '' -menuExtras "($paths)"
     ui=$!
     # Big Sur can defer loading extras for 20 seconds when CGSMenuBarExists is false.
     wait_for_event 'window titled .*title="(EjectExtra|AppleTimeMachineExtra)"' 1 225
@@ -221,7 +221,7 @@ if [[ ${2:-} == controlcenter ]]; then
     test "${#dsmos_key}" = 64
     images="$selection:$(cat "$stage"/{finder,dock,systemuiserver,controlcenter}-images.txt | paste -sd: -)"
     mark=$(wc -l < "$log")
-    launch_readback=1 start_desktop_client ControlCenter "$images:$apple_skylight" ''
+    start_desktop_client ControlCenter "$images:$apple_skylight" ''
     cc=$!
     cc_pid=
     cc_settle=0
@@ -402,7 +402,6 @@ check_menu_frame calculator
 menu_action scientific "$calc_pid" 245,12 266,59
 menu_action basic "$calc_pid" 245,12 260,36
 SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}
-launch_readback=1
 # TextEdit first draws its document window at 586x476 and then makes it 601x491.
 menu_launch textedit /System/Applications/TextEdit.app/Contents/MacOS/TextEdit "$selection:$apple_skylight" 'window flushed.*pos=\(118,54\).*601x491'
 sleep 1

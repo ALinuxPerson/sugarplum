@@ -58,7 +58,6 @@ mkdir -p "$attempt_dir"
 first_line=$(( $(wc -l < "$ws") + 1 ))
 app_pids=()
 SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}
-launch_readback=1
 launch "$app" "$executable" "$images" -ApplePersistenceIgnoreState YES
 host_pid=${app_pids[0]}
 

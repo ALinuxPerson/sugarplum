@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Bounded Finder startup diagnostic on Apple's own SkyLight, in a prefix of the finder layer. That layer has our SkyLight
-# overlay on disk for Dock, but Finder gets Apple's, because the dyld probe takes an image in the cache selection from the cache
-# whatever is on disk. The Mach relay carries its messages and the readback library presents its pixels, as for the apps of
-# sugarplum-vm-native-events.sh. sugarplum-vm-menus.sh (SUGARPLUM_HARNESS_MODE=menus or menu-perf) adds TextEdit and Calculator.
+# Bounded Finder startup diagnostic on Apple's own SkyLight, in a prefix of the finder layer. The Mach relay carries
+# its messages and the readback library presents its pixels, as for the apps of sugarplum-vm-native-events.sh. sugarplum-vm-menus.sh (SUGARPLUM_HARNESS_MODE=menus or menu-perf) adds TextEdit and Calculator.
 #
 # Every run, whatever became of Finder, writes $logs/apple-skylight-report.txt (sugarplum-vm-apple-skylight.sh) and saves a
 # window list aw-<label>.json with each screenshot. It ends with APPLE_SKYLIGHT_IMAGE (which SkyLight each app loaded; the run
@@ -275,8 +273,6 @@ if [[ ${SUGARPLUM_HARNESS_CHECK_FINDER_PAGE:-0} == 1 ]]; then
     tracer=/Volumes/SystemRoot$stage/libfinder-page-trace.dylib
 fi
 trace_setup "$logs/trace"
-# shellcheck disable=SC2034 # read by launch() in sugarplum-vm-apps.sh, for the apps of sugarplum-vm-menus.sh
-launch_readback=1
 SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}
 timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=info,$SUGARPLUM_HARNESS_APP_LOG" \
     DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" "SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock" \

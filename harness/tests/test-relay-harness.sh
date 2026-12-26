@@ -142,7 +142,7 @@ done
 # What prepares a prefix removes the relay that a killed run left.
 grep -q '^relay_uninstall "$prefix"' "$here/sugarplum-vm-apple-lsd.sh" || fail 'the wrapper does not remove a leftover relay'
 # Finder's runner has the compositor up before Darling's first boot, when launchd starts the relay, and gives Finder what an
-# app on Apple's SkyLight needs and nothing of ours.
+# app on Apple's SkyLight needs.
 finder=$here/sugarplum-vm-finder.sh
 order=$(grep -nE '^(apple_skylight_forget_windows|apple_skylight_keyboard_layout|relay_install|aqua_backend_enter|timeout -k 3 25 darling shell uname|relay_wait|aqua_check_binaries|timeout -k 3 "\$finder_timeout" darling shell) ?' "$finder" | sed -E 's/^[0-9]+:([a-z_]+).*/\1/' | xargs)
 [[ $order == 'apple_skylight_forget_windows apple_skylight_keyboard_layout relay_install aqua_backend_enter timeout relay_wait aqua_check_binaries timeout' ]] || fail "the order of the Finder runner's steps: $order"
@@ -150,7 +150,6 @@ finder_launch=$(sed -n '/^timeout -k 3 "$finder_timeout"/,/^app=/p' "$finder")
 for each in '$logs/layer-readback.log' 'SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock' '$trace_inserts:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib' 'DYLD_PRINT_LIBRARIES=1'; do
     [[ $finder_launch == *"$each"* ]] || fail "Finder's launch line lacks $each"
 done
-if [[ $finder_launch == *SUGARPLUM_SKYLIGHT_* || $finder_launch == *sugarplum_skylight_ffi* ]]; then fail "Finder's launch line still has variables of our SkyLight"; fi
 # A static window has one frame on this path (sequence 1), so the alert is taken from its first frame at its place.
 alert_line=$(grep -E '^ *alert=\$\(sed ' "$finder")
 alert_in() { local logs=$tmp/alert alert; mkdir -p "$logs"; printf '%s\n' "$@" > "$logs/wayland.log"; eval "$alert_line"; echo "$alert"; }
@@ -158,11 +157,10 @@ alert_frame='INFO x: window flushed pid=94 wid=107 pos=(510,148) size=260x284 ba
 [[ $(alert_in "$alert_frame") == 107 ]] || fail "the iCloud alert's only frame is not recognized"
 [[ -z $(alert_in "${alert_frame/510,148/0,0}" "${alert_frame/260x284/1280x800}") ]] || fail 'another window is taken for the iCloud alert'
 grep -q '^images+=:$apple_skylight$' "$finder" || fail "Finder does not get Apple's SkyLight"
-grep -q '^launch_readback=1$' "$finder" || fail "the menus runner's apps do not get the readback library"
-# launch() gives an app on Apple's SkyLight both libraries, last, and the readback library's socket and log; another app neither.
-launched() { # LAUNCH_READBACK: the command line it starts
+# launch() gives an app both libraries, last, and the readback library's socket and log.
+launched() { # the command line it starts
     (
-        launch_readback=$1 probe=$tmp stage=$here sock=/run/ws.sock work=/w attempt_dir=$tmp/launched app_pids=()
+        probe=$tmp stage=$here sock=/run/ws.sock work=/w attempt_dir=$tmp/launched app_pids=()
         printf '/A/One\n' > "$tmp/calculator-boundary-selection.txt"
         mkdir -p "$attempt_dir"
         timeout() { printf '%s\n' "$@"; }
@@ -176,16 +174,14 @@ launched() { # LAUNCH_READBACK: the command line it starts
 inserts=DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
 for each in "$inserts:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib" \
     SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot/run/ws.sock "SUGARPLUM_LAYER_READBACK_LOG_FILE=/Volumes/SystemRoot$tmp/launched/layer-readback.log"; do
-    grep -qxF "$each" <<< "$(launched 1)" || fail "launch() with launch_readback=1 lacks $each"
+    grep -qxF "$each" <<< "$(launched)" || fail "launch() lacks $each"
 done
-grep -qxF "$inserts" <<< "$(launched '')" || fail 'launch() inserts something else without launch_readback=1'
-if launched '' | grep -q READBACK; then fail 'launch() sets the readback variables without launch_readback=1'; fi
 # The runners give the apps their layout before Darling's launchd is up.
 for runner in "$finder" "$here/sugarplum-vm-native-events.sh" "$here/sugarplum-vm-dock.sh"; do
     [[ $(grep -oE '^(apple_skylight_keyboard_layout "\$keyboard_layout"|relay_install)' "$runner" | cut -d' ' -f1 | xargs) == 'apple_skylight_keyboard_layout relay_install' ]] \
         || fail "${runner##*/} does not choose the apps' keyboard layout before it installs the relay"
 done
-# So does the Dock runner in every mode, and it gives Dock what an app on Apple's SkyLight needs and nothing of ours.
+# So does the Dock runner in every mode, and it gives Dock what an app on Apple's SkyLight needs.
 dock=$here/sugarplum-vm-dock.sh
 order=$(sed -n '/^trap cleanup EXIT/,$p' "$dock" | grep -oE '^(apple_skylight_forget_windows|apple_skylight_keyboard_layout|relay_install|aqua_backend_enter|timeout -k 3 25 darling shell uname|relay_wait|aqua_check_binaries|readback_setup "\$logs"|timeout -k 3 "\$dock_timeout" darling shell)|source "\$stage/sugarplum-vm-dock-setup' | awk '{print $1}' | xargs)
 [[ $order == 'source apple_skylight_forget_windows apple_skylight_keyboard_layout relay_install aqua_backend_enter timeout relay_wait aqua_check_binaries readback_setup timeout' ]] || fail "the order of the Dock runner's steps: $order"
@@ -193,23 +189,19 @@ dock_launch=$(sed -n '/^timeout -k 3 "$dock_timeout"/,/^app=/p' "$dock")
 for each in '"${readback_env[@]}"' '$trace_inserts$readback_inserts"' 'DYLD_PRINT_LIBRARIES=1'; do
     [[ $dock_launch == *"$each"* ]] || fail "Dock's launch line lacks $each"
 done
-grep -q '^launch_readback=1$' "$dock" || fail "Dock and the lifecycle apps do not get the readback library"
 grep -q '^images+=.*:$apple_skylight$' "$dock" || fail "Dock does not get Apple's SkyLight"
 grep -q '^    launch "$name" "$exe" "$images:$apple_skylight" ' "$here/sugarplum-vm-lifecycle.sh" || fail "the lifecycle apps do not get Apple's SkyLight"
-if grep -nE 'SUGARPLUM_SKYLIGHT_|sugarplum_skylight|skylight\.log' "$dock" "$here/sugarplum-vm-dock-launch.sh" "$here/sugarplum-vm-lifecycle.sh"; then fail 'the Dock runner still has something of our SkyLight'; fi
 finder_launch=$(sed -n '/^    timeout -k 3 240 darling shell/,/^    finder_host_pid=/p' "$here/sugarplum-vm-dock-launch.sh")
 for each in '$finder_dir/layer-readback.log' 'SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock' '$trace_inserts:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib' 'DYLD_PRINT_LIBRARIES=1'; do
     [[ $finder_launch == *"$each"* ]] || fail "Finder's launch line in dock-launch lacks $each"
 done
-if [[ $finder_launch == *SUGARPLUM_SKYLIGHT_* || $finder_launch == *sugarplum_skylight_ffi* ]]; then fail "Finder's launch line in dock-launch still has variables of our SkyLight"; fi
 grep -q '^    finder_images=.*:$apple_skylight"$' "$here/sugarplum-vm-dock-launch.sh" || fail "Finder does not get Apple's SkyLight in dock-launch"
 grep -q '^apple_skylight_forget_windows com.apple.calculator com.apple.finder com.apple.TextEdit$' "$dock" || fail "the Dock runner does not forget the apps' windows"
 # SkyLight opens login by its short name, and only an exact path is taken from the cache. The mach-relay runner uses the same list.
 skylight_images=$(source "$here/sugarplum-vm-apple-skylight.sh"; echo "$apple_skylight")
 [[ :$skylight_images: == *:/System/Library/PrivateFrameworks/login.framework/login:* ]] || fail "the short path of login is not in \$apple_skylight: $skylight_images"
 grep -q '^images=.*:$apple_skylight$' "$here/sugarplum-vm-mach-relay.sh" || fail "the mach-relay probe does not get Apple's SkyLight"
-# Calculator gets its environment from the file dock-setup.sh writes for RunningBoard, in dock-launch and in the desktop session:
-# Apple's SkyLight and nothing of ours.
+# Calculator gets its environment from the file dock-setup.sh writes for RunningBoard, in dock-launch and in the desktop session.
 rbs_stage=$tmp/rbs-stage
 mkdir -p "$rbs_stage/dist/experiments/big-sur-cache"
 printf '/A/One\n/B/Two\n' > "$rbs_stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt"
@@ -237,7 +229,6 @@ for each in "SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot/run/ws.sock" \
     grep -qxF "$each" <<< "$rbs_file" || fail "Calculator's environment lacks $each"
 done
 grep -qE "^DARLING_DYLD_CACHE_PROBE_IMAGE=.*:/A/One:/B/Two:$apple_images\$" <<< "$rbs_file" || fail "Calculator does not get Apple's SkyLight from RunningBoard"
-if grep -qE 'SUGARPLUM_SKYLIGHT_|sugarplum_skylight' <<< "$rbs_file"; then fail "Calculator's environment still has variables of our SkyLight"; fi
 [[ -d $tmp/rbs-logs/calculator ]] || fail "dock-setup.sh does not make Calculator's log directory"
 grep -qx 'SUGARPLUM_LOG=info,x=trace' <<< "$(rbs_env x=trace)" || fail 'Calculator does not get SUGARPLUM_HARNESS_APP_LOG'
 # The runner's cleanup reports once Dock was started, and checks the image of Dock and of each app that was started too.
@@ -676,15 +667,15 @@ PY
     [[ $printed == 'APPLE_SKYLIGHT_EVENTS app=finder '*$'\n''APPLE_SKYLIGHT_BACKING app=finder '*$'\n''APPLE_SKYLIGHT_LAYOUT app=finder pid=400 letters=none expected=none'$'\n''APPLE_SKYLIGHT_LATENCY '*$'\n''APPLE_SKYLIGHT_RESULT degraded reasons=unhandled:SomethingNew' \
         && $report == *"$printed" ]] || fail "the verdict lines: $printed"
 )
-# Which SkyLight an app loaded: Apple's from the cache passes; ours, which brings SkyLightStock, both, or none do not.
+# Which SkyLight an app loaded: Apple's from the cache passes; Darling's stock one, both, or none do not.
 image() { apple_skylight_image_line finder "$tmp/app.log"; }
 sky_line() { echo "dyld: loaded: <$1> /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/$2"; }
 other=B6B28367-511E-3573-A48B-ABB3C25BD484
 { sky_line "$apple_skylight_uuid" SkyLight; echo 'dyld: loaded: <2907CD2F-A115-34CF-BB9D-DCFEBAEE78F3> /System/Library/PrivateFrameworks/WatchdogClient.framework/Versions/A/WatchdogClient'; } > "$tmp/app.log"
 [[ $(image) == "APPLE_SKYLIGHT_IMAGE app=finder skylight=apple images=SkyLight:$apple_skylight_uuid" ]] || fail "Apple's SkyLight: $(image)"
-{ sky_line "$other" SkyLight; sky_line "$apple_skylight_uuid" SkyLightStock; } > "$tmp/app.log"
-[[ $(image || true) == "APPLE_SKYLIGHT_IMAGE app=finder skylight=not-apple images=SkyLight:$other,SkyLightStock:$apple_skylight_uuid" ]] || fail "our SkyLight: $(image)"
-if image > /dev/null; then fail 'our SkyLight passed'; fi
+sky_line "$other" SkyLight > "$tmp/app.log"
+[[ $(image || true) == "APPLE_SKYLIGHT_IMAGE app=finder skylight=not-apple images=SkyLight:$other" ]] || fail "another SkyLight: $(image)"
+if image > /dev/null; then fail 'another SkyLight passed'; fi
 { sky_line "$apple_skylight_uuid" SkyLight; sky_line "$other" SkyLight; } > "$tmp/app.log"
 if image > /dev/null; then fail 'two SkyLights passed'; fi
 echo 'dyld: Library not loaded' > "$tmp/app.log"
@@ -822,8 +813,7 @@ paired_steps=$(sed -n '/^# --- paired/,$p' "$native")
 [[ $(grep -B1 -m1 '^raise_calculator$' <<< "$paired_steps" | head -1) == 'keys 125 44 -44 -125' ]] || fail 'the runner raises Calculator over unsaved text in TextEdit'
 if sed '1,/^check_front caps-lock /d' <<< "$paired_steps" | grep -q raise_calculator; then fail 'the runner raises Calculator after the last typing in TextEdit'; fi
 [[ $(grep -c '^raise_calculator$' <<< "$paired_steps") == 2 ]] || fail 'the paired steps were not found in the runner'
-# Both apps run with Apple's SkyLight in their image list and with the readback library, in every mode.
-[[ $(grep -c '^launch_readback=1$' "$native") == 1 && $(grep -c 'launch_readback=' "$native") == 1 ]] || fail 'the native runner turns the readback library off somewhere'
+# Both apps run with Apple's SkyLight in their image list, in every mode.
 [[ $(grep -E '^    start_ready (calculator|textedit) ' "$native" | grep -c ':\$apple_skylight" ') == 2 && $(grep -c 'start_ready [ct]' "$native") == 2 ]] || fail "the native runner starts an app without Apple's SkyLight"
 # textedit-windows stops KDE from taking Cmd+T on winit, and cleanup() gives the shortcuts back on every exit path.
 grep -B1 '^        block_kde_shortcuts true' "$native" | grep -q 'kde_shortcuts_need_restore=1' || fail 'the runner blocks the KDE shortcuts before it notes that it must restore them'

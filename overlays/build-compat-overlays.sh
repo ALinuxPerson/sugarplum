@@ -4,7 +4,7 @@ set -Eeuo pipefail
 script_dir=$(cd "$(dirname "$0")" && pwd)
 project_root=$(cd "$script_dir/.." && pwd)
 src_dir="$script_dir/src"
-overlay_dir=${SUGARPLUM_BUILD_OVERLAY_DIR:-"$project_root/dist/overlays"}
+overlay_dir="$project_root/dist/overlays"
 
 clang_bin=/Library/Developer/CommandLineTools/usr/bin/clang
 ld_bin=/Library/Developer/CommandLineTools/usr/bin/ld
@@ -18,17 +18,15 @@ sys_out="$overlay_dir/usr/lib/system/libsystem_eligibility.dylib"
 crash_out="$overlay_dir/usr/lib/libdarling_crash_trace.dylib"
 sysver_out="$overlay_dir/System/Library/CoreServices/SystemVersion.plist"
 metadata_out="$overlay_dir/usr/lib/libaqua-app-metadata-test.dylib"
-sky_out="$overlay_dir/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
 
+# A library that is no longer built must not stay behind: harness/vm/vm-current.sh stages everything in System and usr.
+rm -rf "${overlay_dir:?}"/{System,usr,probes,relay}
 mkdir -p "$(dirname "$sys_out")" "$(dirname "$crash_out")" "$(dirname "$sysver_out")"
 
 tmp_dir=$(mktemp -d /tmp/sugarplum-overlays.XXXXXX)
 # Kept between runs (gitignored `target/`) so cargo builds incrementally.
 rust_target="$project_root/target/overlays"
 trap 'rm -rf "$tmp_dir"' EXIT
-
-# Our own SkyLight and the stock Darling one it re-exports, from the last commit that had its source.
-SUGARPLUM_BUILD_OVERLAY_DIR="$overlay_dir" bash "$project_root/scripts/build-legacy-skylight.sh"
 
 "$clang_bin" \
     -arch x86_64 \
@@ -115,8 +113,6 @@ all_imports=$(/Library/Developer/CommandLineTools/usr/bin/nm -m -u "$readback_ou
     { echo "the readback library's SkyLight imports are not all weak imports ($weak_imports weak of $all_imports)" >&2; exit 1; }
 tuples=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$readback_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
 [[ $((tuples / 16)) -eq $(printf '%s\n' "$interposed" | wc -l) ]] || { echo "the interpose table does not have one tuple per listed symbol" >&2; exit 1; }
-readback_commands=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$readback_out")
-[[ $readback_commands == *LC_DYLD_INFO_ONLY* && $readback_commands != *LC_DYLD_CHAINED_FIXUPS* ]] || { echo "the readback library has the wrong fixup load commands" >&2; exit 1; }
 
 # Lets the same apps read HIToolbox's preferences, for the keyboard layout. It is not part of the readback library, which
 # interposes pixel functions only.
@@ -186,7 +182,7 @@ install -m 0755 "$rust_target/x86_64-apple-darwin/release/sugarplum-mach-relay" 
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
-check_bins=("$sys_out" "$sky_out" "$preference_out" "$metadata_out" "$probe_out" "$client_out" "$relay_out")
+check_bins=("$sys_out" "$readback_out" "$preference_out" "$metadata_out" "$probe_out" "$client_out" "$relay_out")
 if [[ -f "$crash_out" ]]; then
     check_bins+=("$crash_out")
 fi
@@ -204,14 +200,6 @@ for bin in "${check_bins[@]}"; do
     }
 done
 
-# Method-only objc2 bindings must still work in clients without GUI frameworks.
-sky_links=$("$otool_bin" -L "$sky_out")
-if [[ $sky_links != *"/CoreGraphics.framework/"* ||
-      $sky_links == *"/AppKit.framework/"* || $sky_links == *"/QuartzCore.framework/"* ]]; then
-    echo "ERROR: SkyLight must link CoreGraphics and discover AppKit and QuartzCore at runtime" >&2
-    exit 1
-fi
-
 # The relay must start in a prefix with no Big Sur framework loaded.
 relay_links=$("$otool_bin" -L "$relay_out")
 if grep -qE '\.framework/|libobjc' <<< "$relay_links"; then
@@ -219,6 +207,5 @@ if grep -qE '\.framework/|libobjc' <<< "$relay_links"; then
     exit 1
 fi
 
-echo "=== Verification: export counts ==="
+echo "=== Verification: export count ==="
 "$dyldinfo_bin" -exports "$sys_out" | grep -cE '^\s*(0x|\[re-export\])'
-"$dyldinfo_bin" -exports "$sky_out" | grep -cE '^\s*(0x|\[re-export\])'

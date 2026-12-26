@@ -19,10 +19,10 @@ idle='for work in ~/sugarplum-work ~/aqua4darling-work; do
 done'
 "$here/vm-ssh.sh" "$idle"
 vm_make_current
-# `install` creates the prefix on first use and puts SkyLight, the daemons, the shims and the overlay files in it.
+# `install` creates the prefix on first use and puts the daemons, the shims and the overlay files in it.
 # shellcheck disable=SC2016 # the remote shell expands these
 "$here/vm-ssh.sh" 'set -e
 cd ~/sugarplum-work
 bash stage/sugarplum-vm-sddm-session.sh install
-sha256sum bin/sugarplum-windowserver prefix-apple-desktop/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight \
+sha256sum bin/sugarplum-windowserver prefix-apple-desktop/usr/lib/libsugarplum-layer-readback.dylib \
     prefix-apple-desktop/usr/lib/libdarling_crash_trace.dylib prefix-apple-desktop/usr/lib/system/libsystem_eligibility.dylib'

@@ -311,7 +311,7 @@ run_desktop
 [[ $(cat "$dlogs/steps") == $'boot relay=yes layout=yes\nclient serving=1\nclient serving=1' ]] || fail "the order of the desktop's steps: $(cat "$dlogs/steps")"
 grep -q '^KEYBOARD_LAYOUT layout=de source=com.apple.keylayout.German$' "$desk/out" || fail "the apps' layout is not the one given: $(cat "$desk/out")"
 [[ $(sed -n 's/^export DARLING_DYLD_CACHE_PROBE_IMAGE=//p' "$dprefix/usr/local/libexec/sugarplum-mach-relay.sh") == /A/One:/B/Two ]] || fail "the relay does not get launchservicesd's images"
-# Finder and Dock are on Apple's SkyLight, with what the readback library needs and nothing of ours. Calculator, which
+# Finder and Dock are on Apple's SkyLight, with what the readback library needs. Calculator, which
 # RunningBoard starts, logs in its own directory.
 apple_images=/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight:/System/Library/PrivateFrameworks/WatchdogClient.framework/Versions/A/WatchdogClient:/System/Library/PrivateFrameworks/login.framework/login
 inserts=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
@@ -350,7 +350,7 @@ expect_client Dock sugarplum_layer_readback=debug,sugarplum_layer_readback::bitm
     ":$libexec/libapple-db-shim.dylib:$libexec/libapple-icons-cache.dylib:$libexec/libapple-dock-prefs-shim.dylib"
 # SystemUIServer and ControlCenter, which the desktop test starts by these two lines, one after the other. Both are on
 # Apple's SkyLight.
-starts=$(grep -E '^ *(launch_readback=1 )?start_desktop_client (SystemUIServer|ControlCenter) ' "$here/sugarplum-vm-desktop-test.sh")
+starts=$(grep -E '^ *start_desktop_client (SystemUIServer|ControlCenter) ' "$here/sugarplum-vm-desktop-test.sh")
 [[ $(wc -l <<< "$starts") -eq 2 ]] || fail "how the desktop test starts SystemUIServer and ControlCenter: $starts"
 (
     export HOME="$desk" DPREFIX="$dprefix" DESK_OUT="$dlogs" PATH="$desk/bin:$PATH"
@@ -458,7 +458,7 @@ finish_status() { # RC: the output, and the status the run would exit with as th
 }
 logs=$tmp/verdict
 session_logs=$logs/session
-ours=B6B28367-511E-3573-A48B-ABB3C25BD484
+other=B6B28367-511E-3573-A48B-ABB3C25BD484
 declare -A pids=([Dock]=100 [Finder]=400 [calculator]=200 [textedit]=300 [SystemUIServer]=500 [ControlCenter]=600)
 session_of() { # LAYOUT APP-DIR...: a good session with this layout, in which these apps were started
     local layout=$1 app pid
@@ -510,12 +510,12 @@ expect_verdict 'a good desktop run' "$images$us_layout"$'APPLE_SKYLIGHT_RESULT o
 grep -q '^== last 30 relay lines' "$session_logs/apple-skylight-report.txt" || fail 'no report in the copy of the session logs'
 tail -1 "$session_logs/apple-skylight-report.txt" | grep -q '^APPLE_SKYLIGHT_RESULT ok ' || fail 'the report does not end with the result'
 expect_verdict 'a run that had failed keeps its status' "$images$us_layout"$'APPLE_SKYLIGHT_RESULT ok reasons=none\nrc=3' 3
-# Our SkyLight in one of the apps.
+# Another SkyLight in one of the apps.
 for app in calculator Dock Finder textedit; do
     desktop_run
-    sed -i.bak "s/$apple_skylight_uuid/$ours/" "$session_logs/$app/app.log"
-    [[ $(verdict) == *"app=${app,,} skylight=not-apple"*"$failed"'rc=1' ]] || fail "our SkyLight in $app passed: $(verdict)"
-    [[ $(verdict 3) == *rc=3 ]] || fail "our SkyLight in $app replaced the status"
+    sed -i.bak "s/$apple_skylight_uuid/$other/" "$session_logs/$app/app.log"
+    [[ $(verdict) == *"app=${app,,} skylight=not-apple"*"$failed"'rc=1' ]] || fail "another SkyLight in $app passed: $(verdict)"
+    [[ $(verdict 3) == *rc=3 ]] || fail "another SkyLight in $app replaced the status"
 done
 # Calculator's layout, against that of the session.
 desktop_run de
@@ -568,8 +568,8 @@ for mode in systemuiserver controlcenter; do
         grep -qxF "$session_logs/$app/app.log" <<< "$logs_read" || fail "the verdict in $mode does not read $app/app.log"
         window_list "${app,,}" Dock Finder
         [[ $(verdict) == *"RESULT degraded reasons=${app,,}:not-visible,${app,,}:not-drawn"$'\nrc=0' ]] || fail "$app without an item in $mode: $(verdict)"
-        sed -i.bak "s/$apple_skylight_uuid/$ours/" "$session_logs/$app/app.log"
-        [[ $(verdict) == *"app=${app,,} skylight=not-apple"*"$failed"'rc=1' ]] || fail "our SkyLight in $app passed in $mode: $(verdict)"
+        sed -i.bak "s/$apple_skylight_uuid/$other/" "$session_logs/$app/app.log"
+        [[ $(verdict) == *"app=${app,,} skylight=not-apple"*"$failed"'rc=1' ]] || fail "another SkyLight in $app passed in $mode: $(verdict)"
     done
 done
 mode=check
@@ -592,9 +592,8 @@ done
 grep -q '^apple_skylight_window_list "$sock" desktop || true$' "$here/sugarplum-vm-session-app.sh" || fail 'session-app does not save the list desktop'
 grep -q '^    save_window_list calculator || true$' "$runner" || fail 'check does not save the list calculator'
 sed -n '/^step_f() {/,/^}/p' "$runner" | grep -q '^    snapshot_processes "$ws_logdir/failed-processes.txt"$' || fail 'step f does not save the process list'
-# TextEdit and the Calculator of check get Apple's SkyLight and the readback library.
-grep -A3 '^launch_readback=1$' "$here/sugarplum-vm-desktop-test.sh" | grep -q '^menu_launch textedit .* "$selection:$apple_skylight" ' || fail "TextEdit does not get Apple's SkyLight"
-grep -A1 '^launch_readback=1$' "$here/sugarplum-vm-session-app.sh" | grep -q '^launch ' || fail 'session-app does not turn the readback library on'
+# TextEdit and the Calculator of check get Apple's SkyLight.
+grep -q '^menu_launch textedit .* "$selection:$apple_skylight" ' "$here/sugarplum-vm-desktop-test.sh" || fail "TextEdit does not get Apple's SkyLight"
 grep -q '^ *images=$calc:$apple_skylight$' "$here/sugarplum-vm-session-app.sh" || fail "session-app does not get Apple's SkyLight"
 # A ControlCenter panel counts where it ended up, by its own lines, whether or not it was drawn again there.
 for function in window_frame panel_frame wait_for_event wait_shown opened_window menu_frame status_item check_status_row; do

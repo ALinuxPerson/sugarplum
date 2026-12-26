@@ -3,17 +3,17 @@
 #   aqua_prefix_ensure LAYER PREFIX   create PREFIX with LAYER if it is missing; reuse it when its stamp matches;
 #                                     rebuild it when the stamp is stale; refuse a prefix that has no stamp
 #                                     (a hand-built one) rather than touch it
-# Layers, declared in aqua_prefix_layer_* below (finder includes base; apple-skylight is base without the SkyLight
-# overlay, so SkyLight resolves to Apple's own image when a runner lists it in the cache selection):
+# Layers, declared in aqua_prefix_layer_* below (finder includes base):
 #   base    Big Sur resources (fonts, ColorSync, keyboard layouts, SystemAppearance, ICU 66, framework Resources with
-#           their Versions/Current and Resources links), the overlays (SkyLight over SkyLightStock, crash trace,
-#           eligibility, metadata probe, SystemVersion.plist), dyld-cache-probe as usr/lib/dyld and the patched iokitd
-#   apple-skylight  base, but no SkyLight and SkyLightStock overlay files (Darling's stock SkyLight stays where the
-#           image does not come from the Big Sur cache), for the Mach relay runner
+#           their Versions/Current and Resources links), the overlays (crash trace, eligibility, metadata
+#           probe, SystemVersion.plist, and the readback and preference access libraries, which every app runs with),
+#           dyld-cache-probe as usr/lib/dyld and the patched iokitd
 #   finder  base + Finder.app and Dock.app (hash-checked), the Finder eligibility variant, CoreTypes, IconServices,
 #           IconFoundation and CoreGlyphs, the System/Volumes/Data forwarders, the stripped FileCoordination plist,
-#           /Users/<user>/FinderTest and the readback library. Our SkyLight overlay is at SkyLight's path, for Dock and
-#           the others on it; sugarplum-vm-finder.sh lists Apple's SkyLight in the cache selection, which wins over the file
+#           /Users/<user>/FinderTest
+# No layer has a file at SkyLight's path, and aqua_prefix_ensure fails if there is one. The apps list Apple's SkyLight in the
+# cache selection. What does not, such as launchservicesd, gets Darling's stock one from its root under the prefix: only as a
+# link-time dependency of CoreGraphics.
 # Inputs come from ~/sugarplum-work/stage/bootstrap/, staged by harness/vm/vm-bootstrap.sh and, for the overlay trees, `just vm-stage` (each tree has a .sig file).
 # Two kinds of content:
 #  - Immutable inputs, in the stamp (<prefix>/.sugarplum-prefix): layer, AQUA_PREFIX_VERSION, the hash of this script,
@@ -23,18 +23,18 @@
 #    built in a temporary directory beside the target and swapped in with `mv -T`, then the old one is removed; a live
 #    prefix is never changed in place, and the swap is refused while a Sugarplum session runs (session/windowserver.pid).
 #    A prefix without a stamp is refused.
-#  - Overlay files (SkyLight, SkyLightStock, crash tracer, metadata probe, libsystem_eligibility; the finder layer uses
-#    the Finder variant; the apple-skylight and finder layers add the readback library), declared once in
-#    aqua_prefix_overlays. They are not in the stamp. Every aqua_prefix_ensure compares each one with the staged copy and
-#    refreshes those that differ (temporary name, rename), so a SkyLight rebuild never rebuilds a prefix and no runner can
-#    run a stale one. The refresh is refused while a session runs.
-# Per-run state (logs, LaunchServices database, caches) is in neither. The runners still install SkyLight, the daemons
-# and shims on every launch.
+#  - Overlay files (crash tracer, metadata probe, readback and preference access libraries, libsystem_eligibility, of which
+#    the finder layer uses the Finder variant), declared once in aqua_prefix_overlays. They are not in the stamp. Every
+#    aqua_prefix_ensure compares each one with the staged copy and refreshes those that differ (temporary name, rename), so
+#    a new build of one never rebuilds a prefix and no runner can run a stale one. The refresh is refused while a session
+#    runs.
+# Per-run state (logs, LaunchServices database, caches) is in neither. The runners still install the daemons and shims
+# on every launch.
 # Run directly: sugarplum-vm-prefix.sh check|ensure LAYER PREFIX (check exits 0 ok, 3 missing, 4 stale, 5 unstamped).
 # The stock dyld mtime must not change while assembling. Callers may set work and stage; they default to ~/sugarplum-work.
 # shellcheck disable=SC2154
 
-AQUA_PREFIX_VERSION=2
+AQUA_PREFIX_VERSION=3
 work=${work:-$HOME/sugarplum-work}
 stage=${stage:-$work/stage}
 aqua_prefix_self=$(readlink -f "${BASH_SOURCE[0]}")
@@ -204,27 +204,19 @@ aqua_prefix_layer_finder() {
     touch "$folder"/{Alpha,Bravo}.txt
 }
 
-# Where SkyLight resolves in LAYER's prefix after assembly. The base and finder layers install the Rust overlay and
-# Darling's stock SkyLight as SkyLightStock. The apple-skylight layer installs neither: the path is then Darling's own
-# stock SkyLight, seen through the prefix from the Darling root, which is what processes that load SkyLight from disk
-# (launchservicesd, through CoreGraphics) get; apps in that mode list Apple's SkyLight from the cache.
-# aqua_prefix_skylight_expect PREFIX checks it for an apple-skylight prefix: no file of ours at the path, the stock one
-# present.
+# aqua_prefix_skylight_expect PREFIX: nothing at SkyLight's path in the prefix, and Darling's stock one below it.
 aqua_prefix_skylight_expect() {
     local prefix=$1 sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
-    if [[ -e $prefix/$sky || -e $prefix/${sky}Stock ]]; then
-        aqua_prefix_die "an apple-skylight prefix has our SkyLight overlay ($prefix/$sky): it must not"
+    if [[ -e $prefix/$sky || -L $prefix/$sky ]]; then
+        aqua_prefix_die "$prefix/$sky must not exist: it would hide Darling's stock SkyLight. Delete the prefix and run again."
         return 1
     fi
     [[ -e $aqua_prefix_stock_root/$sky ]] || { aqua_prefix_die "Darling's stock SkyLight is missing at $aqua_prefix_stock_root/$sky"; return 1; }
 }
 
-# The apple-skylight layer is the base layer; its difference is the overlay list below.
-aqua_prefix_layer_apple_skylight() { aqua_prefix_layer_base "$@"; }
-
 aqua_prefix_inputs() {
     case $1 in
-        base | apple-skylight) echo ui ;;
+        base) echo ui ;;
         finder) echo ui core finder-icons ;;
         *) return 1 ;;
     esac
@@ -249,21 +241,14 @@ aqua_prefix_stamp() {
 
 # The overlay files of LAYER as "staged source|path in the prefix|mode". The only list; build and sync both use it.
 aqua_prefix_overlays() {
-    local sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A o=$aqua_prefix_boot/overlays
+    local o=$aqua_prefix_boot/overlays
     local eligibility=$o/usr/lib/system/libsystem_eligibility.dylib
     if [[ $1 == finder ]]; then eligibility=$aqua_prefix_boot/finder-overlay/libsystem_eligibility.dylib; fi
-    if [[ $1 != apple-skylight ]]; then
-        printf '%s|%s|%s\n' "$o/$sky/SkyLight" "$sky/SkyLight" 0755 "$o/$sky/SkyLightStock" "$sky/SkyLightStock" 0755
-    fi
-    if [[ $1 == apple-skylight || $1 == finder ]]; then
-        # The libraries that apps on Apple's SkyLight run with: readback (crates/layer-readback) for pixels and preference
-        # access (overlays/src/preference_access.c) for the keyboard layout. The apple-skylight layer still has nothing at
-        # SkyLight's path. The finder layer has them for Finder, beside our SkyLight overlay for Dock.
-        printf '%s|%s|%s\n' \
-            "$o/usr/lib/libsugarplum-layer-readback.dylib" usr/lib/libsugarplum-layer-readback.dylib 0755 \
-            "$o/usr/lib/libsugarplum-preference-access.dylib" usr/lib/libsugarplum-preference-access.dylib 0755
-    fi
+    # Readback (crates/layer-readback) is for the apps' pixels, preference access (overlays/src/preference_access.c) for their
+    # keyboard layout.
     printf '%s|%s|%s\n' \
+        "$o/usr/lib/libsugarplum-layer-readback.dylib" usr/lib/libsugarplum-layer-readback.dylib 0755 \
+        "$o/usr/lib/libsugarplum-preference-access.dylib" usr/lib/libsugarplum-preference-access.dylib 0755 \
         "$o/usr/lib/libdarling_crash_trace.dylib" usr/lib/libdarling_crash_trace.dylib 0755 \
         "$o/usr/lib/libaqua-app-metadata-test.dylib" usr/lib/libaqua-app-metadata-test.dylib 0755 \
         "$eligibility" usr/lib/system/libsystem_eligibility.dylib 0755
@@ -294,8 +279,7 @@ aqua_prefix_build_layer() {
     local layer=$1 copy=$2 stamp=$3
     umask 022
     aqua_prefix_init "$copy" >&2
-    local fn=aqua_prefix_layer_${layer//-/_}
-    "$fn" "$copy"
+    "aqua_prefix_layer_$layer" "$copy"
     aqua_prefix_sync_overlays "$layer" "$copy" nobusy
     printf '%s\n' "$stamp" > "$copy/.sugarplum-prefix"
 }
@@ -374,7 +358,7 @@ aqua_prefix_ensure_stamp() {
 }
 
 aqua_prefix_ensure() {
-    aqua_prefix_ensure_stamp "$1" "$2" && aqua_prefix_sync_overlays "$1" "$2"
+    aqua_prefix_ensure_stamp "$1" "$2" && aqua_prefix_sync_overlays "$1" "$2" && aqua_prefix_skylight_expect "$2"
 }
 
 # Run directly: check|ensure LAYER PREFIX, and build-layer LAYER COPY STAMP (used by aqua_prefix_assemble).

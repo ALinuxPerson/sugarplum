@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Goal 27, step 2: Apple's own SkyLight connects to sugarplum-windowserver through the Mach relay.
 # Runs on the VM from ~/sugarplum-work/stage (`just vm-test mach-relay`).
-#  - the prefix ~/sugarplum-work/prefix-mach-relay has the `apple-skylight` layer: the base layer without the Rust SkyLight
-#    overlay, so `dlopen(.../SkyLight)` gets Big Sur's SkyLight from the shared cache. The runtime settings are those of
+#  - the prefix ~/sugarplum-work/prefix-mach-relay has the base layer, and `dlopen(.../SkyLight)` gets Big Sur's SkyLight from the
+#    shared cache. The runtime settings are those of
 #    the Calculator runners (private shared region, the Calculator image list, the crash tracer) plus $apple_skylight of
 #    sugarplum-vm-apple-skylight.sh in the image list: SkyLight and what it needs that list lacks;
 #  - a LaunchDaemon plist runs stage/sugarplum-mach-relay with MachServices com.apple.windowserver.active (the names in
@@ -88,7 +88,7 @@ done
 [[ -x $windowserver ]] || { echo "Missing $windowserver. Run it through just vm-test." >&2; exit 1; }
 thermal_note start
 sudo -A -v
-aqua_prefix_ensure apple-skylight "$DPREFIX"
+aqua_prefix_ensure base "$DPREFIX"
 timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
 
 # The relay job. The environment points it at the compositor's socket and a log file in this run's directory.

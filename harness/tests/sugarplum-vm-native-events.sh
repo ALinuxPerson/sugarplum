@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# TextEdit and Calculator on Apple's own SkyLight against our compositor, in prefix-apple-skylight (the apple-skylight layer: no
-# SkyLight of ours). The Mach relay job (sugarplum-vm-relay.sh) carries their messages, the readback library presents their
-# pixels, and SkyLight, WatchdogClient and login are in their image lists. Run it through sugarplum-vm-apple-lsd.sh (just vm-test MODE),
-# which prepares the prefix and its launchservicesd.
+# TextEdit and Calculator on Apple's own SkyLight against our compositor, in prefix-apple-skylight (the base layer). The Mach
+# relay job (sugarplum-vm-relay.sh) carries their messages, the readback library presents their pixels, and SkyLight,
+# WatchdogClient and login are in their image lists. Run it through sugarplum-vm-apple-lsd.sh (just vm-test MODE), which prepares
+# the prefix and its launchservicesd.
 #
 # SUGARPLUM_HARNESS_MODE:
 #   paired (default)  both apps: typing, a held Shift and Caps Lock across the apps, resize, close, and back to Calculator.
@@ -73,18 +73,16 @@ case $mode in
     layout-de | textedit-windows) apps=(textedit) ;;
     *) echo "ERROR: no such mode: $mode (paired, calculator, layout-de or textedit-windows)" >&2; exit 2 ;;
 esac
-layer=apple-skylight
-export DPREFIX=${DPREFIX:-$work/prefix-$layer}
+export DPREFIX=${DPREFIX:-$work/prefix-apple-skylight}
 # shellcheck source=harness/tests/sugarplum-vm-prefix.sh
 source "$stage/sugarplum-vm-prefix.sh"
-aqua_prefix_ensure "$layer" "$DPREFIX"
+aqua_prefix_ensure base "$DPREFIX"
 # The helpers are installed by sugarplum-vm-apple-lsd.sh (just vm-test $mode runs it). Do not launch
 # an app into a prefix that has no launchservicesd job: the app would wait for it forever.
 for f in System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist System/Library/CoreServices/launchservicesd \
     usr/local/libexec/apple-launchservicesd.sh usr/lib/libsugarplum-{layer-readback,preference-access}.dylib; do
     [[ -s $DPREFIX/$f ]] || { echo "ERROR: $DPREFIX/$f is missing: run this mode through sugarplum-vm-apple-lsd.sh (just vm-test $mode)" >&2; exit 1; }
 done
-aqua_prefix_skylight_expect "$DPREFIX" || exit 1
 # shellcheck source=harness/tests/sugarplum-vm-relay.sh
 source "$stage/sugarplum-vm-relay.sh"
 # shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
@@ -218,8 +216,6 @@ relay_wait "$logs/mach-relay.log" || { echo "the relay did not start (see relay-
 aqua_check_binaries "$ws_pid" "$DPREFIX"
 # shellcheck source=harness/sugarplum-vm-apps.sh
 source "$stage/sugarplum-vm-apps.sh"
-# shellcheck disable=SC2034 # read by launch() in sugarplum-vm-apps.sh
-launch_readback=1
 export SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}
 # shellcheck source=harness/sugarplum-vm-readiness.sh
 source "$stage/sugarplum-vm-readiness.sh"

@@ -81,7 +81,6 @@ start_app() {
     local first started=$SECONDS deadline=0
     first=$(( $(wc -l < "$life_log") + 1 ))
     mkdir "$attempt_dir"
-    # launch_readback is the caller's: these apps are on Apple's SkyLight, as Dock is.
     launch "$name" "$exe" "$images:$apple_skylight" -ApplePersistenceIgnoreState YES
     launched_pid=${app_pids[-1]}
     while :; do

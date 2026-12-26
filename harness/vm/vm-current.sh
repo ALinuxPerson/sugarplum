@@ -47,7 +47,7 @@ vm_build_table() {
         echo "windowserver|sugarplum/windowserver-build:debian13 $cross|dist/windowserver/sugarplum-windowserver|$rust scripts/build-windowserver.sh|bash scripts/build-windowserver.sh"
     fi
     cat <<EOF
-overlays|mac|dist/overlays/System dist/overlays/usr dist/overlays/probes dist/overlays/relay|$rust overlays scripts/build-legacy-skylight.sh harness/tools/skylight-client-probe.c|bash overlays/build-compat-overlays.sh
+overlays|mac|dist/overlays/System dist/overlays/usr dist/overlays/probes dist/overlays/relay|$rust overlays harness/tools/skylight-client-probe.c|bash overlays/build-compat-overlays.sh
 finder|mac|dist/overlays/finder|overlays/src harness/shims|harness/shims/build-finder-compat.sh
 apple-lsd|mac|dist/apple-lsd/lsd|harness/shims|harness/shims/build-apple-lsd.sh
 apple-lsd-list|mac|dist/apple-lsd/list|harness/shims|harness/shims/build-apple-lsd-list.sh
@@ -170,7 +170,6 @@ vm_file_table() {
         probes/skylight-client-probe relay/sugarplum-mach-relay usr/lib/libaqua-app-metadata-test.dylib; do
         echo "$o/$f|$stage/${f##*/}|755"
     done
-    echo "$o/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight|$stage/apple-lsd/SkyLight|755"
     for f in dist/apple-lsd/lsd/* dist/apple-lsd/list/* dist/apple-lsd/db/* dist/apple-lsd/icons/*; do
         echo "$f|$stage/apple-lsd/${f##*/}|$(vm_file_mode "$f")"
     done

@@ -4,6 +4,7 @@
 //! [`WindowServer`] that does it, or reads the window's state. What nothing acts on is
 //! stored in the window's [`WindowAttributes`], so a getter returns what was set.
 
+mod handler;
 mod helpers;
 mod ordering;
 
@@ -16,18 +17,19 @@ use sugarplum_models::{
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::replies::{WordsReply, bool_reply, done};
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply,
     DeleteWindowProperty, DeleteWindowRegion, DoDeferredOrdering, GetWindowColorProfile,
-    GetWindowDepth, GetWindowHasAlpha, GetWindowLevel, GetWindowOwner, GetWindowSnappingRects2,
-    GetWindowSnappingRects2Reply, GetWindowTags, MoveWindowOnMatchingDisplayChangedSeed,
-    MovementGroupReply, OrderFrontConditionally, OrderingGroupReply,
-    PackagesEnableWindowOcclusionNotifications, PackagesSetWindowConstraints, PropertyValue,
-    RemoveWindowFromWindowOrderingGroup, ReorderWindows, ResolutionReply, SetMouseFocusWindow,
-    SetWindowColorProfile, SetWindowCornerMask, SetWindowEventMask, SetWindowEventShape,
-    SetWindowHasAlpha, SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowIsOneShot,
-    SetWindowLevel, SetWindowListAlpha, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
+    GetWindowDepth, GetWindowHasAlpha, GetWindowLevel, GetWindowMovementGroup,
+    GetWindowOrderingGroup, GetWindowOwner, GetWindowResolution, GetWindowRightHolder,
+    GetWindowShapeBounds, GetWindowSnappingRects2, GetWindowSnappingRects2Reply, GetWindowTags,
+    GetWindowTransform, MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply,
+    OrderFrontConditionally, OrderingGroupReply, PackagesEnableWindowOcclusionNotifications,
+    PackagesSetWindowConstraints, PropertyValue, RemoveWindowFromWindowOrderingGroup,
+    ReorderWindows, ResolutionReply, SetMouseFocusWindow, SetWindowColorProfile,
+    SetWindowCornerMask, SetWindowEventMask, SetWindowEventShape, SetWindowHasAlpha,
+    SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowIsOneShot, SetWindowLevel,
+    SetWindowListAlpha, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
     SetWindowRegionInline, SetWindowResolution, SetWindowShadowParametersWithStretch,
     SetWindowTransform, ShapeBoundsReply, ShapeWindow, SnappingEdges, SnappingRect,
     TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall, WindowIsOrderedIn,
@@ -36,10 +38,11 @@ use sugarplum_skylight_protocol::window::{
 
 use crate::limits::MAX_WINDOWS_PER_CONNECTION;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, log_request, run};
-use crate::skylight::helpers::{Answer as OldAnswer, reply, words};
+use crate::skylight::helpers::{Answer as OldAnswer, reply};
+use crate::skylight::window::handler::{Access, WindowHandler};
 use crate::skylight::window::helpers::{
-    CREATE_FLAGS_WITH_ALPHA, fade_duration, is_getter, named_window, outcome, owner_words,
-    request_id, right_holder, window_transform,
+    CREATE_FLAGS_WITH_ALPHA, fade_duration, named_window, outcome, owner_words, request_id,
+    right_holder, window_transform,
 };
 use crate::window::DEFAULT_COLOR_SPACE;
 use crate::{Backings, Outgoing, Window, WindowKey, WindowServer, WindowTransform};
@@ -57,18 +60,34 @@ pub(super) fn window_call<B: Backings>(call: WindowCall, cx: &mut Cx<'_, B>) -> 
         W::BlockOrdering(request) => run(request, cx),
         W::MouseFocus(request) => run(request, cx),
         W::Create(request) => run(request, cx),
+        W::ShapeBounds(request) => run(request, cx),
+        W::GetTransform(request) => run(request, cx),
+        W::GetLevel(request) => run(request, cx),
+        W::GetTags(request) => run(request, cx),
+        W::GetResolution(request) => run(request, cx),
+        W::GetHasAlpha(request) => run(request, cx),
+        W::GetDepth(request) => run(request, cx),
+        W::IsOrderedIn(request) => run(request, cx),
+        W::GetColorProfile(request) => run(request, cx),
+        W::MovementGroup(request) => run(request, cx),
+        W::OrderingGroup(request) => run(request, cx),
+        W::AddToOrderingGroup(request) => run(request, cx),
+        W::RemoveFromOrderingGroup(request) => run(request, cx),
+        W::Owner(request) => run(request, cx),
+        W::RightHolder(request) => run(request, cx),
+        W::ManagedDisplay(request) => run(request, cx),
         W::MenuBars(request) => run(request, cx),
         W::Reorder(request) => run(request, cx),
         call => {
             log_request(request_id(&call), cx, outcome(&call));
-            return cx.server.one_window_call(cx.client, cx.pid, call, cx.fx);
+            return cx.server.set_window_call(cx.client, cx.pid, call, cx.fx);
         }
     })
 }
 
 impl<B: Backings> WindowServer<B> {
-    /// Check a request that names one window and carry it out.
-    fn one_window_call(
+    /// Check a request that changes a window and carry it out.
+    fn set_window_call(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -94,34 +113,8 @@ impl<B: Backings> WindowServer<B> {
             );
         }
         let window = named_window(&call);
-        let getter = is_getter(&call);
         // A window that does not exist, window 0 included, is answered with 1000 and nothing changes.
-        let existing = self.find_window(window).map(|win| win.key());
-        if existing.is_none() {
-            // The menu bar is no window of the state's, but clients ask about it: a press on the bar and `FindWindow` name it.
-            // Only the requests seen for it are answered. Unlike `FindWindow`, `GetWindowOwner` names the connection it really
-            // belongs to, WindowServer's own 0, and not the front app's.
-            if window == WindowId::MENU_BAR {
-                match &call {
-                    W::Owner(_) => {
-                        return words::<GetWindowOwner, _>(owner_words(ConnectionId::default()));
-                    }
-                    // As in `FindWindow`: the front app's, or none.
-                    W::RightHolder(request) => {
-                        let owner = self.menu_bar_owner().unwrap_or_default();
-                        return right_holder(request.right, Some(owner));
-                    }
-                    W::GetLevel(_) => {
-                        let level = i32::from(WindowLevel::MainMenu);
-                        return words::<GetWindowLevel, _>([level.cast_unsigned()]);
-                    }
-                    // The bar starts at the desktop's origin.
-                    W::GetTransform(request) => {
-                        return window_transform(*request, None);
-                    }
-                    _ => {}
-                }
-            }
+        if self.find_window(window).is_none() {
             tracing::debug!(
                 pid = pid.0,
                 wid = window.0,
@@ -130,13 +123,8 @@ impl<B: Backings> WindowServer<B> {
             );
             return reply(status_reply(id, ReturnCode::CG_FAILURE));
         }
-        // A getter on another process's window reads it by its number, whoever owns it.
-        let key = if getter {
-            existing.unwrap_or((pid, window))
-        } else {
-            (pid, window)
-        };
-        if !getter && !self.may_change_window(client, pid, window) {
+        let key = (pid, window);
+        if !self.may_change_window(client, pid, window) {
             tracing::debug!(
                 pid = pid.0,
                 wid = window.0,
@@ -160,7 +148,7 @@ impl<B: Backings> WindowServer<B> {
         self.checked_window_call(client, key, pid, call, fx)
     }
 
-    /// Carry out a window request that passed the checks of [`Self::one_window_call`]. `key` is the window it names.
+    /// Carry out a window request that passed the checks of [`Self::set_window_call`]. `key` is the window it names.
     fn checked_window_call(
         &mut self,
         client: ConnectionId,
@@ -180,12 +168,6 @@ impl<B: Backings> WindowServer<B> {
                 self.set_on_window(key, |attributes| attributes.event_shape = request.shape);
                 reply(done::<SetWindowEventShape>())
             }
-            W::ShapeBounds(_) => {
-                let win = self.window(key);
-                let rect = win.map(|win| win.rect()).unwrap_or_default();
-                reply(ReplyMessage::encode(&ShapeBoundsReply { rect }))
-            }
-            W::GetTransform(request) => window_transform(request, self.window(key)),
             W::SetTransform(request) => {
                 let transform = WindowTransform {
                     options: request.options,
@@ -233,14 +215,6 @@ impl<B: Backings> WindowServer<B> {
                 self.tell_clients(fx);
                 reply(done::<SetWindowLevel>())
             }
-            W::GetLevel(_) => {
-                let level = self.window(key).map_or(0, |win| i32::from(win.own_level()));
-                words::<GetWindowLevel, _>([level.cast_unsigned()])
-            }
-            W::GetTags(_) => {
-                let tags = self.window(key).map_or(0, |win| win.tags().low_u64());
-                words::<GetWindowTags, _>([tags as u32, (tags >> 32) as u32])
-            }
             W::SetEventMask(request) => {
                 self.set_on_window(key, |attributes| attributes.event_mask = request.mask);
                 reply(done::<SetWindowEventMask>())
@@ -250,25 +224,9 @@ impl<B: Backings> WindowServer<B> {
                 self.tell_clients(fx);
                 reply(done::<SetWindowResolution>())
             }
-            W::GetResolution(_) => {
-                let win = self.window(key);
-                let resolution = win.map_or_else(|| PixelScale::new(1.0), |win| win.resolution());
-                reply(ReplyMessage::encode(&ResolutionReply { resolution }))
-            }
             W::SetHasAlpha(SetWindowHasAlpha { has_alpha, .. }) => {
                 self.set_window_opaque(key, !has_alpha);
                 reply(done::<SetWindowHasAlpha>())
-            }
-            W::GetHasAlpha(_) => {
-                let has_alpha = self.window(key).is_some_and(Window::has_alpha);
-                reply(bool_reply::<GetWindowHasAlpha>(has_alpha))
-            }
-            // Provisional: 4 in 12 of 12 recorded replies.
-            W::GetDepth(_) => words::<GetWindowDepth, _>([4]),
-            W::IsOrderedIn(_) => {
-                // The window's ordered state, not whether it is drawn: a window fading out is still drawn and not ordered in.
-                let ordered = self.window(key).is_some_and(Window::is_ordered_in);
-                reply(bool_reply::<WindowIsOrderedIn>(ordered))
             }
             W::SetOneShot(request) => {
                 self.set_on_window(key, |attributes| attributes.one_shot = request.one_shot);
@@ -280,11 +238,6 @@ impl<B: Backings> WindowServer<B> {
                 });
                 reply(done::<SetWindowColorProfile>())
             }
-            W::GetColorProfile(_) => {
-                let win = self.window(key);
-                let space = win.map_or(DEFAULT_COLOR_SPACE, |win| win.attributes.color_space);
-                words::<GetWindowColorProfile, _>([space.0])
-            }
             W::EnableOcclusion(request) => {
                 self.set_on_window(key, |attributes| {
                     attributes.occlusion_notifications = request.enable
@@ -294,28 +247,7 @@ impl<B: Backings> WindowServer<B> {
                     false,
                 ))
             }
-            // Provisional: the group is empty in 206 of 218 recorded replies (`goal27-mig-paired*`); in the other 12 it holds one
-            // window, which is not the one asked about in the 6 of them whose region the recording kept (0x49 gives 0x4b,
-            // 0x4a gives 0x4c). Which windows join a group is not known, so the answer is the empty group.
-            W::MovementGroup(_) => reply(ReplyMessage::encode(&MovementGroupReply {
-                windows: Vec::new(),
-            })),
-            W::OrderingGroup(_) => reply(ReplyMessage::encode(&OrderingGroupReply {
-                windows: self.ordering_group(key),
-            })),
-            W::AddToOrderingGroup(request) => self.answer_add_to_ordering_group(pid, request),
-            W::RemoveFromOrderingGroup(_) => {
-                self.remove_from_ordering_group(key);
-                reply(done::<RemoveWindowFromWindowOrderingGroup>())
-            }
             W::SetProperty(request) => self.set_window_property(key, request, fx),
-            W::Owner(request) => self.window_owner(request.wid),
-            W::RightHolder(request) => {
-                let owner = self.find_window(request.wid).map(Window::owner);
-                right_holder(request.right, owner)
-            }
-            // Provisional: all ones in 2 of 2 replies, which reads as "no managed display".
-            W::ManagedDisplay(_) => words::<CopyManagedDisplayForWindow, _>([u32::MAX; 4]),
             W::MoveOnSeed(request) => {
                 // A seed that is not the current one is of a display configuration that the client has not caught up with.
                 let seeds = self.display_description.seeds(self.display());
@@ -449,14 +381,6 @@ impl<B: Backings> WindowServer<B> {
             attributes.properties.insert(request.key, request.value);
         });
         reply(done::<SetWindowProperty>())
-    }
-
-    /// `GetWindowOwner`: the connection that owns a window.
-    fn window_owner(&self, wid: WindowId) -> OldAnswer {
-        match self.find_window(wid) {
-            Some(win) => words::<GetWindowOwner, _>(owner_words(win.owner())),
-            None => reply(status_reply(GetWindowOwner::ID, ReturnCode::CG_FAILURE)),
-        }
     }
 
     /// `DeleteWindowProperty`. Deleting a property the server acts on puts that state back to its default through the
@@ -628,6 +552,246 @@ impl Handler for CreateWindow {
             one: 1,
             color_space: DEFAULT_COLOR_SPACE,
         })
+    }
+}
+
+impl WindowHandler for GetWindowShapeBounds {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let win = cx.server.window(key);
+        let rect = win.map(Window::rect).unwrap_or_default();
+        Ok(ShapeBoundsReply { rect })
+    }
+}
+
+impl WindowHandler for GetWindowTransform {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
+        // The bar starts at the desktop's origin.
+        Some(Ok(window_transform(*self, None)))
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(window_transform(self, cx.server.window(key)))
+    }
+}
+
+impl WindowHandler for GetWindowLevel {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
+        let level = i32::from(WindowLevel::MainMenu);
+        Some(Ok(WordsReply::new([level.cast_unsigned()])))
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let win = cx.server.window(key);
+        let level = win.map_or(0, |win| i32::from(win.own_level()));
+        Ok(WordsReply::new([level.cast_unsigned()]))
+    }
+}
+
+impl WindowHandler for GetWindowTags {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let win = cx.server.window(key);
+        let tags = win.map_or(0, |win| win.tags().low_u64());
+        Ok(WordsReply::new([tags as u32, (tags >> 32) as u32]))
+    }
+}
+
+impl WindowHandler for GetWindowResolution {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let win = cx.server.window(key);
+        let resolution = win.map_or_else(|| PixelScale::new(1.0), Window::resolution);
+        Ok(ResolutionReply { resolution })
+    }
+}
+
+impl WindowHandler for GetWindowHasAlpha {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(cx.server.window(key).is_some_and(Window::has_alpha))
+    }
+}
+
+/// Provisional: 4 in 12 of 12 recorded replies.
+impl WindowHandler for GetWindowDepth {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(WordsReply::new([4]))
+    }
+}
+
+/// The window's ordered state, not whether it is drawn: a window fading out is still drawn and not ordered in.
+impl WindowHandler for WindowIsOrderedIn {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(cx.server.window(key).is_some_and(Window::is_ordered_in))
+    }
+}
+
+impl WindowHandler for GetWindowColorProfile {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let win = cx.server.window(key);
+        let space = win.map_or(DEFAULT_COLOR_SPACE, |win| win.attributes.color_space);
+        Ok(WordsReply::new([space.0]))
+    }
+}
+
+/// Provisional: the group is empty in 206 of 218 recorded replies (`goal27-mig-paired*`); in the other 12 it holds one
+/// window, which is not the one asked about in the 6 of them whose region the recording kept (0x49 gives 0x4b, 0x4a gives
+/// 0x4c). Which windows join a group is not known, so the answer is the empty group.
+impl WindowHandler for GetWindowMovementGroup {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(MovementGroupReply {
+            windows: Vec::new(),
+        })
+    }
+}
+
+impl WindowHandler for GetWindowOrderingGroup {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(OrderingGroupReply {
+            windows: cx.server.ordering_group(key),
+        })
+    }
+}
+
+impl WindowHandler for RemoveWindowFromWindowOrderingGroup {
+    const ACCESS: Access = Access::Change;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server.remove_from_ordering_group(key);
+        Ok(())
+    }
+}
+
+/// The connection that owns a window.
+impl WindowHandler for GetWindowOwner {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
+        // Unlike `FindWindow`, this names the connection the bar really belongs to, WindowServer's own 0, and not the front
+        // app's.
+        Some(Ok(WordsReply::new(owner_words(ConnectionId::default()))))
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let win = cx.server.window(key).ok_or(ReturnCode::CG_FAILURE)?;
+        Ok(WordsReply::new(owner_words(win.owner())))
+    }
+}
+
+impl WindowHandler for GetWindowRightHolder {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn for_menu_bar<B: Backings>(&self, cx: &Cx<'_, B>) -> Option<Answer<Self>> {
+        // As in `FindWindow`: the front app's, or none.
+        let owner = cx.server.menu_bar_owner().unwrap_or_default();
+        Some(right_holder(self.right, Some(owner)))
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        right_holder(self.right, cx.server.window(key).map(Window::owner))
+    }
+}
+
+/// Provisional: all ones in 2 of 2 replies, which reads as "no managed display".
+impl WindowHandler for CopyManagedDisplayForWindow {
+    const ACCESS: Access = Access::Read;
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(WordsReply::new([u32::MAX; 4]))
     }
 }
 

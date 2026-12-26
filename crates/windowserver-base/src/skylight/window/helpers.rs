@@ -4,15 +4,13 @@ use std::time::Duration;
 
 use euclid::Transform2D;
 use sugarplum_models::{ConnectionId, DesktopPoint, ReturnCode, TransformPlacement, WindowId};
-use sugarplum_skylight_protocol::message::status_reply;
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
     FoundWindow, GetWindowRightHolder, GetWindowTransform, PropertyValue, WindowCall, WindowRight,
     WindowTransformReply,
 };
 
-use crate::skylight::handler::Outcome;
-use crate::skylight::helpers::{Answer, reply, words};
+use crate::skylight::handler::{Answer, Outcome};
 use crate::window::WindowAttributes;
 use crate::{Backings, HitStart, Outgoing, Window, WindowKey, WindowServer};
 
@@ -119,64 +117,22 @@ impl<B: Backings> WindowServer<B> {
     }
 }
 
+/// The outcome of a request that [`run`](crate::skylight::handler::run) does not log.
 pub(super) const fn outcome(call: &WindowCall) -> Outcome {
     use WindowCall as W;
     match call {
-        W::Create(_)
-        | W::Shape(_)
+        W::Shape(_)
         | W::SetLevel(_)
-        | W::GetLevel(_)
-        | W::Terminate(_)
-        | W::Order(_)
-        | W::Commit(_)
-        | W::Find(_)
-        | W::RoutingRecords(_)
-        | W::SetTags(_)
-        | W::GetTags(_)
         | W::SetResolution(_)
-        | W::GetResolution(_)
         | W::SetHasAlpha(_)
-        | W::GetHasAlpha(_)
-        | W::IsOrderedIn(_)
         | W::DeferredOrdering(_)
-        | W::MenuBars(_)
-        | W::ShapeBounds(_)
-        | W::GetTransform(_)
         | W::SetTransform(_)
         | W::SetAlpha(_)
-        | W::SnappingRects(_) => Outcome::Answered,
-        W::OpaqueShape(_)
-        | W::EventShape(_)
-        | W::SetEventMask(_)
-        | W::SetOneShot(_)
-        | W::SetColorProfile(_)
-        | W::GetColorProfile(_)
-        | W::EnableOcclusion(_)
-        | W::SetProperty(_)
-        | W::DeleteProperty(_) => Outcome::Stored,
-        W::Constraints(_) => Outcome::Stored,
-        W::GetDepth(_)
-        | W::MovementGroup(_)
-        | W::ManagedDisplay(_)
-        | W::Reorder(_)
-        | W::BlockOrdering(_)
-        | W::MouseFocus(_) => Outcome::Provisional,
-        W::OrderingGroup(_)
-        | W::AddToOrderingGroup(_)
-        | W::RemoveFromOrderingGroup(_)
-        | W::Owner(_)
-        | W::RightHolder(_)
         | W::OrderFront(_)
         | W::MoveOnSeed(_)
         | W::SetRegion(_)
         | W::DeleteRegion(_) => Outcome::Answered,
-        W::ShadowParameters(_)
-        | W::ActiveShadow(_)
-        | W::KeyAppearance(_)
-        | W::MainAppearance(_)
-        | W::ShadowProperties(_)
-        | W::CornerMask(_)
-        | W::TrustedForObscuring(_) => Outcome::Stored,
+        _ => Outcome::Stored,
     }
 }
 
@@ -187,53 +143,25 @@ pub(super) fn request_id(call: &WindowCall) -> sugarplum_models::MessageId {
         .map_or(sugarplum_models::MessageId(0), |message| message.header.id)
 }
 
-/// The window a request names, for the requests that [`WindowServer::one_window_call`] looks one up for.
+/// The window a request names, for the requests that change one.
 pub(super) const fn named_window(call: &WindowCall) -> WindowId {
     use WindowCall as W;
     match call {
-        W::Create(_)
-        | W::Reorder(_)
-        | W::MenuBars(_)
-        | W::SetTags(_)
-        | W::Terminate(_)
-        | W::Order(_)
-        | W::Commit(_)
-        | W::Find(_)
-        | W::RoutingRecords(_)
-        | W::SnappingRects(_)
-        | W::BlockOrdering(_)
-        | W::MouseFocus(_) => WindowId::NONE,
         W::TrustedForObscuring(r) => r.wid,
         W::Shape(r) => r.wid,
         W::OpaqueShape(r) => r.wid,
         W::EventShape(r) => r.wid,
-        W::ShapeBounds(r) => r.wid,
-        W::GetTransform(r) => r.wid,
         W::SetTransform(r) => r.wid,
         W::SetAlpha(r) => r.wid,
         W::SetLevel(r) => r.wid,
-        W::GetLevel(r) => r.wid,
-        W::GetTags(r) => r.wid,
         W::SetEventMask(r) => r.wid,
         W::SetResolution(r) => r.wid,
-        W::GetResolution(r) => r.wid,
         W::SetHasAlpha(r) => r.wid,
-        W::GetHasAlpha(r) => r.wid,
-        W::GetDepth(r) => r.wid,
-        W::IsOrderedIn(r) => r.wid,
         W::SetOneShot(r) => r.wid,
         W::SetColorProfile(r) => r.wid,
-        W::GetColorProfile(r) => r.wid,
         W::EnableOcclusion(r) => r.wid,
-        W::MovementGroup(r) => r.wid,
-        W::OrderingGroup(r) => r.wid,
-        W::AddToOrderingGroup(r) => r.wid,
-        W::RemoveFromOrderingGroup(r) => r.wid,
         W::SetProperty(r) => r.wid,
         W::DeleteProperty(r) => r.wid,
-        W::Owner(r) => r.wid,
-        W::RightHolder(r) => r.wid,
-        W::ManagedDisplay(r) => r.wid,
         W::MoveOnSeed(r) => r.wid,
         W::ShadowParameters(r) => r.wid,
         W::ActiveShadow(r) => r.wid,
@@ -246,30 +174,8 @@ pub(super) const fn named_window(call: &WindowCall) -> WindowId {
         W::OrderFront(r) => r.wid,
         W::Constraints(r) => r.wid,
         W::DeferredOrdering(r) => r.wid,
+        _ => WindowId::NONE,
     }
-}
-
-/// Whether a request only reads a window. The getters answer for any window of any process, as SkyLight's do; everything
-/// else needs the sender to own it.
-pub(super) const fn is_getter(call: &WindowCall) -> bool {
-    use WindowCall as W;
-    matches!(
-        call,
-        W::ShapeBounds(_)
-            | W::GetTransform(_)
-            | W::GetLevel(_)
-            | W::GetTags(_)
-            | W::GetResolution(_)
-            | W::GetHasAlpha(_)
-            | W::GetDepth(_)
-            | W::IsOrderedIn(_)
-            | W::GetColorProfile(_)
-            | W::MovementGroup(_)
-            | W::OrderingGroup(_)
-            | W::Owner(_)
-            | W::RightHolder(_)
-            | W::ManagedDisplay(_)
-    )
 }
 
 /// The words of a `GetWindowOwner` reply: the owner, the caller's access bits and the window's sharing state. The last two
@@ -280,20 +186,22 @@ pub(super) const fn owner_words(owner: ConnectionId) -> [u32; 3] {
 
 /// The answer to `GetWindowRightHolder` for a window of `owner`: no right is ever given to another connection here, so the
 /// owner has them all.
-pub(super) fn right_holder(right: WindowRight, owner: Option<ConnectionId>) -> Answer {
-    match owner.filter(|_| right.is_known()) {
-        Some(owner) => words::<GetWindowRightHolder, _>([owner.0]),
-        None => reply(status_reply(
-            GetWindowRightHolder::ID,
-            ReturnCode::CG_FAILURE,
-        )),
-    }
+pub(super) fn right_holder(
+    right: WindowRight,
+    owner: Option<ConnectionId>,
+) -> Answer<GetWindowRightHolder> {
+    let holder = owner.filter(|_| right.is_known());
+    let holder = holder.ok_or(ReturnCode::CG_FAILURE)?;
+    Ok(WordsReply::new([holder.0]))
 }
 
-/// The answer to `GetWindowTransform` for `win`, or for a window at the desktop's origin that has no transforms. A placement
+/// The reply to `GetWindowTransform` for `win`, or for a window at the desktop's origin that has no transforms. A placement
 /// that has none is answered with the identity.
-pub(super) fn window_transform(request: GetWindowTransform, win: Option<&Window>) -> Answer {
-    let answer = if request.placement == TransformPlacement::MAIN {
+pub(super) fn window_transform(
+    request: GetWindowTransform,
+    win: Option<&Window>,
+) -> WindowTransformReply {
+    if request.placement == TransformPlacement::MAIN {
         let main = win.map_or_else(Transform2D::identity, Window::main_transform);
         WindowTransformReply::Main(main.cast())
     } else {
@@ -302,8 +210,7 @@ pub(super) fn window_transform(request: GetWindowTransform, win: Option<&Window>
             options: stored.map_or(0, |held| held.options),
             transform: stored.map_or_else(Transform2D::identity, |held| held.transform),
         }
-    };
-    reply(ReplyMessage::encode(&answer))
+    }
 }
 
 /// How long a fade of so many seconds lasts, in whole milliseconds. Over a minute is not a fade, and a NaN is no time.

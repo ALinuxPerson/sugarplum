@@ -1,16 +1,16 @@
 //! Apple's routines that order and find windows. They end in the functions that the pointer uses too, so there is one order
 //! and one answer to which window is at a point.
 
-use sugarplum_models::{OrderMode, OrderPlace, Pid, ReturnCode, WindowId};
-use sugarplum_skylight_protocol::replies::{ArrayReply, done};
+use sugarplum_models::{OrderMode, OrderPlace, ReturnCode, WindowId};
+use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowOrderingGroup, FindWindow, FindWindowReply, OrderWindow,
     WindowRoutingRecordsForScreenLocation, routing_records,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
-use crate::skylight::helpers::{Answer as OldAnswer, reply};
-use crate::{Backings, HitStart, WindowServer};
+use crate::skylight::window::handler::{Access, WindowHandler};
+use crate::{Backings, HitStart, WindowKey};
 
 /// Only the owner of a window may order it: Apple's server asks for a right on the window, which here only its owner has.
 impl Handler for OrderWindow {
@@ -69,15 +69,19 @@ impl Handler for WindowRoutingRecordsForScreenLocation {
     }
 }
 
-impl<B: Backings> WindowServer<B> {
-    /// `AddWindowToWindowOrderingGroup`. A parent of another connection and one that is attached to the window itself are refused.
-    /// The client hears nothing of it: the message has no reply.
-    pub(crate) fn answer_add_to_ordering_group(
-        &mut self,
-        pid: Pid,
-        request: AddWindowToWindowOrderingGroup,
-    ) -> OldAnswer {
-        self.add_to_ordering_group((pid, request.wid), request.parent, request.ordering);
-        reply(done::<AddWindowToWindowOrderingGroup>())
+/// A parent of another connection and one that is attached to the window itself are refused. The client hears nothing of it:
+/// the message has no reply.
+impl WindowHandler for AddWindowToWindowOrderingGroup {
+    const ACCESS: Access = Access::Change;
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn window(&self) -> WindowId {
+        self.wid
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server
+            .add_to_ordering_group(key, self.parent, self.ordering);
+        Ok(())
     }
 }

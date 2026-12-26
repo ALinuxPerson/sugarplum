@@ -152,3 +152,122 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_models::{DesktopLength, DesktopRect, FrontOptions, StatusItemFlags};
+
+    use super::*;
+    use crate::mach::request::tests::{NoPixels, server};
+
+    type Server = WindowServer<NoPixels>;
+
+    /// A connection with an item's window of 60 points that is not in the bar yet.
+    fn item_window(server: &mut Server, pid: u32) -> (ConnectionId, WindowKey) {
+        let (client, pid) = (server.connect().unwrap(), Pid(pid));
+        assert!(server.register(client, pid));
+        let mut fx = Effects::default();
+        let bounds = DesktopRect::new(0, 0, 60, 24);
+        let wid = server.create_window(client, pid, bounds, &mut fx);
+        (client, (pid, wid.expect("created")))
+    }
+
+    fn register(
+        server: &mut Server,
+        (client, item): (ConnectionId, WindowKey),
+        registration: StatusItemRegistration,
+    ) -> Effects {
+        let mut fx = Effects::default();
+        server.register_status_item(client, item, registration, &mut fx);
+        fx
+    }
+
+    /// The items that were given a place, and their owners.
+    fn status_frames(fx: &Effects) -> Vec<(ConnectionId, WindowKey)> {
+        fx.events
+            .iter()
+            .filter_map(|event| match *event {
+                Event::StatusItemPlaced { key, owner, .. } => Some((owner, key)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The items that were shown or hidden, and how many items were given a place before each.
+    fn shown_reports(fx: &Effects) -> Vec<(usize, WindowKey, ConnectionId, bool)> {
+        let mut placed = 0;
+        let mut reports = Vec::new();
+        for event in &fx.events {
+            match *event {
+                Event::StatusItemPlaced { .. } => placed += 1,
+                Event::StatusItemShown { key, owner, shown } => {
+                    reports.push((placed, key, owner, shown));
+                }
+                _ => {}
+            }
+        }
+        reports
+    }
+
+    /// The order of the events for all items, before the apps are told of every one that is shown first.
+    #[test]
+    fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_not_to_be() {
+        let mut server = server().server;
+        let (owner, pid) = (server.connect().unwrap(), Pid(10));
+        assert!(server.register(owner, pid));
+        server.request_activation(pid, pid, FrontOptions::empty(), &mut Effects::default());
+        let set_space = |server: &mut Server, space| {
+            let mut fx = Effects::default();
+            let record = MenuBarRecord {
+                available_space: Some(DesktopLength::new(space)),
+                ..MenuBarRecord::default()
+            };
+            server.set_menu_bar(owner, pid, record, &mut fx);
+            fx
+        };
+        let loud = item_window(&mut server, 20);
+        let quiet = item_window(&mut server, 30);
+        let plain = item_window(&mut server, 40);
+        let report = |(client, item): (ConnectionId, WindowKey), position, shown| {
+            (position, item, client, shown)
+        };
+
+        let fx = register(&mut server, loud, StatusItemRegistration::default());
+        assert_eq!(shown_reports(&fx), [report(loud, 0, true)]);
+        assert_eq!(status_frames(&fx).len(), 1);
+        let unreported = StatusItemRegistration {
+            flags: StatusItemFlags::UNREPORTED,
+            ..StatusItemRegistration::default()
+        };
+        let fx = register(&mut server, quiet, unreported);
+        assert_eq!(shown_reports(&fx), []);
+        assert_eq!(status_frames(&fx).len(), 1);
+        let fx = register(&mut server, plain, StatusItemRegistration::default());
+        assert_eq!(shown_reports(&fx), [report(plain, 0, true)]);
+
+        // Room for none: no message says so, only the reports.
+        let fx = set_space(&mut server, 0);
+        assert_eq!(
+            shown_reports(&fx),
+            [report(loud, 0, false), report(plain, 0, false)]
+        );
+        assert!(status_frames(&fx).is_empty());
+        let fx = set_space(&mut server, 0);
+        assert_eq!(shown_reports(&fx), []);
+
+        // All come back, each report before the frame of its item.
+        let fx = set_space(&mut server, 1000);
+        assert_eq!(
+            shown_reports(&fx),
+            [report(loud, 0, true), report(plain, 2, true)]
+        );
+        assert_eq!(status_frames(&fx).len(), 3);
+
+        // An item that does not fit when it registers was never shown, so nothing is reported.
+        let _ = set_space(&mut server, 180);
+        let late = item_window(&mut server, 50);
+        let fx = register(&mut server, late, StatusItemRegistration::default());
+        assert_eq!(shown_reports(&fx), []);
+        assert!(status_frames(&fx).is_empty());
+    }
+}

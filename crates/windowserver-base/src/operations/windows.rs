@@ -171,3 +171,73 @@ impl<B: Backings> WindowServer<B> {
         fx.redraw = true;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_models::PixelScale;
+
+    use super::*;
+    use crate::mach::request::tests::{NoPixels, server};
+
+    /// A session with a window of 50 by 40 points.
+    fn server_with_window() -> (WindowServer<NoPixels>, WindowKey) {
+        let mut server = server().server;
+        let app = server.connect().unwrap();
+        assert!(server.register(app, Pid(10)));
+        let bounds = DesktopRect::new(0, 0, 50, 40);
+        let wid = server.create_window(app, Pid(10), bounds, &mut Effects::default());
+        (server, (Pid(10), wid.expect("created")))
+    }
+
+    #[test]
+    fn a_new_size_in_pixels_is_reported_and_one_that_stays_is_not() {
+        fn act(call: impl FnOnce(&mut Effects)) -> Effects {
+            let mut fx = Effects::default();
+            call(&mut fx);
+            fx
+        }
+
+        /// The sizes in pixels that windows were reported to have.
+        fn new_sizes(fx: &Effects) -> Vec<(WindowKey, PixelSize)> {
+            fx.events
+                .iter()
+                .filter_map(|event| match *event {
+                    Event::WindowResized { key, size } => Some((key, size)),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        let (mut server, window) = server_with_window();
+        let size = DesktopSize::new(60, 30);
+        let fx = act(|fx| server.resize_window(window, size, fx));
+        assert_eq!(new_sizes(&fx), [(window, PixelSize::new(60, 30))]);
+        let same = act(|fx| server.resize_window(window, size, fx));
+        assert!(same.redraw && new_sizes(&same).is_empty());
+        let fx = act(|fx| server.set_window_resolution(window, PixelScale::new(2.0), fx));
+        assert_eq!(new_sizes(&fx), [(window, PixelSize::new(120, 60))]);
+        assert!(!fx.redraw);
+        let moved = act(|fx| server.move_window(window, DesktopPoint::new(5, 5), fx));
+        assert!(moved.redraw && moved.events.is_empty());
+    }
+
+    /// Those past the 64th are in no message.
+    #[test]
+    fn a_window_has_128_tags() {
+        let (mut server, window) = server_with_window();
+        let mut set = [0; 16];
+        set[0] = 0b110;
+        set[15] = 0xff;
+        let mut clear = [0; 16];
+        clear[0] = 0b010;
+        server.set_window_tags(window, WindowTags(set), false);
+        server.set_window_tags(window, WindowTags(clear), true);
+        let mut expected_tags = [0; 16];
+        expected_tags[0] = 4;
+        expected_tags[15] = 255;
+        assert_eq!(
+            server.window(window).unwrap().tags(),
+            WindowTags(expected_tags)
+        );
+    }
+}

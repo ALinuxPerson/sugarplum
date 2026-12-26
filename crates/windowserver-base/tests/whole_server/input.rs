@@ -2,51 +2,17 @@
 
 use sugarplum_models::{
     DesktopPoint, DesktopSize, DisplayScale, EvdevCode, EventMask, FrontOptions, Modifiers,
-    MouseButton, MouseButtons, OrderPlace, WindowId, WindowLevel, WindowPoint, XkbKeycode,
+    MouseButton, MouseButtons, OrderPlace, PortKind, WindowId, WindowLevel, WindowPoint,
+    XkbKeycode,
 };
-use sugarplum_windowserver_base::{Config, Effects, Hotkey, Input, InputAction};
+use sugarplum_skylight_protocol::connection::ObscureCursor;
+use sugarplum_windowserver_base::{Config, Hotkey, Input};
 
 use crate::support::{
-    Memory, Server, TRACKING_MASK, add_window, at, connect, events_to, inputs, key_event, left,
-    menu_bars, move_pointer, order, rect, request_front, server, set_background_mask, set_menu_bar,
-    two_apps,
+    Client, InputAction, Outcome, Server, TRACKING_MASK, add_window, at, connect, events_to,
+    inputs, key_event, left, menu_bars, move_pointer, order, rect, request_front, send_on, server,
+    set_background_mask, set_menu_bar, two_apps,
 };
-
-/// The pointer's buttons after the one input event of `fx`.
-fn buttons_in(fx: &Effects) -> MouseButtons {
-    let [(_, event)] = inputs(fx)[..] else {
-        panic!("one event in {fx:?}");
-    };
-    event.snapshot.buttons
-}
-
-#[test]
-fn the_pointer_has_one_position_and_one_set_of_buttons() {
-    let mut server = server();
-    let app = connect(&mut server, 10);
-    let button = |button: MouseButton, down| Input::Button {
-        code: button.evdev(),
-        down,
-    };
-    let bounds = rect(0, 0, 400, 400);
-    add_window(&mut server, app, "A", WindowLevel::Normal, bounds);
-    server.place_pointer(DesktopPoint::new(640, 400));
-    let moved = move_pointer(&mut server, 150, 200, at(1_000));
-    assert!(moved.moved);
-    assert_eq!(server.pointer_position(), DesktopPoint::new(150, 200));
-    assert_eq!(inputs(&moved)[0].1.snapshot.timestamp, at(1_000));
-    let (right, center) = (MouseButton::Right, MouseButton::Center);
-    let press = server.input(button(right, true), at(1_001));
-    assert_eq!(buttons_in(&press), right.mask());
-    let press = server.input(button(center, true), at(1_002));
-    assert_eq!(buttons_in(&press), right.mask() | center.mask());
-    let release = server.input(button(right, false), at(1_003));
-    assert_eq!(buttons_in(&release), center.mask());
-    assert_eq!(inputs(&release)[0].1.snapshot.timestamp, at(1_003));
-    let released = server.input(Input::ReleaseAll, at(1_004));
-    assert_eq!(buttons_in(&released), MouseButtons::empty());
-    assert_eq!(server.pointer_position(), DesktopPoint::new(150, 200));
-}
 
 #[test]
 fn input_goes_to_the_clicked_window_and_is_released_there() {
@@ -100,7 +66,7 @@ fn hotkeys_are_reported_and_never_forwarded() {
         scale: DisplayScale::new(1),
         hotkeys: true,
     };
-    let mut server = Server::new(config, Memory::default());
+    let mut server = Server::new(config);
     let a = connect(&mut server, 10);
     let bounds = rect(0, 0, 9, 9);
     add_window(&mut server, a, "A", WindowLevel::Normal, bounds);
@@ -125,11 +91,11 @@ fn events_carry_the_buttons_and_the_modifiers_after_them() {
     let bounds = rect(0, 0, 100, 100);
     add_window(&mut server, app, "A", WindowLevel::Normal, bounds);
     let (shift, caps) = (42, 58);
-    let state = |fx: &Effects| {
+    let state = |fx: &Outcome| {
         let [(_, event)] = inputs(fx)[..] else {
             panic!("one event in {fx:?}");
         };
-        (event.modifiers, event.snapshot.buttons)
+        (event.modifiers, event.buttons)
     };
     let (none, both) = (
         Modifiers::empty(),
@@ -281,7 +247,7 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
     );
     let _ = move_pointer(&mut server, 1200, 700, at(1));
     let _ = set_background_mask(&mut server, finder, TRACKING_MASK);
-    let for_finder = |fx: &Effects| events_to(fx, finder.id);
+    let for_finder = |fx: &Outcome| events_to(fx, finder.id);
 
     // Over its own browser window and over its menu bar: once each, for the menu window.
     for (time, (x, y)) in [(at(2), (350, 250)), (at(3), (200, 12))] {
@@ -362,10 +328,19 @@ fn only_the_front_app_hides_the_cursor_and_only_until_the_pointer_moves() {
     add_window(&mut server, front, "Front", WindowLevel::Normal, bounds);
     let _ = move_pointer(&mut server, 50, 60, at(1));
     let here = Some(DesktopPoint::new(50, 60));
-    assert!(!server.obscure_cursor(behind.pid));
+    let hide = |server: &mut Server, app: Client| {
+        send_on(
+            server,
+            app,
+            PortKind::Session,
+            &ObscureCursor { cid: app.id },
+        )
+        .redraw
+    };
+    assert!(!hide(&mut server, behind));
     assert_eq!(server.cursor_position(), here);
-    assert!(server.obscure_cursor(front.pid));
-    assert!(!server.obscure_cursor(front.pid), "hidden already");
+    assert!(hide(&mut server, front));
+    assert!(!hide(&mut server, front), "hidden already");
     assert_eq!(server.cursor_position(), None);
     assert_eq!(server.pointer_position(), DesktopPoint::new(50, 60));
     // Typing goes on without it, and so does a move that goes nowhere.

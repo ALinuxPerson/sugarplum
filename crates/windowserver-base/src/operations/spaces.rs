@@ -63,3 +63,38 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_models::{DisplayId, DisplayUuid, SpaceMask};
+
+    use super::*;
+    use crate::mach::request::tests::server;
+
+    /// A full-screen Space, which no app can ask for as its connection's own.
+    #[test]
+    fn a_connections_space_is_there_for_all_until_the_connection_closes() {
+        let mut server = server().server;
+        let maker = server.connect().unwrap();
+        assert!(server.register(maker, Pid(10)));
+        let all = SpaceMask::ALL;
+        let made = server.create_connection_space(maker, SpaceType::Fullscreen, "Full".to_string());
+        let space = made.expect("a Space");
+        assert_eq!(server.space_type(space), Some(SpaceType::Fullscreen));
+        assert_eq!(server.space_name(space), Some("Full"));
+        assert_eq!(server.space_type(SpaceId::USER), Some(SpaceType::User));
+        assert_eq!(server.space_type(SpaceId(99)), None);
+        assert!(server.spaces(all).contains(&space));
+        // It is not the one the display shows.
+        for (named, current) in [
+            (DisplayUuid::MAIN, Some(SpaceId::USER)),
+            (DisplayUuid::of(DisplayId::MAIN), Some(SpaceId::USER)),
+            (DisplayUuid::of(DisplayId(7)), None),
+        ] {
+            assert_eq!(server.current_space(named), current, "{named}");
+        }
+        let _ = server.disconnect(maker);
+        assert_eq!(server.space_type(space), None);
+        assert_eq!(server.spaces(all), [SpaceId::USER]);
+    }
+}

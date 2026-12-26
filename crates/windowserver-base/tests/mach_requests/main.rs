@@ -2,6 +2,8 @@
 //! answer them, except `dock`, which follows Dock's connections. `mach_menus.rs`, `mach_events.rs` and `mach_backing.rs`
 //! beside this folder follow whole scenarios.
 
+#[path = "../support/client.rs"]
+mod client;
 mod connection;
 mod displays;
 mod dock;

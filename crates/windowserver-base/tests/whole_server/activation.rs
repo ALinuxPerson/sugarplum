@@ -1,15 +1,16 @@
 //! Which app is in front, and which window has the keyboard.
 
 use sugarplum_models::{
-    ConnectionId, FrontOptions, HostTime, MouseButton, OrderPlace, Pid, WindowId, WindowLevel,
-    WindowTags,
+    ConnectionId, FrontOptions, HostTime, MouseButton, OrderPlace, Pid, ProcessSerialNumber,
+    WindowId, WindowLevel, WindowTags,
 };
-use sugarplum_windowserver_base::{Effects, Event, Input, Window, WindowKey};
+use sugarplum_skylight_protocol::window::DoDeferredOrdering;
+use sugarplum_windowserver_base::{Input, Window, WindowKey};
 
 use crate::support::{
-    Client, Server, act, activations, add_window, add_window_quietly, at, connect, events_to,
-    highlight_x, inputs, key_event, left, menu_bars, move_pointer, order, rect, release,
-    request_front, server, set_menu_bar, two_apps,
+    Client, Event, Outcome, Server, activations, add_window, add_window_quietly, at, connect,
+    events_to, highlight_x, inputs, key_event, left, menu_bars, move_pointer, order, rect, release,
+    request_front, send, server, set_menu_bar, set_tags, two_apps,
 };
 
 #[test]
@@ -143,15 +144,22 @@ fn ordering_a_window_out_and_in_again_keeps_the_app_active_when_it_has_another()
 const KEY_LEFTMETA: u32 = 125;
 
 /// The index of the first event in `fx` that `matches`.
-fn position(fx: &Effects, matches: impl Fn(&Event) -> bool) -> Option<usize> {
-    fx.events.iter().position(matches)
+fn position(fx: &Outcome, matches: impl Fn(&Event) -> bool) -> Option<usize> {
+    fx.events.iter().position(|(_, event)| matches(event))
 }
 
 /// `client` asks for the activation of a click in `window` while it handles the press.
-fn deferred_ordering(server: &mut Server, client: Client, window: WindowKey) -> Effects {
-    act(server, |server, fx| {
-        server.complete_pending_click((client.pid, window.1), fx);
-    })
+fn deferred_ordering(server: &mut Server, client: Client, window: WindowKey) -> Outcome {
+    let request = DoDeferredOrdering {
+        psn: ProcessSerialNumber::default(),
+        force: 0,
+        activate: 0,
+        wid: window.1,
+        event_time: HostTime::default(),
+        event_number: 0,
+        activation_number: 0,
+    };
+    send(server, client, &request)
 }
 
 const fn button_input(button: MouseButton, down: bool) -> Input {
@@ -270,8 +278,8 @@ fn a_left_press_activates_at_the_release_and_raises_the_window_then() {
     assert_eq!(server.active_pid(), Some(a.pid));
     assert_eq!(server.front_window(), Some(a_window));
     // The activation comes ahead of the release the app receives.
-    let activated = position(&release, |m| matches!(m, Event::AppActivation { .. }));
-    let delivered = position(&release, |m| matches!(m, Event::Input { .. }));
+    let activated = position(&release, |m| matches!(m, Event::Activation(true)));
+    let delivered = position(&release, |m| matches!(m, Event::Input(_)));
     assert!(activated < delivered);
 }
 
@@ -360,7 +368,7 @@ fn panel_setup() -> (Server, Client, Client, WindowKey, WindowKey) {
     let b = connect(&mut server, 20);
     let normal = WindowLevel::Normal;
     let panel = add_window(&mut server, a, "Panel", normal, rect(500, 100, 100, 100));
-    server.set_window_tags(panel, WindowTags::PREVENTS_ACTIVATION, false);
+    set_tags(&mut server, panel, WindowTags::PREVENTS_ACTIVATION);
     let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 200, 200));
     let _ = set_menu_bar(
         &mut server,
@@ -376,7 +384,7 @@ fn panel_setup() -> (Server, Client, Client, WindowKey, WindowKey) {
     (server, a, b, panel, b_window)
 }
 
-fn click(server: &mut Server, x: i32, y: i32, time: HostTime) -> (Effects, Effects) {
+fn click(server: &mut Server, x: i32, y: i32, time: HostTime) -> (Outcome, Outcome) {
     let later = |nanos| at(time.as_nanos() + nanos);
     let _ = move_pointer(server, x, y, time);
     (
@@ -385,7 +393,7 @@ fn click(server: &mut Server, x: i32, y: i32, time: HostTime) -> (Effects, Effec
     )
 }
 
-fn key_targets(fx: &Effects) -> Vec<ConnectionId> {
+fn key_targets(fx: &Outcome) -> Vec<ConnectionId> {
     inputs(fx).iter().map(|&(to, _)| to).collect()
 }
 
@@ -492,7 +500,7 @@ fn tag_bits_other_than_16_are_stored_but_change_nothing_about_a_click() {
         WindowTags::DEFER_ACTIVATION,
         WindowTags::IGNORE_AS_FRONT_WINDOW,
     ] {
-        server.set_window_tags(a_window, tag, false);
+        set_tags(&mut server, a_window, tag);
     }
     assert_eq!(
         server.window(a_window).unwrap().tags().as_u128(),

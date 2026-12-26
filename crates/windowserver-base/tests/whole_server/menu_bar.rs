@@ -2,16 +2,17 @@
 
 use color::Rgba8;
 use sugarplum_models::{
-    ConnectionId, DesktopLength, DesktopPoint, DesktopSize, FrontOptions, MenuBarRecord, Pid,
-    StatusItemFlags, StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel,
-    WindowPoint,
+    ConnectionId, DesktopLength, DesktopPoint, FrontOptions, MenuBarRecord, Pid,
+    StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel, WindowPoint,
 };
-use sugarplum_windowserver_base::{Effects, Event, InputAction, InputEvent, Window, WindowKey};
+use sugarplum_skylight_protocol::transaction::Operation;
+use sugarplum_windowserver_base::{Window, WindowKey};
 
 use crate::support::{
-    Client, Server, TRACKING_MASK, act, add_window, add_window_quietly, at, connect, create,
-    events_to, flush, highlight_x, inputs, left, menu_bars, move_pointer, move_to, rect, release,
-    request_front, server, set_background_mask, set_menu_bar, status_item,
+    Client, Event, InputAction, InputEvent, Outcome, Server, TRACKING_MASK, add_window,
+    add_window_quietly, at, commit, connect, create, events_to, flush, highlight_x, inputs, left,
+    menu_bars, move_pointer, move_to, rect, register_item, release, request_front, resize, server,
+    set_background_mask, set_menu_bar, status_item,
 };
 
 fn x_of(server: &Server, item: WindowKey) -> i32 {
@@ -31,9 +32,7 @@ fn status_slots_span_clients_and_resist_stale_flushes() {
     let _ = status_item(&mut server, a, a_item);
     assert_eq!(x_of(&server, a_item), 1242);
     assert_eq!(x_of(&server, b_item), 1204);
-    let _ = act(&mut server, |server, fx| {
-        server.resize_window(a_item, DesktopSize::new(48, 24), fx);
-    });
+    let _ = resize(&mut server, a_item, 48, 24);
     assert!(!flush(&mut server, a_item, 38, 24));
     assert_eq!(x_of(&server, a_item), 1232);
     assert_eq!(x_of(&server, b_item), 1194);
@@ -226,7 +225,7 @@ fn bar_owner(server: &mut Server, pid: u32) -> (Client, WindowKey) {
     (app, image)
 }
 
-fn bar_events(fx: &Effects) -> Vec<(ConnectionId, InputEvent)> {
+fn bar_events(fx: &Outcome) -> Vec<(ConnectionId, InputEvent)> {
     inputs(fx)
         .into_iter()
         .filter(|(_, event)| event.wid == WindowId::MENU_BAR)
@@ -430,11 +429,11 @@ fn image_windows_take_no_events_and_are_not_visible() {
 }
 
 /// The items that were given a place, and their owners.
-fn status_frames(fx: &Effects) -> Vec<(ConnectionId, WindowKey)> {
+fn status_frames(server: &Server, fx: &Outcome) -> Vec<(ConnectionId, WindowKey)> {
     fx.events
         .iter()
-        .filter_map(|event| match *event {
-            Event::StatusItemPlaced { key, owner, .. } => Some((owner, key)),
+        .filter_map(|&(to, event)| match event {
+            Event::ItemPlaced(wid) => Some((to, (server.pid_of(to)?, wid))),
             _ => None,
         })
         .collect()
@@ -481,12 +480,12 @@ fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
 
     // Plenty of room: all stay where they are, and nobody is told.
     let fx = set_menu_bar(&mut server, owner, bar_space(image, 1000));
-    assert!(status_frames(&fx).is_empty());
+    assert!(status_frames(&server, &fx).is_empty());
     assert_eq!(shown(&server), [true; 5]);
 
     // 200 points hold three. The leftmost two are hidden: not drawn, not hit, no frame.
     let fx = set_menu_bar(&mut server, owner, bar_space(image, 200));
-    assert!(status_frames(&fx).is_empty());
+    assert!(status_frames(&server, &fx).is_empty());
     assert_eq!(shown(&server), [true, true, true, false, false]);
     assert!(server.drawn_windows().all(|win| win.key() != items[4].1));
     assert_eq!(server.window_at(DesktopPoint::new(1000, 10)), None);
@@ -504,7 +503,7 @@ fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
     // Room again: every item is back and its owner is told its frame.
     let fx = set_menu_bar(&mut server, owner, bar_space(image, 1000));
     assert_eq!(shown(&server), [true; 5]);
-    let frames = status_frames(&fx);
+    let frames = status_frames(&server, &fx);
     assert_eq!(frames.len(), 5);
     for ((client, item), frame) in items.iter().zip(&frames) {
         assert_eq!(*frame, (client.id, *item));
@@ -549,7 +548,7 @@ fn status_layout_follows_the_owner_and_its_disconnect() {
     assert!(hidden(&server));
     let fx = set_menu_bar(&mut server, b, bar_space(b_image, 500));
     assert!(!hidden(&server));
-    assert_eq!(status_frames(&fx).len(), 1);
+    assert_eq!(status_frames(&server, &fx).len(), 1);
     // Back to a, which leaves none; and its record going away shows the item again.
     let _ = request_front(&mut server, a, a.pid, FrontOptions::empty());
     assert!(hidden(&server));
@@ -566,37 +565,13 @@ fn item_window(server: &mut Server, pid: u32) -> (Client, WindowKey) {
     (client, item)
 }
 
-fn register(
-    server: &mut Server,
-    (client, item): (Client, WindowKey),
-    registration: StatusItemRegistration,
-) -> Effects {
-    act(server, |server, fx| {
-        server.register_status_item(client.id, item, registration, fx);
-    })
-}
-
-/// The items that were shown or hidden, and how many items were given a place before each.
-fn shown_reports(fx: &Effects) -> Vec<(usize, WindowKey, ConnectionId, bool)> {
-    let mut placed = 0;
-    let mut reports = Vec::new();
-    for event in &fx.events {
-        match *event {
-            Event::StatusItemPlaced { .. } => placed += 1,
-            Event::StatusItemShown { key, owner, shown } => {
-                reports.push((placed, key, owner, shown));
-            }
-            _ => {}
-        }
-    }
-    reports
-}
-
 /// Take an item out of the bar.
-fn not_status_item(server: &mut Server, client: Client, item: WindowKey) -> Effects {
-    act(server, |server, fx| {
-        server.unregister_status_item(client.id, item, fx);
-    })
+fn not_status_item(server: &mut Server, client: Client, item: WindowKey) -> Outcome {
+    commit(
+        server,
+        client,
+        Operation::UnregisterStatusItem { wid: item.1 },
+    )
 }
 
 #[test]
@@ -616,13 +591,16 @@ fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
     };
     let x = |server: &Server| [plain, placed, high].map(|(_, item)| x_of(server, item));
     // An item with an index goes in before those without one.
-    let fx = register(&mut server, placed, indexed);
+    let fx = register_item(&mut server, placed.0, placed.1, indexed);
     assert!(fx.redraw);
     assert_eq!(x(&server)[..2], [1160, 1220]);
-    let told: Vec<_> = status_frames(&fx).iter().map(|&(to, _)| to).collect();
+    let told: Vec<_> = status_frames(&server, &fx)
+        .iter()
+        .map(|&(to, _)| to)
+        .collect();
     assert_eq!(told, [placed.0.id, plain.0.id]);
     // A higher priority is further right than both.
-    let _ = register(&mut server, high, first);
+    let _ = register_item(&mut server, high.0, high.1, first);
     assert_eq!(x(&server), [1100, 1160, 1220]);
     assert_eq!(server.status_item(placed.1), Some(indexed));
     assert_eq!(
@@ -631,12 +609,13 @@ fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
     );
 
     // The same registration again says nothing to anybody.
-    assert!(status_frames(&register(&mut server, placed, indexed)).is_empty());
+    let fx = register_item(&mut server, placed.0, placed.1, indexed);
+    assert!(status_frames(&server, &fx).is_empty());
 
     // Another priority is refused, and so is a window of another connection.
-    let fx = register(&mut server, placed, first);
+    let fx = register_item(&mut server, placed.0, placed.1, first);
     assert!(!fx.redraw && fx.events.is_empty());
-    let fx = register(&mut server, (plain.0, placed.1), first);
+    let fx = register_item(&mut server, plain.0, placed.1, first);
     assert!(!fx.redraw && fx.events.is_empty());
     assert_eq!(server.status_item(placed.1), Some(indexed));
 
@@ -647,53 +626,4 @@ fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
     assert_eq!(x(&server)[..2], [1160, 1220]);
     assert_eq!(server.status_item(high.1), None);
     assert!(server.visible_windows().all(|win| win.key() != high.1));
-}
-
-#[test]
-fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_not_to_be() {
-    let mut server = server();
-    let (owner, image) = bar_owner(&mut server, 10);
-    let loud = item_window(&mut server, 20);
-    let quiet = item_window(&mut server, 30);
-    let plain = item_window(&mut server, 40);
-    let report =
-        |(client, item): (Client, WindowKey), position, shown| (position, item, client.id, shown);
-
-    let fx = register(&mut server, loud, StatusItemRegistration::default());
-    assert_eq!(shown_reports(&fx), [report(loud, 0, true)]);
-    assert_eq!(status_frames(&fx).len(), 1);
-    let unreported = StatusItemRegistration {
-        flags: StatusItemFlags::UNREPORTED,
-        ..StatusItemRegistration::default()
-    };
-    let fx = register(&mut server, quiet, unreported);
-    assert_eq!(shown_reports(&fx), []);
-    assert_eq!(status_frames(&fx).len(), 1);
-    let fx = status_item(&mut server, plain.0, plain.1);
-    assert_eq!(shown_reports(&fx), [report(plain, 0, true)]);
-
-    // Room for none: no message says so, only the reports.
-    let fx = set_menu_bar(&mut server, owner, bar_space(image, 0));
-    assert_eq!(
-        shown_reports(&fx),
-        [report(loud, 0, false), report(plain, 0, false)]
-    );
-    assert!(status_frames(&fx).is_empty());
-    let fx = set_menu_bar(&mut server, owner, bar_space(image, 0));
-    assert_eq!(shown_reports(&fx), []);
-
-    // All come back, each report before the frame of its item.
-    let fx = set_menu_bar(&mut server, owner, bar_space(image, 1000));
-    assert_eq!(
-        shown_reports(&fx),
-        [report(loud, 0, true), report(plain, 2, true)]
-    );
-    assert_eq!(status_frames(&fx).len(), 3);
-
-    // An item that does not fit when it registers was never shown, so nothing is reported.
-    let _ = set_menu_bar(&mut server, owner, bar_space(image, 180));
-    let late = item_window(&mut server, 50);
-    let fx = register(&mut server, late, StatusItemRegistration::default());
-    assert_eq!(shown_reports(&fx), []);
-    assert!(status_frames(&fx).is_empty());
 }

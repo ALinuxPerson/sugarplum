@@ -1,12 +1,14 @@
 //! The order of windows: levels and ordering groups.
 
 use sugarplum_models::{DesktopPoint, GroupOrdering, OrderPlace, WindowId, WindowLevel};
-use sugarplum_windowserver_base::{Effects, Window, WindowKey};
+use sugarplum_skylight_protocol::transaction::Operation;
+use sugarplum_skylight_protocol::window::RemoveWindowFromWindowOrderingGroup;
+use sugarplum_windowserver_base::{Window, WindowKey};
 
 use crate::support::{
-    Client, Server, TRACKING_MASK, act, activations, add_window, add_window_quietly, at, connect,
-    events_to, menu_bars, move_pointer, order, order_against, rect, release, server,
-    set_background_mask, set_level, set_menu_bar, status_item,
+    Client, Server, TRACKING_MASK, activations, add_window, add_window_quietly, at, attach, commit,
+    connect, events_to, menu_bars, move_pointer, order, order_against, order_group, rect, release,
+    send_for, server, set_background_mask, set_level, set_menu_bar, set_title, status_item,
 };
 
 #[test]
@@ -85,21 +87,6 @@ fn a_level_message_moves_a_window_to_the_top_tier_and_makes_it_the_open_menu() {
     assert_eq!((event.wid, event.owner), (menu.1, tracker.id));
 }
 
-fn order_group(
-    server: &mut Server,
-    window: WindowKey,
-    place: OrderPlace,
-    relative: WindowId,
-) -> Effects {
-    act(server, |server, fx| {
-        server.order_group(window, place, relative, fx);
-    })
-}
-
-fn attach(server: &mut Server, parent: WindowKey, child: WindowKey) {
-    server.add_to_ordering_group(child, parent.1, GroupOrdering::Above);
-}
-
 fn stack(server: &Server) -> Vec<WindowKey> {
     server.visible_windows().map(Window::key).collect()
 }
@@ -115,8 +102,8 @@ fn sheet_setup() -> (Server, Client, Client, [WindowKey; 3], WindowKey) {
     let sheet = add_window_quietly(&mut server, a, "Sheet", normal, rect(20, 0, 200, 100));
     let extra = add_window_quietly(&mut server, a, "Sheet 2", normal, rect(30, 0, 100, 50));
     let other = add_window_quietly(&mut server, b, "B", normal, rect(400, 0, 100, 100));
-    attach(&mut server, document, sheet);
-    attach(&mut server, sheet, extra);
+    attach(&mut server, document, sheet, GroupOrdering::Above);
+    attach(&mut server, sheet, extra, GroupOrdering::Above);
     assert_eq!(stack(&server), [document, sheet, extra, other]);
     (server, a, b, [document, sheet, extra], other)
 }
@@ -165,7 +152,8 @@ fn a_whole_group_is_listed_top_to_bottom_from_any_of_its_windows() {
         );
     }
     assert_eq!(server.ordering_group(other), []);
-    server.remove_from_ordering_group(sheet);
+    let request = RemoveWindowFromWindowOrderingGroup { wid: sheet.1 };
+    let _ = send_for(&mut server, sheet, &request);
     assert_eq!(server.ordering_group(document), []);
     assert_eq!(server.ordering_group(extra), [extra.1, sheet.1]);
 }
@@ -174,7 +162,7 @@ fn a_whole_group_is_listed_top_to_bottom_from_any_of_its_windows() {
 fn a_window_is_not_attached_to_its_own_descendant_or_to_another_connections_window() {
     let (mut server, _, _, [document, sheet, extra], other) = sheet_setup();
     for parent in [extra, other] {
-        attach(&mut server, parent, document);
+        attach(&mut server, parent, document, GroupOrdering::Above);
         assert_eq!(
             server.ordering_group(document),
             [extra.1, sheet.1, document.1]
@@ -185,8 +173,8 @@ fn a_window_is_not_attached_to_its_own_descendant_or_to_another_connections_wind
 
 #[test]
 fn a_reset_detaches_the_window_from_its_group() {
-    let (mut server, _, _, [document, sheet, extra], other) = sheet_setup();
-    server.leave_ordering_group(document);
+    let (mut server, a, _, [document, sheet, extra], other) = sheet_setup();
+    let _ = commit(&mut server, a, Operation::Reset { wid: document.1 });
     assert_eq!(server.ordering_group(document), []);
     // The document goes to the top alone; the sheet and its window stay where they were.
     let _ = order_group(&mut server, document, OrderPlace::Front, WindowId::NONE);
@@ -368,9 +356,7 @@ impl Grouped {
         let mut grouped = Self { server, keys };
         for &(parent, child, ordering) in links {
             let (parent, child) = (grouped.key(parent), grouped.key(child));
-            grouped
-                .server
-                .add_to_ordering_group(child, parent.1, ordering);
+            attach(&mut grouped.server, parent, child, ordering);
         }
         assert_eq!(grouped.stack(), "ZYXEDCBAQ");
         grouped
@@ -588,9 +574,7 @@ fn a_status_item_gets_its_level_from_its_app_or_its_registration_and_not_from_it
     assert_eq!(stack(&server), [item, extra, normal, menu]);
     let _ = status_item(&mut server, a, item);
     assert_eq!(stack(&server), [extra, normal, menu, item]);
-    let _ = act(&mut server, |server, fx| {
-        server.set_window_title(extra, "com.apple.menuextra.clock".to_string(), fx);
-    });
+    let _ = set_title(&mut server, extra, "com.apple.menuextra.clock");
     assert_eq!(stack(&server), [extra, normal, menu, item]);
     // The level is its app's to set, whether it is registered or not.
     let _ = set_level(&mut server, extra, WindowLevel::Status);

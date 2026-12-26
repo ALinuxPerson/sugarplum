@@ -2,21 +2,15 @@
 
 use sugarplum_models::{
     BufferGeneration, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig, DisplayScale,
-    DockOrientation, DockReason, FrameNumber, OrderPlace, PixelScale, PixelSize, RefreshRate,
-    Stride, WindowLevel,
+    DockOrientation, DockReason, FrameNumber, OrderPlace, PixelSize, RefreshRate, Stride,
+    WindowLevel,
 };
-use sugarplum_windowserver_base::{Backings, WindowKey};
+use sugarplum_windowserver_base::Backings;
 
 use crate::support::{
-    Server, act, add_window, connect, create, flush, order, rect, release, server,
-    server_with_scale, server_with_size,
+    Server, add_window, connect, create, flush, flush_frame, order, rect, release, server,
+    server_with_scale, server_with_size, set_resolution,
 };
-
-fn set_resolution(server: &mut Server, window: WindowKey, resolution: PixelScale) {
-    let _ = act(server, |server, fx| {
-        server.set_window_resolution(window, resolution, fx);
-    });
-}
 
 #[test]
 fn dock_transparent_pixels_pass_through_to_window_below() {
@@ -89,7 +83,8 @@ fn the_dock_is_where_its_visible_pixels_on_the_display_are() {
     pixels[4 * 48 + 9 * 4 + 3] = 255; // Below the desktop.
     server.backings().staged.borrow_mut().insert(window, pixels);
     let size = PixelSize::new(bounds.size.width, bounds.size.height);
-    server.flush_window(
+    flush_frame(
+        &mut server,
         window,
         size,
         Stride(48),
@@ -116,7 +111,7 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
     );
 
     let window = create(&mut server, app, 100, 50);
-    set_resolution(&mut server, window, PixelScale::new(2.0));
+    let _ = set_resolution(&mut server, window, 2.0);
     // Pre-resolution 1x flush is rejected because both window resolution and display scale are 2.
     assert!(!flush(&mut server, window, 100, 50));
     assert!(server.window(window).unwrap().backing_size().is_empty());
@@ -135,10 +130,11 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
     assert!(server.backings().pixels(window).is_some());
 
     // The display still requires 2x, so the same backing remains valid.
-    set_resolution(&mut server, window, PixelScale::new(1.0));
+    let _ = set_resolution(&mut server, window, 1.0);
     assert!(server.backings().pixels(window).is_some());
     // Same-sized replacement must unmap even when the next file is missing.
-    server.flush_window(
+    flush_frame(
+        &mut server,
         window,
         PixelSize::new(200, 100),
         Stride(800),
@@ -147,7 +143,7 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
     );
     assert!(server.backings().pixels(window).is_none());
     // A different destination size invalidates the backing.
-    set_resolution(&mut server, window, PixelScale::new(3.0));
+    let _ = set_resolution(&mut server, window, 3.0);
     assert!(server.backings().pixels(window).is_none());
     assert!(server.window(window).unwrap().backing_size().is_empty());
 }
@@ -181,7 +177,7 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         .borrow_mut()
         .insert(full_dock, full_pixels);
     flush(&mut server, full_dock, 200, 200);
-    set_resolution(&mut server, full_dock, PixelScale::new(2.0));
+    let _ = set_resolution(&mut server, full_dock, 2.0);
     assert_eq!(server.window_at(DesktopPoint::new(50, 10)), Some(below));
     assert_eq!(server.window_at(DesktopPoint::new(50, 90)), Some(full_dock));
 
@@ -192,7 +188,7 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
     let _ = release(&mut server, full_dock);
     let bounds = rect(30, 896, 10, 6);
     let bounded = add_window(&mut server, dock, "DockBounded", WindowLevel::Dock, bounds);
-    set_resolution(&mut server, bounded, PixelScale::new(2.0));
+    let _ = set_resolution(&mut server, bounded, 2.0);
     let stride = 96;
     let mut padded = vec![0; stride * 12];
     padded[7] = 255;
@@ -204,7 +200,8 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         .staged
         .borrow_mut()
         .insert(bounded, padded);
-    server.flush_window(
+    flush_frame(
+        &mut server,
         bounded,
         PixelSize::new(20, 12),
         Stride(stride as u32),

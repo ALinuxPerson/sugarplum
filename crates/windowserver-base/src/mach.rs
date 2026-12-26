@@ -43,7 +43,7 @@ mod memory;
 mod menu_bar;
 mod outgoing;
 mod presenter;
-mod request;
+pub(crate) mod request;
 mod server;
 mod session;
 mod shmem;

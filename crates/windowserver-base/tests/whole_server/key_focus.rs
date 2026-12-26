@@ -1,17 +1,19 @@
 //! Taking the keys from the front app, who gets them back, and what each one concerned is to be told.
 
 use sugarplum_models::{
-    ConnectionId, FrontOptions, KeyFocusId, KeyFocusOptions, MouseButton, WindowLevel, WindowTags,
+    ConnectionId, FrontOptions, KeyFocusId, KeyFocusOptions, MouseButton, Pid, WindowLevel,
+    WindowTags,
 };
-use sugarplum_windowserver_base::KeyFocusEvent::{
-    self, Displaced, Returned, Taken, TypingGained, TypingLost,
-};
-use sugarplum_windowserver_base::{Effects, Event, Input, KeyFocusHolder};
+use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
+use sugarplum_skylight_protocol::connection::{ReleaseKeyFocusWithID, StealKeyFocusReturningID};
+use sugarplum_windowserver_base::Input;
 
+use crate::client::word;
 use crate::support::{
-    Client, Server, add_window_quietly, at, connect, events_to, inputs, key_event, left,
-    move_pointer, rect, request_front, two_apps,
+    Client, Event, Outcome, Server, add_window_quietly, at, connect, events_to, inputs, key_event,
+    left, move_pointer, rect, request_front, send, set_tags, succeeded, two_apps,
 };
+use Notice::{Displaced, Returned, Taken, TypingGained, TypingLost};
 
 /// What Control Center sends for a click on one of its items.
 const RESUMES: KeyFocusOptions = KeyFocusOptions::RESUMES;
@@ -22,38 +24,72 @@ const NOT_TYPING: KeyFocusOptions = KeyFocusOptions::NOT_TYPING;
 
 const KEY_A: u32 = 30;
 
-const fn front(client: Client) -> KeyFocusHolder {
-    KeyFocusHolder::FrontApp(Some(client.pid))
+/// The front app is told, or has something.
+const fn front(client: Client) -> Pid {
+    client.pid
 }
 
-const fn taker(client: Client) -> KeyFocusHolder {
-    KeyFocusHolder::Connection(client.id)
+/// An app that took the keys is told, or has something.
+const fn taker(client: Client) -> Pid {
+    client.pid
+}
+
+/// What an app is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Notice {
+    Taken,
+    Displaced,
+    Returned,
+    TypingGained,
+    TypingLost,
 }
 
 /// The notices in `fx`: whom to tell, what, who has it now and whether the typing focus goes with it.
-fn notices(fx: &Effects) -> Vec<(KeyFocusHolder, KeyFocusEvent, KeyFocusHolder, bool)> {
+fn notices(server: &Server, fx: &Outcome) -> Vec<(Pid, Notice, Pid, bool)> {
     fx.events
         .iter()
-        .filter_map(|event| match event {
-            Event::KeyFocus(notice) => {
-                Some((notice.to, notice.event, notice.holder, notice.typing))
-            }
-            _ => None,
+        .filter_map(|&(to, event)| {
+            let Event::KeyFocus {
+                kind,
+                holder,
+                typing,
+            } = event
+            else {
+                return None;
+            };
+            let notice = match kind {
+                ProcessNotification::KEY_FOCUS_TAKEN => Taken,
+                ProcessNotification::KEY_FOCUS_DISPLACED => Displaced,
+                ProcessNotification::KEY_FOCUS_RETURNED => Returned,
+                ProcessNotification::TYPING_FOCUS_CHANGED if typing => TypingGained,
+                ProcessNotification::TYPING_FOCUS_CHANGED => TypingLost,
+                other => panic!("{other:?}"),
+            };
+            Some((server.pid_of(to).unwrap(), notice, holder, typing))
         })
         .collect()
 }
 
-fn take(server: &mut Server, client: Client, options: KeyFocusOptions) -> (KeyFocusId, Effects) {
-    let mut fx = Effects::default();
-    let id = server.take_key_focus(client.id, options, &mut fx);
+/// Take the keys. `None` if they are refused.
+fn try_take(
+    server: &mut Server,
+    client: Client,
+    options: KeyFocusOptions,
+) -> (Option<KeyFocusId>, Outcome) {
+    let fx = send(server, client, &StealKeyFocusReturningID { options });
+    let answer = fx.reply.as_ref().expect("an answer");
+    let id = succeeded(&fx).then(|| KeyFocusId(word(answer, 12)));
+    (id, fx)
+}
+
+fn take(server: &mut Server, client: Client, options: KeyFocusOptions) -> (KeyFocusId, Outcome) {
+    let (id, fx) = try_take(server, client, options);
     (id.expect("the keys"), fx)
 }
 
-fn release(server: &mut Server, client: Client, id: KeyFocusId) -> Option<Effects> {
-    let mut fx = Effects::default();
-    server
-        .release_key_focus(client.id, id, &mut fx)
-        .then_some(fx)
+fn release(server: &mut Server, client: Client, id: KeyFocusId) -> Option<Outcome> {
+    let fx = send(server, client, &ReleaseKeyFocusWithID { id });
+    succeeded(&fx).then_some(fx)
 }
 
 /// Who gets a key that is pressed and released.
@@ -85,7 +121,7 @@ fn a_taker_gets_the_keys_until_it_releases_them() {
     let (id, fx) = take(&mut server, extra, RESUMES);
     assert_eq!(id, KeyFocusId(101));
     assert_eq!(
-        notices(&fx),
+        notices(&server, &fx),
         [
             (front(app), Taken, taker(extra), true),
             (taker(extra), TypingGained, taker(extra), true)
@@ -97,7 +133,7 @@ fn a_taker_gets_the_keys_until_it_releases_them() {
     assert_eq!(server.active_pid(), Some(app.pid));
     let fx = release(&mut server, extra, id).expect("released");
     assert_eq!(
-        notices(&fx),
+        notices(&server, &fx),
         [
             (taker(extra), TypingLost, front(app), false),
             (front(app), Returned, front(app), true)
@@ -110,23 +146,35 @@ fn a_taker_gets_the_keys_until_it_releases_them() {
 fn a_taker_can_leave_the_typing_focus_where_it_is() {
     let (mut server, app, extra, _) = three_apps();
     let (id, fx) = take(&mut server, extra, PERSISTS | RESUMES | NOT_TYPING);
-    assert_eq!(notices(&fx), [(front(app), Taken, taker(extra), false)]);
+    assert_eq!(
+        notices(&server, &fx),
+        [(front(app), Taken, taker(extra), false)]
+    );
     assert_eq!(typed(&mut server), [extra.id; 2]);
     let fx = release(&mut server, extra, id).expect("released");
     // The front app has both again, though it never lost the typing focus.
-    assert_eq!(notices(&fx), [(front(app), Returned, front(app), true)]);
+    assert_eq!(
+        notices(&server, &fx),
+        [(front(app), Returned, front(app), true)]
+    );
 }
 
 #[test]
 fn only_an_app_behind_the_front_one_takes_the_keys() {
     let (mut server, app, extra, _) = three_apps();
-    let mut fx = Effects::default();
-    assert_eq!(server.take_key_focus(app.id, RESUMES, &mut fx), None);
-    assert_eq!((notices(&fx), server.key_focus_taker()), (vec![], None));
+    let (id, fx) = try_take(&mut server, app, RESUMES);
+    assert_eq!(id, None);
+    assert_eq!(
+        (notices(&server, &fx), server.key_focus_taker()),
+        (vec![], None)
+    );
     // From one that took them the front app can.
     let _ = take(&mut server, extra, RESUMES);
     let (_, fx) = take(&mut server, app, RESUMES);
-    assert_eq!(notices(&fx)[0], (taker(extra), Taken, taker(app), true));
+    assert_eq!(
+        notices(&server, &fx)[0],
+        (taker(extra), Taken, taker(app), true)
+    );
 }
 
 #[test]
@@ -135,7 +183,7 @@ fn a_head_that_resumes_gets_the_keys_back_and_another_is_dropped() {
     let (below, _) = take(&mut server, first, RESUMES);
     let (above, fx) = take(&mut server, second, PLAIN);
     assert_eq!(
-        notices(&fx),
+        notices(&server, &fx),
         [
             (taker(first), Taken, taker(second), true),
             (taker(second), TypingGained, taker(second), true)
@@ -143,7 +191,7 @@ fn a_head_that_resumes_gets_the_keys_back_and_another_is_dropped() {
     );
     let fx = release(&mut server, second, above).expect("released");
     assert_eq!(
-        notices(&fx),
+        notices(&server, &fx),
         [
             (taker(second), TypingLost, taker(first), false),
             (taker(first), Returned, taker(first), true)
@@ -156,7 +204,7 @@ fn a_head_that_resumes_gets_the_keys_back_and_another_is_dropped() {
     let (dropped, _) = take(&mut server, first, PLAIN);
     let (id, fx) = take(&mut server, second, PLAIN);
     assert_eq!(
-        notices(&fx),
+        notices(&server, &fx),
         [
             (taker(first), Displaced, taker(second), true),
             (taker(first), TypingLost, taker(second), false),
@@ -192,12 +240,12 @@ fn a_connection_has_the_keys_until_its_last_id_is_released() {
     // The second only moves the typing focus.
     let gained = (taker(extra), TypingGained, taker(extra), true);
     assert_eq!(
-        notices(&fx),
+        notices(&server, &fx),
         [(front(app), TypingLost, taker(extra), false), gained]
     );
     let fx = release(&mut server, extra, second).expect("released");
     assert_eq!(
-        notices(&fx),
+        notices(&server, &fx),
         [
             (taker(extra), TypingLost, front(app), false),
             (front(app), TypingGained, front(app), true)
@@ -205,7 +253,10 @@ fn a_connection_has_the_keys_until_its_last_id_is_released() {
     );
     assert_eq!(typed(&mut server), [extra.id; 2]);
     let fx = release(&mut server, extra, first).expect("released");
-    assert_eq!(notices(&fx), [(front(app), Returned, front(app), true)]);
+    assert_eq!(
+        notices(&server, &fx),
+        [(front(app), Returned, front(app), true)]
+    );
     assert_eq!(server.key_focus_count(extra.id), 0);
 }
 
@@ -215,12 +266,12 @@ fn a_connection_that_closes_releases_what_it_took() {
     let _ = take(&mut server, first, RESUMES);
     let _ = take(&mut server, second, RESUMES);
     // One below the head goes without a word: it had neither the keys nor the typing focus.
-    assert_eq!(notices(&server.disconnect(first.id)), []);
+    let fx = server.disconnect(first.id);
+    assert_eq!(notices(&server, &fx), []);
     let fx = server.disconnect(second.id);
     assert_eq!(
-        notices(&fx)[1],
-        (front(app), Returned, front(app), true),
-        "{fx:?}"
+        notices(&server, &fx),
+        [(front(app), Returned, front(app), true)]
     );
     assert_eq!(typed(&mut server), [app.id; 2]);
 }
@@ -236,7 +287,7 @@ fn a_new_front_app_takes_the_keys_back_unless_the_head_persists() {
     let _ = take(&mut server, second, RESUMES);
     let fx = activate(&mut server, other);
     assert_eq!(
-        notices(&fx),
+        notices(&server, &fx),
         [
             (taker(second), Displaced, front(other), true),
             (front(other), Returned, front(other), true)
@@ -250,13 +301,14 @@ fn a_new_front_app_takes_the_keys_back_unless_the_head_persists() {
     let _ = take(&mut server, second, RESUMES);
     let fx = activate(&mut server, app);
     assert_eq!(
-        notices(&fx),
+        notices(&server, &fx),
         [
             (taker(second), Displaced, taker(first), true),
             (taker(first), Returned, taker(first), true)
         ]
     );
-    assert_eq!(notices(&activate(&mut server, other)), []);
+    let fx = activate(&mut server, other);
+    assert_eq!(notices(&server, &fx), []);
     assert_eq!(typed(&mut server), [first.id; 2]);
     assert!(release(&mut server, first, id).is_some());
 }
@@ -272,7 +324,7 @@ fn a_left_press_in_another_processs_window_ends_it() {
         let code = button.evdev();
         let fx = server.input(Input::Button { code, down: true }, at(2));
         let _ = server.input(Input::Button { code, down: false }, at(3));
-        notices(&fx)
+        notices(server, &fx)
     };
     let _ = take(&mut server, extra, RESUMES);
     // Its own window, no window and another button change nothing.
@@ -290,7 +342,8 @@ fn a_left_press_in_another_processs_window_ends_it() {
     // The menu bar is another app's as well.
     let _ = take(&mut server, extra, RESUMES);
     let _ = move_pointer(&mut server, 300, 5, at(4));
-    assert_eq!(notices(&server.input(left(true), at(5))), ended);
+    let fx = server.input(left(true), at(5));
+    assert_eq!(notices(&server, &fx), ended);
     let _ = server.input(left(false), at(6));
 
     let _ = take(&mut server, extra, PERSISTS);
@@ -305,10 +358,11 @@ fn a_press_in_a_window_that_does_not_activate_leaves_the_keys() {
     ] {
         let (mut server, _, _, _, window) = two_apps();
         let extra = connect(&mut server, 30);
-        server.set_window_tags(window, tag, false);
+        set_tags(&mut server, window, tag);
         let _ = take(&mut server, extra, RESUMES);
         let _ = move_pointer(&mut server, 250, 120, at(1));
-        assert_eq!(notices(&server.input(left(true), at(2))), []);
+        let fx = server.input(left(true), at(2));
+        assert_eq!(notices(&server, &fx), []);
         assert_eq!(server.key_focus_taker(), Some(extra.id));
     }
 }
@@ -340,7 +394,7 @@ fn a_taker_goes_before_a_clicked_panel_that_has_the_keys() {
     let extra = connect(&mut server, 40);
     let level = WindowLevel::Floating;
     let key = add_window_quietly(&mut server, panel, "panel", level, rect(600, 100, 50, 50));
-    server.set_window_tags(key, WindowTags::PREVENTS_ACTIVATION, false);
+    set_tags(&mut server, key, WindowTags::PREVENTS_ACTIVATION);
     let _ = move_pointer(&mut server, 620, 120, at(1));
     let _ = server.input(left(true), at(2));
     let _ = server.input(left(false), at(3));

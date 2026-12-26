@@ -647,7 +647,9 @@ impl<B: Backings> WindowServer<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sugarplum_models::Pid;
+    use sugarplum_models::{DesktopRect, EventMask, MouseButtons, OrderPlace, Pid};
+
+    use crate::mach::request::tests::server;
 
     const KEY_LEFTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTCTRL);
     const KEY_LEFTSHIFT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTSHIFT);
@@ -663,6 +665,65 @@ mod tests {
 
     fn key(pid: u32, wid: u32) -> WindowKey {
         (Pid(pid), WindowId(wid))
+    }
+
+    #[test]
+    fn the_pointer_has_one_position_and_one_set_of_buttons() {
+        /// The one input event of `fx`, whose buttons are more than an app reads in it.
+        fn event_in(fx: &Effects) -> InputEvent {
+            let [Event::Input { event, .. }] = fx.events[..] else {
+                panic!("one event in {fx:?}");
+            };
+            event
+        }
+
+        let mut server = server().server;
+        let app = server.connect().unwrap();
+        assert!(server.register(app, Pid(10)));
+        let button = |button: MouseButton, down| Input::Button {
+            code: button.evdev(),
+            down,
+        };
+        let at = HostTime::from_nanos;
+        let mut fx = Effects::default();
+        let bounds = DesktopRect::new(0, 0, 400, 400);
+        let wid = server.create_window(app, Pid(10), bounds, &mut fx).unwrap();
+        server.order_window((Pid(10), wid), OrderPlace::Above, WindowId::NONE, &mut fx);
+        server.mark_presented((Pid(10), wid));
+        server.place_pointer(DesktopPoint::new(640, 400));
+        let moved = server.input(Input::Motion(DesktopPoint::new(150, 200)), at(1_000));
+        assert!(moved.moved);
+        assert_eq!(server.pointer_position(), DesktopPoint::new(150, 200));
+        assert_eq!(event_in(&moved).snapshot.timestamp, at(1_000));
+        let (right, center) = (MouseButton::Right, MouseButton::Center);
+        let press = server.input(button(right, true), at(1_001));
+        assert_eq!(event_in(&press).snapshot.buttons, right.mask());
+        let press = server.input(button(center, true), at(1_002));
+        let both = right.mask() | center.mask();
+        assert_eq!(event_in(&press).snapshot.buttons, both);
+        let release = server.input(button(right, false), at(1_003));
+        assert_eq!(event_in(&release).snapshot.buttons, center.mask());
+        assert_eq!(event_in(&release).snapshot.timestamp, at(1_003));
+        let released = server.input(Input::ReleaseAll, at(1_004));
+        assert_eq!(event_in(&released).snapshot.buttons, MouseButtons::empty());
+        assert_eq!(server.pointer_position(), DesktopPoint::new(150, 200));
+    }
+
+    #[test]
+    fn a_press_for_no_window_has_its_place_on_the_desktop_as_its_place_in_the_window() {
+        let mut server = server().server;
+        let tracker = server.connect().unwrap();
+        assert!(server.register(tracker, Pid(10)));
+        server.place_pointer(DesktopPoint::new(600, 500));
+        let mut fx = Effects::default();
+        server.set_background(tracker, EventMask::LEFT_MOUSE_DOWN, None, &mut fx);
+        let code = LEFT.evdev();
+        let press = server.input(Input::Button { code, down: true }, HostTime::from_nanos(2));
+        let [Event::Input { event, .. }] = press.events[..] else {
+            panic!("one event in {press:?}");
+        };
+        assert_eq!(event.wid, WindowId::NONE);
+        assert_eq!(event.window_position, event.position.cast_unit());
     }
 
     #[test]

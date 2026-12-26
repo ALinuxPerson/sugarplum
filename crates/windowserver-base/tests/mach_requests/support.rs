@@ -1,18 +1,20 @@
 //! The server, its Mach clients and their requests, for the tests of every module.
 
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
     BackingType, BufferGeneration, ConnectionId, DesktopSize, FrameNumber, MessageId, OrderMode,
-    OrderPlace, Pid, PortHandle, PortKind, Seq, Stride, WindowId, WindowTags,
+    OrderPlace, Pid, PortKind, Stride, WindowId, WindowTags,
 };
+use sugarplum_skylight_protocol::connection::SessionUser;
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
-use sugarplum_skylight_protocol::connection::{GetPortStreamOutofline, SessionUser};
-use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::window::{OrderWindow, TerminateWindow};
 use sugarplum_windowserver_base::mach::{MachWindowServer, Outgoing};
 use sugarplum_windowserver_base::{Backings, Config, WindowKey};
+
+use crate::client::new_connection;
+pub(crate) use crate::client::{ask, fetch, reply, retcode, send, woken, word};
 
 /// Backings with no pixels, that note which windows were unmapped and which discarded (a Mach window's file goes with it).
 #[derive(Clone, Default)]
@@ -44,69 +46,19 @@ pub(crate) fn server() -> MachWindowServer<NoPixels> {
     MachWindowServer::new(config, SessionUser::default(), NoPixels::default())
 }
 
-pub(crate) fn send(
-    server: &mut MachWindowServer<NoPixels>,
-    client: ConnectionId,
-    pid: u32,
-    token: u32,
-    port: PortKind,
-    payload: &[u8],
-) -> Outgoing {
-    let message = ClientMessage::MachRequest {
-        pid: Pid(pid),
-        token: (token != 0).then_some(Seq(token)),
-        port,
-        msgh_id: Message::parse(payload).unwrap().header.id,
-        payload: payload.to_vec(),
-    };
-    server.handle(client, message)
-}
-
-/// The Mach reply in the effects.
-pub(crate) fn reply(fx: &Outgoing) -> Vec<u8> {
-    let replies: Vec<_> = fx
-        .deliveries
-        .iter()
-        .filter(|delivery| matches!(delivery.message, ServerMessage::MachReply { .. }))
-        .collect();
-    let [delivery] = replies[..] else {
-        panic!("expected one reply in {:?}", fx.deliveries)
-    };
-    let ServerMessage::MachReply { payload, .. } = &delivery.message else {
-        unreachable!("only replies were kept")
-    };
-    payload.clone()
-}
-
-/// The status of a reply. A failure is always the 36-byte status reply, with the code after the NDR record. A successful
-/// reply that returns values has no status word (a complex reply such as `CreateWindow`'s goes from the NDR record straight to
-/// its first value), so it counts as 0 here.
-pub(crate) fn retcode(reply: &[u8]) -> i32 {
-    let message = Message::parse(reply).unwrap();
-    if message.header.complex() {
-        return 0;
-    }
-    i32::from_le_bytes(reply[32..36].try_into().unwrap())
-}
-
 pub(crate) fn connect(
     server: &mut MachWindowServer<NoPixels>,
     pid: u32,
     bundle: &str,
 ) -> ConnectionId {
     let client = server.connect().unwrap();
-    let new = NewConnectionPort {
-        event_port: PortHandle(3),
-        bundle: bundle.into(),
-        flags: ClientFlags([0, 0, 1]),
-    };
     let fx = send(
         server,
         client,
         pid,
         1,
         PortKind::Session,
-        &RequestMessage::encode(&new),
+        &new_connection(bundle).encode(),
     );
     // `NewConnectionPort`'s reply carries the connection id.
     let answered = reply(&fx);
@@ -150,11 +102,6 @@ pub(crate) fn client_window(
         &RequestMessage::encode(&create),
     ));
     WindowId(word(&created, 8))
-}
-
-pub(crate) fn word(reply: &[u8], at: usize) -> u32 {
-    let body = Message::parse(reply).unwrap().body;
-    u32::from_le_bytes(body[at..at + 4].try_into().unwrap())
 }
 
 /// A socket that presents for `pid`, and what the server did with its hello.
@@ -261,23 +208,6 @@ pub(crate) fn shape_window(
     assert_eq!(retcode(&answered), 0);
 }
 
-pub(crate) fn ask(
-    server: &mut MachWindowServer<NoPixels>,
-    client: ConnectionId,
-    pid: u32,
-    token: u32,
-    request: &[u8],
-) -> Vec<u8> {
-    reply(&send(
-        server,
-        client,
-        pid,
-        token,
-        PortKind::Connection,
-        request,
-    ))
-}
-
 /// A request as one fixture line gives it.
 pub(crate) struct Recorded {
     pub(crate) id: MessageId,
@@ -308,24 +238,6 @@ pub(crate) fn recorded(fixture: &str) -> Vec<Recorded> {
             }
         })
         .collect()
-}
-
-/// The connections that a request's effects wake.
-pub(crate) fn woken(fx: &Outgoing) -> Vec<ConnectionId> {
-    let wakes = |message: &ServerMessage| matches!(message, ServerMessage::MachWake { .. });
-    let wakes = fx.deliveries.iter().filter(|sent| wakes(&sent.message));
-    wakes.map(|sent| sent.to).collect()
-}
-
-/// The records that a connection finds in its event stream.
-pub(crate) fn fetch(
-    server: &mut MachWindowServer<NoPixels>,
-    client: ConnectionId,
-    pid: u32,
-) -> Vec<StreamRecord> {
-    let answer = ask(server, client, pid, 5, &GetPortStreamOutofline.encode());
-    let message = Message::parse(&answer).unwrap();
-    StreamRecord::decode_stream(message.region(0).unwrap_or(&[])).unwrap()
 }
 
 /// The notifications that a connection finds in its event stream.

@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
+# Build the overlay libraries that go into every prefix from src/ into OUT/System and OUT/usr, laid out as in the prefix.
+# Needs no Apple files.
 set -Eeuo pipefail
 
+[[ $# -eq 1 ]] || { echo "Usage: $0 OUT" >&2; exit 2; }
 script_dir=$(cd "$(dirname "$0")" && pwd)
-project_root=$(cd "$script_dir/.." && pwd)
 src_dir="$script_dir/src"
-overlay_dir="$project_root/dist/overlays"
+# shellcheck source-path=SCRIPTDIR source=build-lib.sh
+. "$script_dir/build-lib.sh"
+overlay_dir=$(compat_out "$1")
 
 clang_bin=/Library/Developer/CommandLineTools/usr/bin/clang
 ld_bin=/Library/Developer/CommandLineTools/usr/bin/ld
@@ -18,14 +22,13 @@ sys_out="$overlay_dir/usr/lib/system/libsystem_eligibility.dylib"
 crash_out="$overlay_dir/usr/lib/libdarling_crash_trace.dylib"
 sysver_out="$overlay_dir/System/Library/CoreServices/SystemVersion.plist"
 metadata_out="$overlay_dir/usr/lib/libaqua-app-metadata-test.dylib"
+preference_out="$overlay_dir/usr/lib/libsugarplum-preference-access.dylib"
 
-# A library that is no longer built must not stay behind: harness/vm/vm-current.sh stages everything in System and usr.
-rm -rf "${overlay_dir:?}"/{System,usr,probes,relay}
+# A library that is no longer built must not stay behind: everything in System and usr goes into the prefixes.
+rm -rf "${overlay_dir:?}"/{System,usr}
 mkdir -p "$(dirname "$sys_out")" "$(dirname "$crash_out")" "$(dirname "$sysver_out")"
 
 tmp_dir=$(mktemp -d /tmp/sugarplum-overlays.XXXXXX)
-# Kept between runs (gitignored `target/`) so cargo builds incrementally.
-rust_target="$project_root/target/overlays"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 "$clang_bin" \
@@ -46,41 +49,6 @@ trap 'rm -rf "$tmp_dir"' EXIT
     -o "$sys_out" \
     "$tmp_dir/libsystem_eligibility_compat.o"
 
-rust_env() {
-    (
-        cd "$project_root"
-        export MACOSX_DEPLOYMENT_TARGET=11.0 SDKROOT="$sdk_dir"
-        export CARGO_TARGET_DIR="$rust_target"
-        # A GNU ar earlier in PATH writes archives that Apple's linker rejects.
-        export AR=/Library/Developer/CommandLineTools/usr/bin/ar
-        export RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib
-        export CARGO_PROFILE_RELEASE_PANIC=abort
-        "$@"
-    )
-}
-# Cargo decides by mtime, so a source put back with an old mtime would leave the previous code in the output.
-rust_env cargo clean --workspace --release --target x86_64-apple-darwin
-rust_build() { rust_env cargo rustc --locked --release --target x86_64-apple-darwin "$@"; }
-
-if [[ -f "$src_dir/crash_trace.c" ]]; then
-    "$clang_bin" \
-        -arch x86_64 \
-        -mmacosx-version-min=11.0 \
-        -isysroot "$sdk_dir" \
-        -dynamiclib \
-        -Wl,-no_fixup_chains \
-        -Wl,-not_for_dyld_shared_cache \
-        -install_name /usr/lib/libdarling_crash_trace.dylib \
-        -o "$crash_out" \
-        "$src_dir/crash_trace.c"
-fi
-
-# The layer readback library (crates/layer-readback), inserted into apps that run on Apple's SkyLight (goal 27): it
-# interposes exactly the symbols of crates/layer-readback/interposed.txt. Rust holds the readback, the C shim the table.
-readback_out="$overlay_dir/usr/lib/libsugarplum-layer-readback.dylib"
-readback_exports="$project_root/crates/layer-readback/exports.txt"
-awk '{print $2}' "$readback_exports" > "$tmp_dir/readback-export-names"
-rust_build -p sugarplum-layer-readback --crate-type staticlib
 "$clang_bin" \
     -arch x86_64 \
     -mmacosx-version-min=11.0 \
@@ -88,35 +56,11 @@ rust_build -p sugarplum-layer-readback --crate-type staticlib
     -dynamiclib \
     -Wl,-no_fixup_chains \
     -Wl,-not_for_dyld_shared_cache \
-    -Wl,-undefined,dynamic_lookup \
-    -Wl,-dead_strip \
-    -Wl,-exported_symbols_list,"$tmp_dir/readback-export-names" \
-    -Wl,-force_load,"$rust_target/x86_64-apple-darwin/release/libsugarplum_layer_readback.a" \
-    -framework CoreFoundation \
-    -framework CoreGraphics \
-    -lobjc \
-    -install_name /usr/lib/libsugarplum-layer-readback.dylib \
-    -o "$readback_out" \
-    "$project_root/crates/layer-readback/layer_readback.c"
-/Library/Developer/CommandLineTools/usr/bin/nm -gU "$readback_out" | awk '{print $2, $3}' | LC_ALL=C sort |
-    diff -u "$readback_exports" -
-# The interpose table has exactly the listed replacees, and the dylib needs no other SkyLight symbol.
-interposed=$(grep -v '^#' "$project_root/crates/layer-readback/interposed.txt" | sed 's/:.*//' | LC_ALL=C sort)
-/Library/Developer/CommandLineTools/usr/bin/nm -u "$readback_out" | awk '$1 ~ /^_(SL|CGS)/ {print substr($1, 2)}' | LC_ALL=C sort |
-    diff -u <(printf '%s\n' "$interposed") -
-# Each of them is a weak import, so that a process that inherits the insert and never loads SkyLight still launches (the
-# non-weak flat-namespace bind of an absent symbol fails the launch). `nm -m` says "weak external" for those, and the
-# list has no other kind.
-weak_imports=$(/Library/Developer/CommandLineTools/usr/bin/nm -m -u "$readback_out" | grep -E ' _(SL|CGS)' | grep -c 'weak external' || true)
-all_imports=$(/Library/Developer/CommandLineTools/usr/bin/nm -m -u "$readback_out" | grep -cE ' _(SL|CGS)' || true)
-[[ $weak_imports -eq $(printf '%s\n' "$interposed" | wc -l) && $weak_imports -eq $all_imports ]] ||
-    { echo "the readback library's SkyLight imports are not all weak imports ($weak_imports weak of $all_imports)" >&2; exit 1; }
-tuples=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$readback_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
-[[ $((tuples / 16)) -eq $(printf '%s\n' "$interposed" | wc -l) ]] || { echo "the interpose table does not have one tuple per listed symbol" >&2; exit 1; }
+    -install_name /usr/lib/libdarling_crash_trace.dylib \
+    -o "$crash_out" \
+    "$src_dir/crash_trace.c"
 
-# Lets the same apps read HIToolbox's preferences, for the keyboard layout. It is not part of the readback library, which
-# interposes pixel functions only.
-preference_out="$overlay_dir/usr/lib/libsugarplum-preference-access.dylib"
+# Lets the apps that run on Apple's SkyLight read HIToolbox's preferences, for the keyboard layout.
 "$clang_bin" \
     -arch x86_64 \
     -mmacosx-version-min=11.0 \
@@ -131,10 +75,10 @@ preference_out="$overlay_dir/usr/lib/libsugarplum-preference-access.dylib"
     "$src_dir/preference_access.c" \
     -lbsm
 # sandbox_check and sandbox_check_by_audit_token, and nothing else. The load commands are checked with the others' below.
-preference_tuples=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$preference_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
-[[ $preference_tuples -eq 32 ]] || { echo "the preference access library's interpose table does not have two tuples" >&2; exit 1; }
+preference_tuples=$("$otool_bin" -l "$preference_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
+[[ $preference_tuples -eq 32 ]] || compat_die "the preference access library's interpose table does not have two tuples"
 
-# Startup metadata probe inserted into Calculator and TextEdit after the crash tracer (docs/archive/checkpoints.md, checkpoint 36).
+# Startup metadata probe inserted into Calculator and TextEdit after the crash tracer (checkpoint 36).
 "$clang_bin" \
     -arch x86_64 \
     -mmacosx-version-min=11.0 \
@@ -148,64 +92,14 @@ preference_tuples=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$prefe
     -o "$metadata_out" \
     "$src_dir/app_startup_metadata_probe.c"
 
-# Two-process Mach memory-entry probe, a plain executable run by `just vm-test memory-entry` (staged by harness/vm/vm-current.sh).
-probe_out="$overlay_dir/probes/memory-entry-probe"
-mkdir -p "$(dirname "$probe_out")"
-"$clang_bin" \
-    -arch x86_64 \
-    -mmacosx-version-min=11.0 \
-    -isysroot "$sdk_dir" \
-    -O2 \
-    -Wall \
-    -Wl,-no_fixup_chains \
-    -o "$probe_out" \
-    "$project_root/harness/probes/memory_entry_probe.c"
-
-# The test client for Apple's SkyLight (docs/roadmap-backlog.md, goal 27): dlopens SkyLight, links no framework.
-client_out="$overlay_dir/probes/skylight-client-probe"
-"$clang_bin" \
-    -arch x86_64 \
-    -mmacosx-version-min=11.0 \
-    -isysroot "$sdk_dir" \
-    -O2 \
-    -Wall \
-    -Wl,-no_fixup_chains \
-    -o "$client_out" \
-    "$project_root/harness/probes/skylight-client-probe.c"
-
-# The Mach relay, a launchd job inside Darling (crates/mach-relay). It links libSystem only.
-relay_out="$overlay_dir/relay/sugarplum-mach-relay"
-mkdir -p "$(dirname "$relay_out")"
-rust_build -p sugarplum-mach-relay --bin sugarplum-mach-relay -- -C link-arg=-Wl,-no_fixup_chains
-install -m 0755 "$rust_target/x86_64-apple-darwin/release/sugarplum-mach-relay" "$relay_out"
-
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
-check_bins=("$sys_out" "$readback_out" "$preference_out" "$metadata_out" "$probe_out" "$client_out" "$relay_out")
-if [[ -f "$crash_out" ]]; then
-    check_bins+=("$crash_out")
-fi
-for bin in "${check_bins[@]}"; do
+for bin in "$sys_out" "$preference_out" "$metadata_out" "$crash_out"; do
     echo "--- $bin ---"
     "$otool_bin" -L "$bin"
-    load_commands=$("$otool_bin" -l "$bin")
-    if grep -q LC_DYLD_CHAINED_FIXUPS <<< "$load_commands"; then
-        echo "ERROR: LC_DYLD_CHAINED_FIXUPS present in $bin" >&2
-        exit 1
-    fi
-    grep -q LC_DYLD_INFO_ONLY <<< "$load_commands" || {
-        echo "ERROR: LC_DYLD_INFO_ONLY missing in $bin" >&2
-        exit 1
-    }
+    compat_check_fixups "$bin"
 done
-
-# The relay must start in a prefix with no Big Sur framework loaded.
-relay_links=$("$otool_bin" -L "$relay_out")
-if grep -qE '\.framework/|libobjc' <<< "$relay_links"; then
-    echo "ERROR: the relay links a framework: $relay_links" >&2
-    exit 1
-fi
 
 echo "=== Verification: export count ==="
 "$dyldinfo_bin" -exports "$sys_out" | grep -cE '^\s*(0x|\[re-export\])'

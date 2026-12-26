@@ -1,12 +1,13 @@
 #!/bin/bash
-# Build the shims of Big Sur's two system IconServices jobs into dist/apple-lsd/icons, next to the jobs, their binaries and
-# their profiles from the extracted Big Sur root (default media/icons/out/20G1443__MacOS). just vm-test and just vm-stage run
-# it when it is out of date and stage the result in stage/apple-lsd (harness/vm/vm-current.sh).
+# Build the shims of Big Sur's two system IconServices jobs into OUT/icons, next to the jobs, their binaries and their
+# profiles from ROOT, the extracted Big Sur files.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
-here=compat/shims
-root=${1:-media/icons/out/20G1443__MacOS}
-out=dist/apple-lsd/icons
+[[ $# -eq 2 ]] || { echo "Usage: $0 ROOT OUT" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source-path=SCRIPTDIR source=../build-lib.sh
+. "$here/../build-lib.sh"
+root=$(compat_root "$1")
+out=$(compat_out "$2")/icons
 rm -rf "$out"
 mkdir -p "$out"
 for part in shim cache; do
@@ -14,8 +15,7 @@ for part in shim cache; do
     clang -arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains -dynamiclib \
         -install_name "/usr/local/libexec/$lib" -Wall -Wextra -Werror \
         "$here/apple-icons-$part.c" -o "$out/$lib"
-    commands=$(otool -l "$out/$lib")
-    [[ $commands == *LC_DYLD_INFO_ONLY* && $commands != *LC_DYLD_CHAINED_FIXUPS* ]]
+    compat_check_fixups "$out/$lib"
 done
 profiles=$root/System/Library/Sandbox/Profiles
 files=("$profiles/system.sb")

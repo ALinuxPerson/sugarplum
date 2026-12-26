@@ -69,7 +69,7 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 - On a new VM run `just vm-bootstrap` first (`--check` to see what is pending). Every runner assembles its own prefix on first use (see [Prefix layers](harness/README.md)); the SDDM desktop uses `~/sugarplum-work/prefix-apple-desktop` with the `finder` layer. Native controls use `~/sugarplum-work/bin/sugarplum-windowserver`. The bootstrap also makes SDDM log the user in to KDE at boot; KDE is then on tty2, and the DRM runners find its VT themselves.
 - `just vm-test` first builds and copies to the VM whatever differs from the working tree, compositor included, and the run fails if it did not use exactly those files (December 24, [how](harness/README.md#current-binaries)). Do not copy binaries by hand. Each run ends its check with a `BINARIES` line and saves `binaries.txt` in its logs; quote that line with a result. A run started before this change does not prove which binaries it used.
 - Runtime logs and screenshots are kept locally in gitignored `logs/vm/` (and build logs in `logs/build/`).
-- Keep the [verified cache selection](config/cache-allowlists/calculator-boundary-selection.txt), [patched dyld](patches/dyld/cache-probe-verified.patch), [overlays](compat/build-overlays.sh), and Apple UI and ICU/ATS resources together in the isolated runtime setup.
+- Keep the [verified cache selection](config/cache-allowlists/calculator-boundary-selection.txt), [patched dyld](patches/dyld/cache-probe-verified.patch), [overlays](compat/README.md), and Apple UI and ICU/ATS resources together in the isolated runtime setup.
 - The `base` layer installs `iokitd` with the [IOSurfaceRoot patch](patches/darling/src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch) (taken from the Darling archive) as `usr/sbin/iokitd` in each prefix; keep stock `/usr/local/libexec/darling` unchanged.
 
 ## Common commands
@@ -79,7 +79,7 @@ Run `just` from the repository root for the [recipe list](Justfile):
 - `just build-windowserver` — cross-compiles `sugarplum-windowserver` to `dist/windowserver/sugarplum-windowserver`.
 - `just build-windowserver --check` — Linux Clippy and rustdoc, plus test binaries in `dist/windowserver/tests/` to run on the VM. `just check` cannot build the compositor, so run this after changing it.
 - `just build-darling` — cross-builds Darling via `scripts/cross-build-darling.sh`.
-- `just build-overlays` — builds Mach-O overlays into `dist/overlays/` via `compat/build-overlays.sh`.
+- `just build-overlays` — builds the overlay libraries into `dist/overlays/`, the readback library and the Mach relay into `dist/mach-o/`, and the test programs into `dist/probes/`.
 - `just extract-media --media InstallAssistant.pkg` — extracts Big Sur `20G1443` media into `media/20G1443/`.
 - `just deploy` — makes the VM's files current, then installs them into the VM’s SDDM session (`prefix-apple-desktop`).
 - `just vm-bootstrap [--check] [--prefixes]` — idempotent clean-VM setup from the Big Sur installer (`SUGARPLUM_HARNESS_INSTALLER`).

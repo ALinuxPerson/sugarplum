@@ -23,7 +23,7 @@ cp "$repo/harness/tools/tree-sig.py" "$r/harness/tools/"
 cp "$here/sugarplum-vm-binaries.sh" "$r/harness/tests/"
 printf '%s\n' SUGARPLUM_HARNESS_DEBIAN_VM_USER=tester "SUGARPLUM_HARNESS_DEBIAN_VM_PASSWORD=\"a pass'word\"" SUGARPLUM_HARNESS_DEBIAN_VM_PORT=1 > "$r/.env"
 echo 'one' > "$r/crates/ws/src/main.rs"
-for f in Cargo.toml Cargo.lock compat/src/a.c harness/probes/skylight-client-probe.c compat/shims/a.c patches/dyld/a.patch \
+for f in Cargo.toml Cargo.lock compat/build-lib.sh compat/src/a.c compat/shims/a.c harness/probes/a.c patches/dyld/a.patch \
     harness/tests/sugarplum-vm-a.gdb harness/tests/sugarplum-vm-a.py session/sugarplum-session.sh \
     session/sddm/sugarplum.desktop session/sddm/sugarplum-sddm.conf harness/macos-probe/a.c \
     config/cache-allowlists/{dock-images,calculator-boundary-selection}.txt patches/darling/a.patch docs/a.md; do echo "$f" > "$r/$f"; done
@@ -31,7 +31,7 @@ for f in Cargo.toml Cargo.lock compat/src/a.c harness/probes/skylight-client-pro
 cat > "$T/build-lib.sh" <<'SH'
 set -e
 echo "$1" >> "$T/builds"
-put() { mkdir -p "$(dirname "$1")"; { echo "$1"; cat crates/ws/src/*.rs compat/shims/*.c; } > "$1"; chmod 755 "$1"; }
+put() { mkdir -p "$(dirname "$1")"; { echo "$1"; cat crates/ws/src/*.rs compat/*/*.c harness/probes/*.c; } > "$1"; chmod 755 "$1"; }
 if [[ $1 == "$(cat "$T/hook-build" 2>/dev/null)" ]]; then eval "$(cat "$T/hook")"; fi
 SH
 builder() { # SCRIPT NAME OUTPUT...
@@ -42,14 +42,17 @@ builder() { # SCRIPT NAME OUTPUT...
 }
 builder scripts/build-windowserver.sh windowserver dist/windowserver/sugarplum-windowserver
 builder compat/build-overlays.sh overlays dist/overlays/System/Library/CoreServices/SystemVersion.plist \
-    dist/overlays/usr/lib/lib{aqua-app-metadata-test,sugarplum-layer-readback,sugarplum-preference-access}.dylib \
-    dist/overlays/probes/{memory-entry-probe,skylight-client-probe} dist/overlays/relay/sugarplum-mach-relay
+    dist/overlays/usr/lib/lib{aqua-app-metadata-test,sugarplum-preference-access}.dylib
+builder scripts/build-mach-o.sh mach-o dist/mach-o/{libsugarplum-layer-readback.dylib,sugarplum-mach-relay}
+builder harness/probes/build.sh probes dist/probes/{memory-entry-probe,skylight-client-probe,freadlink-probe,finder-services-probe}
 # The overlay build first removes what an earlier one left, by the real script's own line.
 clean=$(grep '^rm -rf "${overlay_dir:?}"/' "$repo/compat/build-overlays.sh")
 sed -i.bak "2a\\
 overlay_dir=dist/overlays; $clean" "$r/compat/build-overlays.sh"
-builder compat/shims/build-finder-compat.sh finder dist/overlays/finder/{libsystem_eligibility.dylib,freadlink-probe,finder-services-probe,libfinder-page-trace.dylib}
+builder compat/shims/build-finder-compat.sh finder dist/overlays/finder/{libsystem_eligibility,libfinder-page-trace}.dylib
 builder compat/shims/build-apple-lsd.sh apple-lsd dist/apple-lsd/lsd/{launchservicesd,RunningBoard}
+printf '#!/bin/sh\necho media/root\n' > "$r/harness/tools/launchservicesd-root.sh"
+chmod 755 "$r/harness/tools/launchservicesd-root.sh"
 builder compat/shims/build-apple-lsd-list.sh apple-lsd-list dist/apple-lsd/list/apple-lsd-list
 builder compat/shims/build-apple-db.sh apple-db dist/apple-lsd/db/lsd
 builder compat/shims/build-apple-icons.sh apple-icons dist/apple-lsd/icons/iconservicesd
@@ -121,7 +124,7 @@ ran() { ((status == 0)) && said 'RAN native-events'; }
 # The run stopped before the test: the runner's command never reached the VM.
 stopped() { ((status != 0)) && ! grep -q '^export SUGARPLUM_HARNESS' "$T/ssh"; }
 ws=$vm/sugarplum-work/bin/sugarplum-windowserver
-all='apple-db apple-icons apple-lsd apple-lsd-list dyld-cache-probe finder overlays windowserver'
+all='apple-db apple-icons apple-lsd apple-lsd-list dyld-cache-probe finder mach-o overlays probes windowserver'
 
 # --- current --------------------------------------------------------------------------------------------------------
 vm_test
@@ -152,13 +155,13 @@ touch -r "$r/crates/ws/src/main.rs" "$T/time"
 echo two > "$r/crates/ws/src/main.rs"
 touch -r "$T/time" "$r/crates/ws/src/main.rs"
 vm_test
-ran && [[ $(builds) == 'overlays windowserver' && $(cat "$ws") == *two* ]] || fail "a changed source: built '$(builds)'"
+ran && [[ $(builds) == 'mach-o windowserver' && $(cat "$ws") == *two* ]] || fail "a changed source: built '$(builds)'"
 echo untracked > "$r/crates/ws/src/new.rs"
 vm_test
-ran && [[ $(builds) == 'overlays windowserver' && $(cat "$ws") == *untracked* ]] || fail "an untracked source: built '$(builds)'"
+ran && [[ $(builds) == 'mach-o windowserver' && $(cat "$ws") == *untracked* ]] || fail "an untracked source: built '$(builds)'"
 echo 'channel' > "$r/rust-toolchain.toml"
 vm_test
-ran && [[ $(builds) == 'overlays windowserver' ]] || fail "a source that appeared: built '$(builds)'"
+ran && [[ $(builds) == 'mach-o windowserver' ]] || fail "a source that appeared: built '$(builds)'"
 echo layers2 > "$T/layers"
 vm_test
 ran && [[ $(builds) == 'dyld-cache-probe windowserver' ]] || fail "another container image: built '$(builds)'"
@@ -166,12 +169,33 @@ echo old > "$r/dist/windowserver/sugarplum-windowserver"
 vm_test
 ran && [[ $(builds) == windowserver && $(cat "$ws") == *untracked* ]] || fail "another file in dist/: built '$(builds)'"
 
-stray=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
-mkdir -p "$r/dist/overlays/${stray%/*}"
-echo old > "$r/dist/overlays/$stray"
+# Two libraries that the overlay build made once. The second is another build's now, so the old copy must not replace it.
+strays=(System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight usr/lib/libsugarplum-layer-readback.dylib)
+for f in "${strays[@]}"; do mkdir -p "$r/dist/overlays/${f%/*}"; echo old > "$r/dist/overlays/$f"; done
 vm_test
-ran && [[ $(builds) == overlays && ! -e $r/dist/overlays/$stray && ! -e $vm/sugarplum-work/stage/bootstrap/overlays/$stray ]] \
-    || fail "a library in dist/ that is not built any more: built '$(builds)', staged '$(staged)'"
+ran && [[ $(builds) == overlays && ! -e $r/dist/overlays/${strays[0]} && ! -e $r/dist/overlays/${strays[1]} && \
+    ! -e $vm/sugarplum-work/stage/bootstrap/overlays/${strays[0]} ]] || fail "a library in dist/ that is not built any more: built '$(builds)', staged '$(staged)'"
+cmp -s "$r/dist/mach-o/libsugarplum-layer-readback.dylib" "$vm/sugarplum-work/stage/bootstrap/overlays/usr/lib/libsugarplum-layer-readback.dylib" \
+    || fail 'the readback library on the VM is not the one in dist/mach-o'
+
+# Each source rebuilds only what is made from it.
+echo changed >> "$r/compat/src/a.c"
+vm_test
+ran && [[ $(builds) == 'finder overlays' ]] || fail "a changed overlay source: built '$(builds)'"
+echo changed >> "$r/compat/shims/a.c"
+vm_test
+ran && [[ $(builds) == 'apple-db apple-icons apple-lsd apple-lsd-list' ]] || fail "a changed shim source: built '$(builds)'"
+echo changed >> "$r/harness/probes/a.c"
+vm_test
+ran && [[ $(builds) == probes ]] || fail "a changed test program: built '$(builds)'"
+# Without a directory of Apple's files there is no build, instead of one with an empty argument.
+cp -p "$r/harness/tools/launchservicesd-root.sh" "$T/root.sh"
+printf '#!/bin/sh\nexit 1\n' > "$r/harness/tools/launchservicesd-root.sh"
+vm_test
+stopped && [[ -z $(builds) ]] && said 'the build of apple-lsd failed' || fail "no launchservicesd: built '$(builds)'"
+mv "$T/root.sh" "$r/harness/tools/launchservicesd-root.sh"
+vm_test
+ran && [[ $(builds) == apple-lsd ]] || fail "launchservicesd is back: built '$(builds)'"
 
 hook() { echo "$1" > "$T/hook-build"; echo "$2" > "$T/hook"; } # NAME COMMANDS: what the build NAME does first
 echo three > "$r/crates/ws/src/main.rs"
@@ -180,14 +204,14 @@ vm_test
 stopped && said 'the build of windowserver failed' || fail 'a failed build did not stop the test'
 run "$r/harness/vm/vm-stage.sh"
 ((status != 0)) || fail 'vm-stage passed with a failed build'
-hook overlays 'put() { [[ $1 == *relay* ]] || { mkdir -p "$(dirname "$1")"; echo x > "$1"; }; }; rm -rf dist/overlays/relay'
+hook mach-o 'put() { [[ $1 == *relay* ]] || { mkdir -p "$(dirname "$1")"; echo x > "$1"; }; }; rm -f dist/mach-o/sugarplum-mach-relay'
 vm_test
-stopped && said 'wrote no dist/overlays/relay' || fail 'a build without its output did not stop the test'
+stopped && said 'wrote no dist/mach-o/sugarplum-mach-relay' || fail 'a build without its output did not stop the test'
 # The source changes while it is built, with its old content put back by the end: it is built once more.
 echo again > "$r/crates/ws/src/main.rs"
 hook windowserver 'if [[ ! -e $T/once ]]; then touch "$T/once"; echo x > crates/ws/src/main.rs; echo again > crates/ws/src/main.rs; fi'
 vm_test
-ran && [[ $(builds) == 'overlays windowserver windowserver' && $(cat "$ws") == *again* ]] || fail "a source written during its build: built '$(builds)'"
+ran && [[ $(builds) == 'mach-o windowserver windowserver' && $(cat "$ws") == *again* ]] || fail "a source written during its build: built '$(builds)'"
 hook windowserver 'date +%s%N >> crates/ws/src/new.rs'
 echo four > "$r/crates/ws/src/main.rs"
 vm_test
@@ -251,7 +275,7 @@ before=$(cat "$ws")
 echo five > "$r/crates/ws/src/main.rs"
 export SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$T/old
 vm_test
-ran && [[ $(builds) == overlays && $(cat "$ws") == "$before" ]] || fail "the override: built '$(builds)'"
+ran && [[ $(builds) == mach-o && $(cat "$ws") == "$before" ]] || fail "the override: built '$(builds)'"
 [[ $(grep -c '^\*\*\* NOT THE CURRENT TREE: the compositor is ' "$T/out") == 2 ]] || fail 'vm-test does not say it before and after the run'
 said 'BINARIES NOT THE CURRENT TREE' && ! said 'BINARIES CURRENT' || fail 'the runner does not say that the compositor is another one'
 grep -q "^NOT THE CURRENT TREE: the compositor is $T/old" "$vm/logs/binaries.txt" || fail 'the log directory does not name the other compositor'

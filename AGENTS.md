@@ -47,9 +47,9 @@ Guidance for coding agents working on Sugarplum.
 - [`flake.nix`](flake.nix) — Nix dev shell (`nix develop`, macOS keeps Apple's clang/`ar`/`otool`) and the Linux `sugarplum-windowserver` package; `.envrc` runs `use flake`.
 - [`crates/layer-readback/`](crates/layer-readback/src/lib.rs), inserted into every app (they run on Apple's SkyLight), interposes only the symbols in [`interposed.txt`](crates/layer-readback/interposed.txt).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
-- [`compat/`](compat/build-overlays.sh) holds the small libraries (`src/`) and the stand-ins and shims (`shims/`) that get Big Sur's binaries running on Darling. The SDDM session's files are in [`session/`](session/sugarplum-session.sh), and the test programs in `harness/probes/`.
+- [`compat/`](compat/README.md) holds the small libraries (`src/`) and the stand-ins and shims (`shims/`) that get Big Sur's binaries running on Darling. Nothing in it refers to a path outside it, because it will be its own repository. The SDDM session's files are in [`session/`](session/sugarplum-session.sh), and the test programs in `harness/probes/`.
 - [`iosurface_limits_probe.c`](harness/probes/iosurface_limits_probe.c) is a superseded limit override, kept for the archive.
-- **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/apple-lsd/`, `dist/darling/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/logs/`, `dist/*.tar.zst`, `__pycache__/`.
+- **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/mach-o/`, `dist/probes/`, `dist/apple-lsd/`, `dist/darling/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/logs/`, `dist/*.tar.zst`, `__pycache__/`.
 
 ## Build & Verification Workflows
 
@@ -61,15 +61,16 @@ Guidance for coding agents working on Sugarplum.
    ```
    - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, the Mach relay's `relay` test again as a native build (the run that counts leaked port names), `python3 scripts/check-cargo-manifests.py`, `python3 scripts/check-mig-docs.py`, `python3 scripts/check-md-links.py`, and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py`, `symbolize-frames.py` and `sugarplum-vm-input-latency.py`, and `test-relay-harness.sh`, `test-sddm-session.sh`, `test-readiness.sh`, `test-icons.sh`, `test-vm-forward.sh` and `test-vm-current.sh`; they need Bash 5), and `test-agent-lock.sh`.
 
-2. **Mach-O Overlays (run locally on macOS)**:
+2. **Mach-O Files (run locally on macOS)**:
    ```bash
-   bash compat/build-overlays.sh
+   just build-overlays
    cargo test --target x86_64-apple-darwin -p sugarplum-layer-readback -p sugarplum-sys
    ```
    - The tests run under Rosetta. If GNU binutils precedes Apple's tools in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`.
-   - `build-overlays.sh` compiles with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
+   - It runs one script for each part, and each writes its own directory: [`compat/build-overlays.sh`](compat/build-overlays.sh) and [`build-finder-compat.sh`](compat/shims/build-finder-compat.sh) (`dist/overlays/`), [`scripts/build-mach-o.sh`](scripts/build-mach-o.sh) (the readback library and the Mach relay, `dist/mach-o/`) and [`harness/probes/build.sh`](harness/probes/build.sh) (the test programs, `dist/probes/`). The other shims go with Apple's files, so only `just vm-stage` and `just vm-test` build them ([how](compat/README.md)).
+   - All compile with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
    - **Verify every rebuild**:
-     - `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` is **absent** (`otool -l`) in every library and program it builds; the script fails otherwise. Darling's pinned `dyld` fails on chained fixups.
+     - `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` is **absent** (`otool -l`) in every library and program they build; the scripts fail otherwise. Darling's pinned `dyld` fails on chained fixups.
      - Check the ABI of a symbol to interpose against Big Sur `dyld_shared_cache_x86_64` before implementing (return and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).
 
 3. **Smithay Nested Wayland Compositor (`sugarplum-windowserver`)**:

@@ -9,6 +9,8 @@ media/
 **/target/
 dist/windowserver/
 dist/overlays/
+dist/mach-o/
+dist/probes/
 dist/apple-lsd/
 dist/darling/
 dist/dyld-cache-probe

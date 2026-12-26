@@ -8,7 +8,7 @@
 // else on.
 //
 // Do not make it a general yes: CoreFoundation reads preference files directly only because sandbox_check refuses it
-// cfprefsd (docs/internals/app-startup.md).
+// cfprefsd (app-startup.md in the macOS internals notes).
 #include <bsm/libbsm.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -64,7 +64,7 @@ static int sugarplum_sandbox_check_by_audit_token(audit_token_t token, const cha
     return sandbox_check_by_audit_token(token, operation, type, first, second, third, fourth);
 }
 
-// compat/build-overlays.sh checks that there are two.
+// build-overlays.sh checks that there are two.
 __attribute__((used)) static const struct {
     const void *replacement;
     const void *replacee;

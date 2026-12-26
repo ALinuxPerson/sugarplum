@@ -1,20 +1,16 @@
 #!/bin/bash
-# Build the process manager artifacts from local Big Sur media into dist/apple-lsd/lsd. just vm-test and just vm-stage run it
-# when it is out of date and stage the result in stage/apple-lsd (harness/vm/vm-current.sh).
+# Build the process manager artifacts into OUT/lsd: our shims and RunningBoard stand-ins, next to launchservicesd from ROOT,
+# the extracted Big Sur files.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
-daemon=System/Library/CoreServices/launchservicesd
-root=media/20G1443/root
-# Earlier media extractions kept the daemon in the checkpoint 73 probe tree.
-if [[ ! -f $root/$daemon ]]; then root=media/lsd-probe/out/20G1443__MacOS; fi
-if [[ ! -f $root/$daemon ]]; then
-    root=media/20G1443/launchservices/20G1443__MacOS
-    if [[ ! -f $root/$daemon ]]; then harness/tools/extract-finder-icons.sh --launchservicesd; fi
-fi
-out=dist/apple-lsd/lsd
+[[ $# -eq 2 ]] || { echo "Usage: $0 ROOT OUT" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source-path=SCRIPTDIR source=../build-lib.sh
+. "$here/../build-lib.sh"
+root=$(compat_root "$1")
+out=$(compat_out "$2")/lsd
 rm -rf "$out"
 mkdir -p "$out"
-lipo "$root/$daemon" -thin x86_64 -output "$out/launchservicesd"
+lipo "$root/System/Library/CoreServices/launchservicesd" -thin x86_64 -output "$out/launchservicesd"
 echo "130d88446c9c62f549bb8ddea2bef13dd40402e80e1ffb5eea62f851ca562833  $out/launchservicesd" | shasum -a 256 -c -
 flags=(-arch x86_64 -mmacosx-version-min=11.0 "-Wl,-no_fixup_chains" -dynamiclib -Wall -Wextra -Werror)
 # The daemon links RunningBoard without importing symbols. Its real implementation
@@ -22,13 +18,10 @@ flags=(-arch x86_64 -mmacosx-version-min=11.0 "-Wl,-no_fixup_chains" -dynamiclib
 clang "${flags[@]}" -install_name /System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A/RunningBoard \
     -compatibility_version 1.0.0 -current_version 505.100.9 -x c /dev/null -o "$out/RunningBoard"
 clang "${flags[@]}" -fblocks -install_name /usr/local/libexec/libapple-lsd-shim.dylib \
-    compat/shims/apple-lsd-shim.c -lbsm -o "$out/libapple-lsd-shim.dylib"
+    "$here/apple-lsd-shim.c" -lbsm -o "$out/libapple-lsd-shim.dylib"
 clang "${flags[@]}" -install_name /usr/local/libexec/libapple-dock-prefs-shim.dylib \
-    compat/shims/apple-dock-prefs-shim.c -lbsm -o "$out/libapple-dock-prefs-shim.dylib"
+    "$here/apple-dock-prefs-shim.c" -lbsm -o "$out/libapple-dock-prefs-shim.dylib"
 clang -arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains -fblocks \
     -Wall -Wextra -Werror -framework Foundation -framework CoreFoundation \
-    compat/shims/sugarplum-runningboardd.m -o "$out/sugarplum-runningboardd"
-for file in "$out/RunningBoard" "$out/libapple-lsd-shim.dylib" "$out/libapple-dock-prefs-shim.dylib" "$out/sugarplum-runningboardd"; do
-    commands=$(otool -l "$file")
-    [[ $commands == *LC_DYLD_INFO_ONLY* && $commands != *LC_DYLD_CHAINED_FIXUPS* ]]
-done
+    "$here/sugarplum-runningboardd.m" -o "$out/sugarplum-runningboardd"
+compat_check_fixups "$out/RunningBoard" "$out/libapple-lsd-shim.dylib" "$out/libapple-dock-prefs-shim.dylib" "$out/sugarplum-runningboardd"

@@ -39,7 +39,8 @@ vm_darling_files=(usr/local/bin/darling usr/local/bin/darlingserver usr/local/li
     usr/local/libexec/darling/usr/lib/dyld usr/local/libexec/darling/usr/sbin/iokitd)
 
 # "name|toolchain|outputs|sources|command", from the repository root. The toolchain is `mac` (Apple's clang and SDK, and
-# rustc), `none`, or container images. A source that does not exist counts too: once it appears, the build is out of date.
+# rustc), `none`, or container images. A source that does not exist counts too: once it appears, the build is out of date. No
+# two builds may have an output in common, because each signs its own.
 vm_build_table() {
     local rust='crates Cargo.toml Cargo.lock .cargo rust-toolchain rust-toolchain.toml'
     local cross=sugarplum/cross-build:debian13
@@ -47,12 +48,14 @@ vm_build_table() {
         echo "windowserver|sugarplum/windowserver-build:debian13 $cross|dist/windowserver/sugarplum-windowserver|$rust scripts/build-windowserver.sh|bash scripts/build-windowserver.sh"
     fi
     cat <<EOF
-overlays|mac|dist/overlays/System dist/overlays/usr dist/overlays/probes dist/overlays/relay|$rust compat harness/probes|bash compat/build-overlays.sh
-finder|mac|dist/overlays/finder|compat harness/probes|compat/shims/build-finder-compat.sh
-apple-lsd|mac|dist/apple-lsd/lsd|compat/shims|compat/shims/build-apple-lsd.sh
-apple-lsd-list|mac|dist/apple-lsd/list|compat/shims|compat/shims/build-apple-lsd-list.sh
-apple-db|mac|dist/apple-lsd/db|compat/shims|compat/shims/build-apple-db.sh
-apple-icons|mac|dist/apple-lsd/icons|compat/shims|compat/shims/build-apple-icons.sh
+mach-o|mac|dist/mach-o/libsugarplum-layer-readback.dylib dist/mach-o/sugarplum-mach-relay|$rust scripts/build-mach-o.sh|scripts/build-mach-o.sh dist/mach-o
+overlays|mac|dist/overlays/System dist/overlays/usr|compat/src compat/build-lib.sh compat/build-overlays.sh|compat/build-overlays.sh dist/overlays
+finder|mac|dist/overlays/finder|compat/src compat/build-lib.sh compat/shims/build-finder-compat.sh|compat/shims/build-finder-compat.sh dist/overlays
+apple-lsd|mac|dist/apple-lsd/lsd|compat/shims compat/build-lib.sh harness/tools/launchservicesd-root.sh|root=\$(harness/tools/launchservicesd-root.sh) && compat/shims/build-apple-lsd.sh "\$root" dist/apple-lsd
+apple-lsd-list|mac|dist/apple-lsd/list|compat/shims compat/build-lib.sh|compat/shims/build-apple-lsd-list.sh dist/apple-lsd
+apple-db|mac|dist/apple-lsd/db|compat/shims compat/build-lib.sh|compat/shims/build-apple-db.sh media/lsd-probe/out/20G1443__MacOS dist/apple-lsd
+apple-icons|mac|dist/apple-lsd/icons|compat/shims compat/build-lib.sh|compat/shims/build-apple-icons.sh media/icons/out/20G1443__MacOS dist/apple-lsd
+probes|mac|dist/probes/memory-entry-probe dist/probes/skylight-client-probe dist/probes/freadlink-probe dist/probes/finder-services-probe|harness/probes|harness/probes/build.sh dist/probes
 dyld-cache-probe|$cross|dist/dyld-cache-probe|patches/dyld scripts/build-dyld-probe.sh|scripts/build-dyld-probe.sh --force
 darling|none|dist/darling|dist/$vm_darling.tar.zst|rm -rf dist/darling && mkdir dist/darling && tar --zstd --no-same-permissions -xf dist/$vm_darling.tar.zst -C dist/darling ${vm_darling_files[*]}
 EOF
@@ -165,10 +168,11 @@ vm_file_table() {
     for f in $(find $o/System $o/usr -type f ! -name .DS_Store | LC_ALL=C sort); do
         echo "$f|$stage/bootstrap/overlays/${f#"$o"/}|$(vm_file_mode "$f")"
     done
+    echo "dist/mach-o/libsugarplum-layer-readback.dylib|$stage/bootstrap/overlays/usr/lib/libsugarplum-layer-readback.dylib|755"
     echo "$o/finder/libsystem_eligibility.dylib|$stage/bootstrap/finder-overlay/libsystem_eligibility.dylib|755"
-    for f in finder/freadlink-probe finder/finder-services-probe finder/libfinder-page-trace.dylib probes/memory-entry-probe \
-        probes/skylight-client-probe relay/sugarplum-mach-relay usr/lib/libaqua-app-metadata-test.dylib; do
-        echo "$o/$f|$stage/${f##*/}|755"
+    for f in $o/finder/libfinder-page-trace.dylib $o/usr/lib/libaqua-app-metadata-test.dylib dist/mach-o/sugarplum-mach-relay \
+        dist/probes/{memory-entry-probe,skylight-client-probe,freadlink-probe,finder-services-probe}; do
+        echo "$f|$stage/${f##*/}|755"
     done
     for f in dist/apple-lsd/lsd/* dist/apple-lsd/list/* dist/apple-lsd/db/* dist/apple-lsd/icons/*; do
         echo "$f|$stage/apple-lsd/${f##*/}|$(vm_file_mode "$f")"

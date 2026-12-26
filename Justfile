@@ -46,9 +46,12 @@ test-linux:
 build-darling *args:
     bash scripts/cross-build-darling.sh "$@"
 
-# Build and check the Big Sur compatibility overlays on macOS
+# Build and check the overlay libraries, the readback library, the Mach relay and the test programs on macOS (the builds that need no Apple files)
 build-overlays:
-    bash compat/build-overlays.sh
+    bash compat/build-overlays.sh dist/overlays
+    bash compat/shims/build-finder-compat.sh dist/overlays
+    bash scripts/build-mach-o.sh dist/mach-o
+    bash harness/probes/build.sh dist/probes
 
 # Extract Big Sur media with --media PKG or --ota-zip ZIP
 extract-media +args:

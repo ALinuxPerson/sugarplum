@@ -843,8 +843,11 @@ mod tests {
 
     #[test]
     fn the_socket_accepts_and_answers() {
-        let path =
-            std::env::temp_dir().join(format!("sugarplum-ipc-test-{}.sock", std::process::id()));
+        // In `/tmp` whatever `TMPDIR` is: a socket's path is limited to about 100 bytes, and `TMPDIR` can be long.
+        let path = PathBuf::from(format!(
+            "/tmp/sugarplum-ipc-test-{}.sock",
+            std::process::id()
+        ));
         let mut ipc = IpcServer::bind(&path).expect("bind");
         let mut harness = Harness::new();
         let poller = ipc.readiness_fd().unwrap();

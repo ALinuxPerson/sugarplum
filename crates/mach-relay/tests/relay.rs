@@ -26,6 +26,7 @@ fn main() {}
 mod imp {
     use std::io::{Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::PathBuf;
     use std::process::{Command, ExitCode, Stdio};
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
     use std::sync::mpsc::{Receiver, Sender, channel};
@@ -582,8 +583,11 @@ mod imp {
             std::env::temp_dir().join(format!("sugarplum-relay-test-{}.log", std::process::id()));
         let _guard = sugarplum_logging::init(&log).map_err(|e| e.to_string())?;
         let name = format!("org.sugarplum.relay-test.{}", std::process::id());
-        let socket =
-            std::env::temp_dir().join(format!("sugarplum-relay-test-{}.sock", std::process::id()));
+        // In `/tmp` whatever `TMPDIR` is: a socket's path is limited to about 100 bytes, and `TMPDIR` can be long.
+        let socket = PathBuf::from(format!(
+            "/tmp/sugarplum-relay-test-{}.sock",
+            std::process::id()
+        ));
         let compositor = start_compositor(&socket)?;
 
         let service = ReceiveRight::allocate().map_err(|e| e.to_string())?;

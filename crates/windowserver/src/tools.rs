@@ -214,8 +214,9 @@ mod tests {
     /// What `tool` makes of a server that answers its request with `answer` and closes, and the request.
     fn asked(tool: impl FnOnce(&str) -> Tool, answer: &[u8]) -> (Outcome, ClientMessage) {
         static NUMBER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "sugarplum-tools-test-{}-{}.sock",
+        // In `/tmp` whatever `TMPDIR` is: a socket's path is limited to about 100 bytes, and `TMPDIR` can be long.
+        let path = PathBuf::from(format!(
+            "/tmp/sugarplum-tools-test-{}-{}.sock",
             std::process::id(),
             NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
@@ -309,8 +310,8 @@ mod tests {
         assert_eq!(unreadable.exit, Exit::NoAnswer);
 
         // The listener takes the connection and nobody serves it.
-        let path = std::env::temp_dir().join(format!(
-            "sugarplum-tools-test-{}-silent.sock",
+        let path = PathBuf::from(format!(
+            "/tmp/sugarplum-tools-test-{}-silent.sock",
             std::process::id()
         ));
         let _listener = UnixListener::bind(&path).unwrap();

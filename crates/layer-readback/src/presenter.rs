@@ -439,6 +439,17 @@ mod tests {
         TAKE_TURNS.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// A new directory for a test's socket. It is in `/tmp` whatever `TMPDIR` is, because a socket's path is limited to
+    /// about 100 bytes and `TMPDIR` can be long.
+    fn socket_dir(name: &str) -> PathBuf {
+        let dir = PathBuf::from(format!(
+            "/tmp/sugarplum-presenter-{name}-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
     /// A compositor stand-in: a listener on a socket in a directory of its own.
     struct Fake {
         dir: PathBuf,
@@ -448,12 +459,7 @@ mod tests {
     impl Fake {
         fn new() -> Self {
             static NUMBER: AtomicU32 = AtomicU32::new(0);
-            let dir = std::env::temp_dir().join(format!(
-                "sugarplum-presenter-{}-{}",
-                std::process::id(),
-                NUMBER.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir_all(&dir).unwrap();
+            let dir = socket_dir(&NUMBER.fetch_add(1, Ordering::Relaxed).to_string());
             let listener = UnixListener::bind(dir.join("windowserver.sock")).unwrap();
             listener.set_nonblocking(true).unwrap();
             Self { dir, listener }
@@ -856,9 +862,7 @@ mod tests {
     #[test]
     fn a_missing_compositor_never_blocks_the_caller_and_the_presenter_connects_when_it_appears() {
         let _turn = turn();
-        let dir =
-            std::env::temp_dir().join(format!("sugarplum-presenter-late-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = socket_dir("late");
         let path = dir.join("windowserver.sock");
         let running = Running::new(path.clone());
         // Every call the tick makes returns at once, however often and with nobody to talk to.
@@ -1056,9 +1060,7 @@ mod tests {
         let _turn = turn();
         let events = Arc::new(Mutex::new(Vec::new()));
         let dispatch = tracing::Dispatch::new(Events(Arc::clone(&events)));
-        let dir =
-            std::env::temp_dir().join(format!("sugarplum-presenter-log-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = socket_dir("log");
         let path = dir.join("windowserver.sock");
         let running = Running::with_log(path.clone(), &dispatch);
         // About five attempts with nobody there.

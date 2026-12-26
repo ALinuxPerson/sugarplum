@@ -4,7 +4,7 @@ use sugarplum_models::{ConnectionId, Pid};
 use sugarplum_skylight_protocol::menu_bar::SetMenuBars;
 use sugarplum_skylight_protocol::window::done;
 
-use crate::skylight::request::{Answer, reply};
+use crate::skylight::helpers::{Answer, reply};
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {

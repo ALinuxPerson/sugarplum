@@ -10,90 +10,12 @@ use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::{MigError, error_reply};
 use sugarplum_skylight_protocol::request::{self, Call, Rejection};
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage, routine_by_id};
-use sugarplum_skylight_protocol::session::{InitialEnableOfDisplayUpdates, StatusReply};
-use sugarplum_skylight_protocol::window::{WordsReply, WordsRoutine};
+use sugarplum_skylight_protocol::routine::{RequestMessage, routine_by_id};
+use sugarplum_skylight_protocol::session::InitialEnableOfDisplayUpdates;
 
-use crate::skylight::{backing, connection, handshake, session, spaces, status_bar, window};
+use crate::skylight::helpers::{Answer, Outcome, done, reply};
+use crate::skylight::{handshake, session};
 use crate::{Backings, Outgoing, WindowServer};
-
-/// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
-/// carries.
-pub(crate) type Answer = Result<Option<Vec<u8>>, MigError>;
-
-/// How a routine was answered, for the log line the exploratory run reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
-#[display(rename_all = "lowercase")]
-pub(crate) enum Outcome {
-    /// From the server's own state, or by an action on it.
-    Answered,
-    /// Kept on the connection, to drive events later.
-    Stored,
-    /// A stand-in: the content is not known yet.
-    Provisional,
-    /// Not written yet.
-    Unhandled,
-}
-
-impl Outcome {
-    const fn of(call: &Call) -> Self {
-        match call {
-            Call::GetSessionPort(_)
-            | Call::GetCoreGraphicsServerVersion(_)
-            | Call::NewConnectionPort(_)
-            | Call::ConnectionGetPidAndVersion(_)
-            | Call::SetFrontProcess(_)
-            | Call::GetAppearanceTheme(_)
-            | Call::GetSystemUIHasRTLDirection(_)
-            | Call::ServerMightHaveAcceleration(_)
-            | Call::GetSpaceManagementMode(_)
-            | Call::GetDockRectWithReason(_)
-            | Call::GetWindowServerTimebase(_)
-            | Call::GetDebugOptions(_)
-            | Call::GetDisplaySystemState(_)
-            | Call::GetMenuBarAutohideEnabled(_)
-            | Call::EventAppUnresponsiveStatus(_)
-            | Call::InitialEnableOfDisplayUpdates(_) => Self::Answered,
-            Call::SetProcessNotifyInterests(_)
-            | Call::SetConnectionNotifyInterests(_)
-            | Call::SetNotifications(_)
-            | Call::SetGestureEventSubmask(_)
-            | Call::EnableWindowModificationNotifications(_)
-            | Call::EnableOcclusionNotifications(_)
-            | Call::CreateApplication(_)
-            | Call::SetUniversalOwner(_)
-            | Call::SetDockRectWithReason(_)
-            | Call::Surface(_) => Self::Stored,
-            Call::GetEventShmem(_)
-            | Call::GetDisplayShmem(_)
-            | Call::GetRealtimeDisplayInfoShmem(_)
-            | Call::SessionDeathWatchPort(_)
-            | Call::GetDevices(_) => Self::Provisional,
-            Call::Window(call) => window::outcome(call),
-            Call::Connection(call) => connection::outcome(call),
-            Call::Spaces(call) => spaces::outcome(call),
-            Call::Backing(call) => backing::outcome(call),
-            Call::PostBroadcastNotification(_) => Self::Answered,
-            Call::StatusBar(call) => status_bar::outcome(call),
-            Call::Unhandled(_) => Self::Unhandled,
-        }
-    }
-}
-
-/// The answer that carries a reply.
-pub(crate) const fn reply(bytes: Vec<u8>) -> Answer {
-    Ok(Some(bytes))
-}
-
-/// The answer of a routine whose reply is a success status and `N` words.
-pub(crate) fn words<R: WordsRoutine, const N: usize>(words: [u32; N]) -> Answer {
-    reply(ReplyMessage::encode(&WordsReply::<R, N>::new(words)))
-}
-
-/// The reply of a routine that returns only a status, success.
-pub(crate) fn done<R: RequestMessage>() -> Answer {
-    Ok(Some(ReplyMessage::encode(&StatusReply::<R>::success())))
-}
 
 impl<B: Backings> WindowServer<B> {
     /// Handle a Mach request the relay forwarded on `client`'s socket. `payload` holds the message and its

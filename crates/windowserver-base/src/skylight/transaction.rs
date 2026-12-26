@@ -5,7 +5,7 @@ use sugarplum_skylight_protocol::transaction::{Operation, OperationList, Transac
 use sugarplum_skylight_protocol::window::done;
 
 use crate::limits::MAX_OPERATIONS;
-use crate::skylight::request::{Answer, reply};
+use crate::skylight::helpers::{Answer, reply};
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {

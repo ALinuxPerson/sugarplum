@@ -1,5 +1,7 @@
 //! Apple's routines about Spaces, answered from the session's Spaces model and its windows.
 
+pub(super) mod helpers;
+
 use euclid::Box2D;
 use sugarplum_models::{
     ConnectionId, DisplayUuid, Pid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel,
@@ -24,31 +26,8 @@ use sugarplum_skylight_protocol::spaces::{
 use sugarplum_skylight_protocol::window::done;
 
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
-use crate::skylight::request::{Answer, Outcome, reply};
+use crate::skylight::helpers::{Answer, reply};
 use crate::{Backings, SpaceRecord, Window, WindowServer};
-
-pub(crate) const fn outcome(call: &SpaceCall) -> Outcome {
-    match call {
-        SpaceCall::Name(_)
-        | SpaceCall::Type(_)
-        | SpaceCall::ManagedShape(_)
-        | SpaceCall::Current(_)
-        | SpaceCall::Windows(_)
-        | SpaceCall::MenuBarBounds(_)
-        | SpaceCall::Create(_)
-        | SpaceCall::Destroy(_)
-        | SpaceCall::ManagedDisplays(_)
-        | SpaceCall::MenuBarDisplay(_) => Outcome::Answered,
-        SpaceCall::RoleWindow(_)
-        | SpaceCall::Show(_)
-        | SpaceCall::AddWindows(_)
-        | SpaceCall::Preferences(_)
-        | SpaceCall::NotificationConnection(_) => Outcome::Stored,
-        SpaceCall::AllowsWindow(_)
-        | SpaceCall::ActiveMenuBarDisplay(_)
-        | SpaceCall::ReassociateWindows(_) => Outcome::Provisional,
-    }
-}
 
 impl<B: Backings> WindowServer<B> {
     pub(crate) fn space_call(
@@ -145,57 +124,17 @@ impl<B: Backings> WindowServer<B> {
         })
     }
 
-    /// `SpaceCreate`. Only a Space of the sender's connection is made: no client has asked for any other.
-    fn create_space(&mut self, client: ConnectionId, request: &SpaceCreate) -> Vec<u8> {
-        let NewSpace {
-            kind,
-            identifier,
-            pids,
-        } = request.new_space();
-        let held = self.connection_spaces(client);
-        let allowed = request.options.contains(SpaceCreateOptions::CONNECTION)
-            && held < MAX_SPACES_PER_CONNECTION
-            && identifier.len() <= MAX_PROPERTY_BYTES;
-        let space = match kind {
-            NewSpaceType::Known(kind) if allowed => {
-                self.create_connection_space(client, kind, identifier)
-            }
-            _ => None,
-        };
-        let Some(space) = space else {
-            peer_warn!(
-                self,
-                client,
-                "SpaceCreate refused",
-                cid = client.0,
-                ?kind,
-                options = ?request.options,
-                held,
-                "SpaceCreate refused: over a limit, or a kind of Space this server does not make"
-            );
-            return status_reply(SpaceCreate::ID, ReturnCode::CG_FAILURE);
-        };
-        tracing::debug!(
-            space = space.0,
-            ?pids,
-            "nothing is done for the processes a Space is for"
-        );
-        ReplyMessage::encode(&SpaceCreateReply { space })
-    }
-
-    /// `CopyManagedDisplaySpaces`: the one display, which is always the main one.
-    fn managed_display_spaces(&self) -> Vec<u8> {
-        let display = self.managed_display();
-        let managed = |space: &SpaceRecord| ManagedSpace {
-            id: space.id,
-            kind: space.kind,
-            // The first user Space has none, and nothing asks for a connection's.
-            uuid: None,
-        };
-        let spaces: Vec<_> = display.spaces.iter().map(managed).collect();
-        ReplyMessage::encode(&ArrayReply::<CopyManagedDisplaySpaces>::new(
-            managed_displays(DisplayUuid::MAIN, managed(&display.current), &spaces),
-        ))
+    /// `ManagedDisplayCurrentSpaceAllowsWindow`. Provisional for a window with tag bit 42, for which Apple's server has rules
+    /// that are not read: a user Space allows every other one.
+    fn space_allows_window(&self, request: ManagedDisplayCurrentSpaceAllowsWindow) -> Vec<u8> {
+        let id = ManagedDisplayCurrentSpaceAllowsWindow::ID;
+        if self.find_window(request.wid).is_none() {
+            return status_reply(id, ReturnCode::CG_ILLEGAL_ARGUMENT);
+        }
+        if self.current_space(request.display).is_none() {
+            return status_reply(id, ReturnCode::CG_FAILURE);
+        }
+        bool_reply::<ManagedDisplayCurrentSpaceAllowsWindow>(true)
     }
 
     /// `ManagedDisplaySetRoleWindow`. The status is 0 for a request that changes nothing too, as on Big Sur.
@@ -217,19 +156,6 @@ impl<B: Backings> WindowServer<B> {
             "role window"
         );
         done::<ManagedDisplaySetRoleWindow>()
-    }
-
-    /// `ManagedDisplayCurrentSpaceAllowsWindow`. Provisional for a window with tag bit 42, for which Apple's server has rules
-    /// that are not read: a user Space allows every other one.
-    fn space_allows_window(&self, request: ManagedDisplayCurrentSpaceAllowsWindow) -> Vec<u8> {
-        let id = ManagedDisplayCurrentSpaceAllowsWindow::ID;
-        if self.find_window(request.wid).is_none() {
-            return status_reply(id, ReturnCode::CG_ILLEGAL_ARGUMENT);
-        }
-        if self.current_space(request.display).is_none() {
-            return status_reply(id, ReturnCode::CG_FAILURE);
-        }
-        bool_reply::<ManagedDisplayCurrentSpaceAllowsWindow>(true)
     }
 
     /// `CopyWindowsWithOptionsAndTags`: the windows of the Spaces that exist among those asked about, front to back.
@@ -302,5 +228,58 @@ impl<B: Backings> WindowServer<B> {
             .flat_map(|win| win.wid().0.to_le_bytes())
             .collect();
         array_reply::<CopyWindowsWithOptionsAndTags>(ids)
+    }
+
+    /// `SpaceCreate`. Only a Space of the sender's connection is made: no client has asked for any other.
+    fn create_space(&mut self, client: ConnectionId, request: &SpaceCreate) -> Vec<u8> {
+        let NewSpace {
+            kind,
+            identifier,
+            pids,
+        } = request.new_space();
+        let held = self.connection_spaces(client);
+        let allowed = request.options.contains(SpaceCreateOptions::CONNECTION)
+            && held < MAX_SPACES_PER_CONNECTION
+            && identifier.len() <= MAX_PROPERTY_BYTES;
+        let space = match kind {
+            NewSpaceType::Known(kind) if allowed => {
+                self.create_connection_space(client, kind, identifier)
+            }
+            _ => None,
+        };
+        let Some(space) = space else {
+            peer_warn!(
+                self,
+                client,
+                "SpaceCreate refused",
+                cid = client.0,
+                ?kind,
+                options = ?request.options,
+                held,
+                "SpaceCreate refused: over a limit, or a kind of Space this server does not make"
+            );
+            return status_reply(SpaceCreate::ID, ReturnCode::CG_FAILURE);
+        };
+        tracing::debug!(
+            space = space.0,
+            ?pids,
+            "nothing is done for the processes a Space is for"
+        );
+        ReplyMessage::encode(&SpaceCreateReply { space })
+    }
+
+    /// `CopyManagedDisplaySpaces`: the one display, which is always the main one.
+    fn managed_display_spaces(&self) -> Vec<u8> {
+        let display = self.managed_display();
+        let managed = |space: &SpaceRecord| ManagedSpace {
+            id: space.id,
+            kind: space.kind,
+            // The first user Space has none, and nothing asks for a connection's.
+            uuid: None,
+        };
+        let spaces: Vec<_> = display.spaces.iter().map(managed).collect();
+        ReplyMessage::encode(&ArrayReply::<CopyManagedDisplaySpaces>::new(
+            managed_displays(DisplayUuid::MAIN, managed(&display.current), &spaces),
+        ))
     }
 }

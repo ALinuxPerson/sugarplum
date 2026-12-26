@@ -8,7 +8,7 @@ use sugarplum_skylight_protocol::handshake::{
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::routine::ReplyMessage;
 
-use crate::skylight::request::{Answer, reply};
+use crate::skylight::helpers::{Answer, reply};
 use crate::{AppConnection, Backings, WindowServer};
 
 impl<B: Backings> WindowServer<B> {

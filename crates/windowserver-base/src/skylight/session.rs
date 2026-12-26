@@ -4,6 +4,7 @@
 //! What the server tells of the display, and the seeds of its configuration, are in `display_state`.
 
 mod display_state;
+mod helpers;
 
 use sugarplum_models::{
     AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
@@ -27,13 +28,11 @@ use sugarplum_skylight_protocol::session::{
     SetProcessNotifyInterests, SetUniversalOwner, Word,
 };
 
-use crate::skylight::request::{Answer, done, reply};
+use crate::skylight::helpers::{Answer, done, reply};
+use crate::skylight::session::helpers::{PARAM_ERR, PROC_NOT_FOUND};
 use crate::{Application, Backings, DockPlace, Outgoing, WindowServer};
 
 pub(crate) use display_state::system_state;
-
-const PROC_NOT_FOUND: ReturnCode = ReturnCode::PROC_NOT_FOUND;
-const PARAM_ERR: ReturnCode = ReturnCode::PARAM_ERR;
 
 impl<B: Backings> WindowServer<B> {
     /// `SetProcessNotifyInterests`: kept on the connection. They count for every connection of the process.
@@ -118,41 +117,6 @@ impl<B: Backings> WindowServer<B> {
         ))
     }
 
-    /// `GetDockRectWithReason`.
-    pub(crate) fn dock_rect(&self) -> Answer {
-        let DockPlace {
-            rect,
-            reason,
-            orientation,
-        } = self.dock_place();
-        reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
-            rect,
-            reason,
-            orientation,
-        }))
-    }
-
-    /// `SetDockRectWithReason`: kept until the connection closes. As on Big Sur, any client may say where the Dock is.
-    pub(crate) fn set_dock_rect(
-        &mut self,
-        client: ConnectionId,
-        set: SetDockRectWithReason,
-    ) -> Answer {
-        let SetDockRectWithReason {
-            rect,
-            reason,
-            orientation,
-        } = set;
-        tracing::info!(cid = client.0, ?rect, ?reason, ?orientation, "Dock place");
-        let place = DockPlace {
-            rect,
-            reason,
-            orientation,
-        };
-        self.set_dock_place(client, place);
-        done::<SetDockRectWithReason>()
-    }
-
     /// `SetNotifications`: change the notification word of the sender's own application.
     pub(crate) fn set_notifications(
         &mut self,
@@ -179,95 +143,6 @@ impl<B: Backings> WindowServer<B> {
             status: ReturnCode::SUCCESS,
             word: app.notifications,
         }))
-    }
-
-    /// `GetDisplaySystemState`. The client sends the seed of the state it has cached. Equal to ours: nothing changed, an
-    /// empty array. Otherwise the state of the session's display.
-    pub(crate) fn display_state(&mut self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
-        let config = self.display();
-        let seeds = self.display_description.seeds(config);
-        let full = ask.seed != seeds.state;
-        tracing::debug!(
-            "display system state pid={} cached_seed={} seed={} answer={}",
-            pid.0,
-            ask.seed,
-            seeds.state,
-            if full { "full" } else { "unchanged" }
-        );
-        let state = if full {
-            display_state::system_state(config, seeds).encode()
-        } else {
-            Vec::new()
-        };
-        reply(ReplyMessage::encode(
-            &ArrayReply::<GetDisplaySystemState>::new(state),
-        ))
-    }
-
-    /// `EventAppUnresponsiveStatus`: every app that is connected takes its events, as far as this server knows. Status 1001
-    /// for a process that has registered no application.
-    pub(crate) fn unresponsive_status(&self, ask: EventAppUnresponsiveStatus) -> Answer {
-        reply(if self.connections.application(ask.psn).is_some() {
-            ReplyMessage::encode(&EventAppUnresponsiveStatusReply::default())
-        } else {
-            let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
-            status_reply(EventAppUnresponsiveStatus::ID, code)
-        })
-    }
-
-    /// `PostBroadcastNotification`: a notification for every connection, the sender's too. Only the universal owner may post
-    /// one, of the kinds that are for clients.
-    pub(crate) fn broadcast(
-        &mut self,
-        client: ConnectionId,
-        post: PostBroadcastNotification,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let PostBroadcastNotification { kind, payload } = post;
-        if !(self.is_universal_owner(client) && NotifyKind::BROADCASTS.contains(&kind)) {
-            peer_warn!(
-                self,
-                client,
-                "broadcast refused",
-                cid = client.0,
-                kind = kind.0,
-                "PostBroadcastNotification refused: not the universal owner, or a kind that is not for clients"
-            );
-            return reply(status_reply(
-                PostBroadcastNotification::ID,
-                ReturnCode::CG_FAILURE,
-            ));
-        }
-        let sequence = self.session.next_notification();
-        tracing::debug!(
-            cid = client.0,
-            kind = kind.0,
-            bytes = payload.len(),
-            "broadcast"
-        );
-        let notification = NotificationRecord {
-            kind,
-            sequence,
-            payload,
-        };
-        self.queue_notification(&notification, &mut fx.deliveries);
-        done::<PostBroadcastNotification>()
-    }
-
-    /// `SetUniversalOwner`. Apple's server also wants an entitlement, which this one cannot see. Being the universal owner
-    /// lets a connection broadcast; on Big Sur it lets it change every window too.
-    pub(crate) fn set_universal_owner(&mut self, client: ConnectionId) -> Answer {
-        if !self.claim_universal_owner(client) {
-            peer_warn!(
-                self,
-                client,
-                "second universal owner",
-                cid = client.0,
-                "SetUniversalOwner refused: another connection is the universal owner"
-            );
-            return reply(status_reply(SetUniversalOwner::ID, ReturnCode::CG_FAILURE));
-        }
-        done::<SetUniversalOwner>()
     }
 
     /// Record the application a client registers. The stub refuses a pid that is not the connection's.
@@ -329,11 +204,130 @@ impl<B: Backings> WindowServer<B> {
         self.tell_clients(fx);
         done::<SetFrontProcess>()
     }
-}
 
-/// `GetMenuBarAutohideEnabled`: the bar never hides.
-pub(crate) fn menu_bar_autohide() -> Answer {
-    reply(bool_reply::<GetMenuBarAutohideEnabled>(false))
+    /// `GetDockRectWithReason`.
+    pub(crate) fn dock_rect(&self) -> Answer {
+        let DockPlace {
+            rect,
+            reason,
+            orientation,
+        } = self.dock_place();
+        reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
+            rect,
+            reason,
+            orientation,
+        }))
+    }
+
+    /// `GetDisplaySystemState`. The client sends the seed of the state it has cached. Equal to ours: nothing changed, an
+    /// empty array. Otherwise the state of the session's display.
+    pub(crate) fn display_state(&mut self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
+        let config = self.display();
+        let seeds = self.display_description.seeds(config);
+        let full = ask.seed != seeds.state;
+        tracing::debug!(
+            "display system state pid={} cached_seed={} seed={} answer={}",
+            pid.0,
+            ask.seed,
+            seeds.state,
+            if full { "full" } else { "unchanged" }
+        );
+        let state = if full {
+            display_state::system_state(config, seeds).encode()
+        } else {
+            Vec::new()
+        };
+        reply(ReplyMessage::encode(
+            &ArrayReply::<GetDisplaySystemState>::new(state),
+        ))
+    }
+
+    /// `SetUniversalOwner`. Apple's server also wants an entitlement, which this one cannot see. Being the universal owner
+    /// lets a connection broadcast; on Big Sur it lets it change every window too.
+    pub(crate) fn set_universal_owner(&mut self, client: ConnectionId) -> Answer {
+        if !self.claim_universal_owner(client) {
+            peer_warn!(
+                self,
+                client,
+                "second universal owner",
+                cid = client.0,
+                "SetUniversalOwner refused: another connection is the universal owner"
+            );
+            return reply(status_reply(SetUniversalOwner::ID, ReturnCode::CG_FAILURE));
+        }
+        done::<SetUniversalOwner>()
+    }
+
+    /// `EventAppUnresponsiveStatus`: every app that is connected takes its events, as far as this server knows. Status 1001
+    /// for a process that has registered no application.
+    pub(crate) fn unresponsive_status(&self, ask: EventAppUnresponsiveStatus) -> Answer {
+        reply(if self.connections.application(ask.psn).is_some() {
+            ReplyMessage::encode(&EventAppUnresponsiveStatusReply::default())
+        } else {
+            let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
+            status_reply(EventAppUnresponsiveStatus::ID, code)
+        })
+    }
+
+    /// `SetDockRectWithReason`: kept until the connection closes. As on Big Sur, any client may say where the Dock is.
+    pub(crate) fn set_dock_rect(
+        &mut self,
+        client: ConnectionId,
+        set: SetDockRectWithReason,
+    ) -> Answer {
+        let SetDockRectWithReason {
+            rect,
+            reason,
+            orientation,
+        } = set;
+        tracing::info!(cid = client.0, ?rect, ?reason, ?orientation, "Dock place");
+        let place = DockPlace {
+            rect,
+            reason,
+            orientation,
+        };
+        self.set_dock_place(client, place);
+        done::<SetDockRectWithReason>()
+    }
+
+    /// `PostBroadcastNotification`: a notification for every connection, the sender's too. Only the universal owner may post
+    /// one, of the kinds that are for clients.
+    pub(crate) fn broadcast(
+        &mut self,
+        client: ConnectionId,
+        post: PostBroadcastNotification,
+        fx: &mut Outgoing,
+    ) -> Answer {
+        let PostBroadcastNotification { kind, payload } = post;
+        if !(self.is_universal_owner(client) && NotifyKind::BROADCASTS.contains(&kind)) {
+            peer_warn!(
+                self,
+                client,
+                "broadcast refused",
+                cid = client.0,
+                kind = kind.0,
+                "PostBroadcastNotification refused: not the universal owner, or a kind that is not for clients"
+            );
+            return reply(status_reply(
+                PostBroadcastNotification::ID,
+                ReturnCode::CG_FAILURE,
+            ));
+        }
+        let sequence = self.session.next_notification();
+        tracing::debug!(
+            cid = client.0,
+            kind = kind.0,
+            bytes = payload.len(),
+            "broadcast"
+        );
+        let notification = NotificationRecord {
+            kind,
+            sequence,
+            payload,
+        };
+        self.queue_notification(&notification, &mut fx.deliveries);
+        done::<PostBroadcastNotification>()
+    }
 }
 
 /// `GetSpaceManagementMode`: the mode is 1 in every recording.
@@ -391,6 +385,11 @@ pub(crate) fn devices() -> Answer {
     reply(ReplyMessage::encode(&ArrayReply::<GetDevices>::new(
         RECORDED_DEVICES,
     )))
+}
+
+/// `GetMenuBarAutohideEnabled`: the bar never hides.
+pub(crate) fn menu_bar_autohide() -> Answer {
+    reply(bool_reply::<GetMenuBarAutohideEnabled>(false))
 }
 
 #[cfg(test)]

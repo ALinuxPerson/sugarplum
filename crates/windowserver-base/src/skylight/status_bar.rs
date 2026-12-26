@@ -1,8 +1,9 @@
-//! Apple's routines about the menu bar and its status items, and what the app of an item is told of it.
+//! Apple's routines about the menu bar and its status items.
 
-use sugarplum_models::{AppearanceTheme, ConnectionId, DisplayUuid, ReturnCode, WindowId};
+pub(super) mod helpers;
+
+use sugarplum_models::{AppearanceTheme, DisplayUuid, ReturnCode, WindowId};
 use sugarplum_skylight_protocol::connection::bool_reply;
-use sugarplum_skylight_protocol::connection::event_stream::NotificationRecord;
 use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::ArrayReply;
@@ -12,15 +13,8 @@ use sugarplum_skylight_protocol::status_bar::{
     status_bar_metrics,
 };
 
-use crate::skylight::request::{Answer, Outcome, reply};
-use crate::{Backings, Outgoing, WindowKey, WindowServer};
-
-pub(crate) const fn outcome(call: &StatusBarCall) -> Outcome {
-    match call {
-        StatusBarCall::PreferredPosition(_) | StatusBarCall::UsesRtlLayout(_) => Outcome::Answered,
-        StatusBarCall::MenuBarExists(_) | StatusBarCall::Metrics(_) => Outcome::Provisional,
-    }
-}
+use crate::skylight::helpers::{Answer, reply};
+use crate::{Backings, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     pub(crate) fn status_bar_call(&self, call: &StatusBarCall) -> Answer {
@@ -70,19 +64,5 @@ impl<B: Backings> WindowServer<B> {
                 })
             },
         )
-    }
-
-    /// The menu bar has room for a status item now, or no more: tell the connection that owns it, if it is one of Apple's
-    /// SkyLight.
-    pub(crate) fn status_item_shown(
-        &mut self,
-        (pid, wid): WindowKey,
-        owner: ConnectionId,
-        shown: bool,
-        fx: &mut Outgoing,
-    ) {
-        let sequence = self.session.next_notification();
-        let notification = NotificationRecord::status_item(wid, shown, sequence);
-        self.queue_notification_for(owner, pid, notification, &mut fx.deliveries);
     }
 }

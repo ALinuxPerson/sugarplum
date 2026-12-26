@@ -1,18 +1,16 @@
 //! Apple's routines that order and find windows. They end in the functions that the pointer uses too, so there is one order
 //! and one answer to which window is at a point.
 
-use sugarplum_models::{
-    ConnectionId, DesktopPoint, OrderMode, OrderPlace, Pid, ReturnCode, WindowId,
-};
+use sugarplum_models::{ConnectionId, OrderMode, OrderPlace, Pid, ReturnCode, WindowId};
 use sugarplum_skylight_protocol::connection::array_reply;
 use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::{
-    AddWindowToWindowOrderingGroup, FindWindow, FindWindowReply, FoundWindow, OrderWindow,
+    AddWindowToWindowOrderingGroup, FindWindow, FindWindowReply, OrderWindow,
     WindowRoutingRecordsForScreenLocation, done, routing_records,
 };
 
-use crate::skylight::request::{Answer, reply};
+use crate::skylight::helpers::{Answer, reply};
 use crate::{Backings, HitStart, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
@@ -50,17 +48,6 @@ impl<B: Backings> WindowServer<B> {
         reply(status_reply(OrderWindow::ID, status))
     }
 
-    /// `AddWindowToWindowOrderingGroup`. A parent of another connection and one that is attached to the window itself are refused.
-    /// The client hears nothing of it: the message has no reply.
-    pub(crate) fn answer_add_to_ordering_group(
-        &mut self,
-        pid: Pid,
-        request: AddWindowToWindowOrderingGroup,
-    ) -> Answer {
-        self.add_to_ordering_group((pid, request.wid), request.parent, request.ordering);
-        reply(done::<AddWindowToWindowOrderingGroup>())
-    }
-
     /// `FindWindow`: the front window at a point, or the menu bar. The two flags are not understood and not acted on.
     pub(crate) fn find_window_at(&self, request: FindWindow) -> Answer {
         let start = match (request.start, request.relation) {
@@ -95,14 +82,14 @@ impl<B: Backings> WindowServer<B> {
         )
     }
 
-    /// The window at a point that input finds, as the two routines answer it.
-    fn found_window(&self, point: DesktopPoint, start: HitStart) -> Option<FoundWindow> {
-        let hit = self.hit_test(point, start)?;
-        Some(FoundWindow {
-            wid: hit.wid,
-            // Nobody owns the menu bar until an app is in front.
-            owner: hit.owner.unwrap_or(ConnectionId(0)),
-            point: hit.point,
-        })
+    /// `AddWindowToWindowOrderingGroup`. A parent of another connection and one that is attached to the window itself are refused.
+    /// The client hears nothing of it: the message has no reply.
+    pub(crate) fn answer_add_to_ordering_group(
+        &mut self,
+        pid: Pid,
+        request: AddWindowToWindowOrderingGroup,
+    ) -> Answer {
+        self.add_to_ordering_group((pid, request.wid), request.parent, request.ordering);
+        reply(done::<AddWindowToWindowOrderingGroup>())
     }
 }

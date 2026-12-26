@@ -9,11 +9,11 @@ use sugarplum_skylight_protocol::message::{MigError, status_reply};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::window::done;
 
-use super::refuse;
+use super::helpers::refuse;
 use crate::limits::{
     MAX_BLOB_BYTES, MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
 };
-use crate::skylight::request::{Answer, reply, words};
+use crate::skylight::helpers::{Answer, reply, words};
 use crate::structural_regions::StructuralRegion;
 use crate::{Backings, WindowServer};
 
@@ -141,22 +141,5 @@ impl<B: Backings> WindowServer<B> {
             "TrackingRegionSetForceConfig: not acted on"
         );
         status_reply(TrackingRegionSetForceConfig::ID, code)
-    }
-
-    /// Change a structural region the client added.
-    pub(crate) fn structural_change(
-        &mut self,
-        client: ConnectionId,
-        id: StructuralRegionId,
-        change: impl FnOnce(&mut StructuralRegion),
-    ) {
-        match self.structural.get_mut(&id) {
-            Some(region) if region.owner == client => change(region),
-            _ => tracing::debug!(
-                id = id.0,
-                cid = client.0,
-                "structural region change for no region of this connection"
-            ),
-        }
     }
 }

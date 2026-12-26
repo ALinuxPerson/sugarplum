@@ -4,6 +4,7 @@
 mod color_spaces;
 mod cursors;
 mod displays;
+pub(super) mod helpers;
 mod hot_keys;
 mod key_focus;
 mod structural_regions;
@@ -36,74 +37,11 @@ use crate::limits::{
     MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES, MAX_KEY_TABLE_BYTES,
     MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES,
 };
-use crate::skylight::request::{Answer, Outcome, reply, words};
+use crate::skylight::connection::helpers::refuse;
+use crate::skylight::helpers::{Answer, reply, words};
 use crate::{
     AppConnection, BackgroundRegion, Backings, Outgoing, ServiceRequest, Window, WindowServer,
 };
-
-pub(crate) const fn outcome(call: &ConnectionCall) -> Outcome {
-    use ConnectionCall as C;
-    match call {
-        C::OnScreenCount(_)
-        | C::WindowList(_)
-        | C::HotKeyEnabled(_)
-        | C::HotKeyRepresentation(_)
-        | C::HotKeyValue(_)
-        | C::HotKeyValues(_)
-        | C::RegisterColorSpace(_)
-        | C::SeedValid(_)
-        | C::KeyFocus(_)
-        | C::StealKeyFocus(_)
-        | C::ReleaseKeyFocus(_)
-        | C::PresetCount(_)
-        | C::ThermallyLimited(_)
-        | C::DisplayInfo(_)
-        | C::CursorRegistered(_)
-        | C::ObscureCursor(_)
-        | C::ColorSpace(_)
-        | C::GetProperty(_) => Outcome::Answered,
-        C::Coalesce(_)
-        | C::DisableUpdate(_)
-        | C::ReenableUpdate(_)
-        | C::HotKey(_)
-        | C::SetHotKeyEnabled(_)
-        | C::SetHotKey(_)
-        | C::RemoveHotKey(_)
-        | C::SetCursor(_)
-        | C::Spinning(_)
-        | C::SetProperty(_)
-        | C::ShowHide(_)
-        | C::CompleteService(_)
-        | C::Dequeue(_) => Outcome::Stored,
-        C::Spaces(_) | C::SpacesForWindows(_) | C::SessionDictionary(_) => Outcome::Answered,
-        C::EventStream(_) => Outcome::Answered,
-        C::EnsureSpace(_)
-        | C::InterruptMenuBar(_)
-        | C::DisplayService(_)
-        | C::DisplayDataPort(_)
-        | C::RefreshTiming(_)
-        | C::WaitCursor(_)
-        | C::ShowCursor(_)
-        | C::Accelerator(_)
-        | C::PressureConfiguration(_)
-        | C::TrackingForceConfig(_) => Outcome::Provisional,
-        C::ReserveRegions(_) | C::BackgroundMask(_) => Outcome::Answered,
-        C::AddRegion(_)
-        | C::RegionEventMask(_)
-        | C::RegionClipped(_)
-        | C::RegionShape(_)
-        | C::RemoveRegion(_)
-        | C::TrackingEnabled(_)
-        | C::KeyTable(_)
-        | C::AuxConnection(_)
-        | C::RegisterKey(_)
-        | C::HotKeyMode(_)
-        | C::EventCapture(_)
-        | C::RegisterCursor(_) => Outcome::Stored,
-        C::ExitKeyMode(_) => Outcome::Provisional,
-        C::CursorScale(_) => Outcome::Answered,
-    }
-}
 
 impl<B: Backings> WindowServer<B> {
     pub(crate) fn connection_call(
@@ -334,46 +272,6 @@ impl<B: Backings> WindowServer<B> {
         })
     }
 
-    /// `SetAuxConn`: another connection is part of the sender's application, such as Dock's second one.
-    fn set_aux_connection(&mut self, client: ConnectionId, request: SetAuxConn) -> Vec<u8> {
-        let refuse = |code| status_reply(SetAuxConn::ID, code);
-        let SetAuxConn { psn, cid } = request;
-        if self.connections.application(psn).is_none() {
-            return refuse(ReturnCode::PROC_NOT_FOUND);
-        }
-        if self.connections.app(client).and_then(AppConnection::psn) != Some(psn) {
-            return refuse(ReturnCode::CG_INVALID_CONNECTION);
-        }
-        let Some(aux) = self.connections.app_mut(cid) else {
-            return refuse(ReturnCode::CG_INVALID_CONNECTION);
-        };
-        if aux.psn().is_some_and(|other| other != psn) {
-            return refuse(ReturnCode::CG_INVALID_OPERATION);
-        }
-        aux.auxiliary_of = Some(psn);
-        done::<SetAuxConn>()
-    }
-
-    /// `SetEventCapture`: kept on the connection.
-    fn set_event_capture(&mut self, client: ConnectionId, request: SetEventCapture) -> Vec<u8> {
-        /// Apple's status while another connection has all events to itself.
-        const CAPTURED: ReturnCode = ReturnCode(1014);
-
-        let refuse = |code| status_reply(SetEventCapture::ID, code);
-        if request.wid != WindowId::NONE && self.find_window(request.wid).is_none() {
-            return refuse(ReturnCode::CG_ILLEGAL_ARGUMENT);
-        }
-        let capture = (!request.mask.is_empty()).then_some(request);
-        if capture.is_some() && self.connections.events_are_captured_from(client) {
-            return refuse(CAPTURED);
-        }
-        if let Some(app) = self.connections.app_mut(client) {
-            app.event_capture = capture;
-        }
-        tracing::debug!(cid = client.0, ?request, "event capture kept, not acted on");
-        done::<SetEventCapture>()
-    }
-
     /// `GetWindowListWithTags`: the windows, front to back, whose tags match.
     fn window_list_with_tags(&self, request: &GetWindowListWithTags) -> Answer {
         let (any_set, any_clear) = (request.any_set, request.any_clear);
@@ -483,22 +381,67 @@ impl<B: Backings> WindowServer<B> {
         reply(done::<SetBackgroundEventMaskAndShape>())
     }
 
-    /// The windows of the connection `cid`, or all of them for 0, that are ordered in or that are not, front to back.
-    fn windows_by_order(
-        &self,
-        cid: ConnectionId,
-        ordered_in: bool,
-    ) -> impl Iterator<Item = &Window> {
-        self.windows_front_to_back()
-            .into_iter()
-            .filter(move |win| cid == ConnectionId(0) || win.owner() == cid)
-            .filter(move |win| win.is_ordered_in() == ordered_in)
+    /// `SetAuxConn`: another connection is part of the sender's application, such as Dock's second one.
+    fn set_aux_connection(&mut self, client: ConnectionId, request: SetAuxConn) -> Vec<u8> {
+        let refuse = |code| status_reply(SetAuxConn::ID, code);
+        let SetAuxConn { psn, cid } = request;
+        if self.connections.application(psn).is_none() {
+            return refuse(ReturnCode::PROC_NOT_FOUND);
+        }
+        if self.connections.app(client).and_then(AppConnection::psn) != Some(psn) {
+            return refuse(ReturnCode::CG_INVALID_CONNECTION);
+        }
+        let Some(aux) = self.connections.app_mut(cid) else {
+            return refuse(ReturnCode::CG_INVALID_CONNECTION);
+        };
+        if aux.psn().is_some_and(|other| other != psn) {
+            return refuse(ReturnCode::CG_INVALID_OPERATION);
+        }
+        aux.auxiliary_of = Some(psn);
+        done::<SetAuxConn>()
+    }
+
+    /// `SetEventCapture`: kept on the connection.
+    fn set_event_capture(&mut self, client: ConnectionId, request: SetEventCapture) -> Vec<u8> {
+        /// Apple's status while another connection has all events to itself.
+        const CAPTURED: ReturnCode = ReturnCode(1014);
+
+        let refuse = |code| status_reply(SetEventCapture::ID, code);
+        if request.wid != WindowId::NONE && self.find_window(request.wid).is_none() {
+            return refuse(ReturnCode::CG_ILLEGAL_ARGUMENT);
+        }
+        let capture = (!request.mask.is_empty()).then_some(request);
+        if capture.is_some() && self.connections.events_are_captured_from(client) {
+            return refuse(CAPTURED);
+        }
+        if let Some(app) = self.connections.app_mut(client) {
+            app.event_capture = capture;
+        }
+        tracing::debug!(cid = client.0, ?request, "event capture kept, not acted on");
+        done::<SetEventCapture>()
     }
 }
 
-/// The answer to a request that is refused for a limit or an argument: the status reply `kCGErrorFailure`, nothing changed.
-fn refuse<R: RequestMessage>() -> Answer {
-    reply(status_reply(R::ID, ReturnCode::CG_FAILURE))
+/// `ReenableUpdateForConnectionSync`. The client's thread, the main thread of an app, waits until the semaphore it sent is
+/// signalled, or for a second. Apple's server signals once the re-enabled update has, as far as we can tell, been shown.
+/// Ours does not hold updates back, so there is nothing to wait for and the relay is told at once. Once updates are held
+/// back, this must move to after the frame that shows them.
+fn reenable_update(
+    app: &mut AppConnection,
+    client: ConnectionId,
+    request: ReenableUpdateForConnectionSync,
+    fx: &mut Outgoing,
+) -> Answer {
+    app.updates_disabled = app.updates_disabled.saturating_sub(1);
+    if request.semaphore != PortHandle::NULL {
+        fx.send(
+            client,
+            ServerMessage::MachSignal {
+                port: request.semaphore,
+            },
+        );
+    }
+    reply(done::<ReenableUpdateForConnectionSync>())
 }
 
 /// `DequeueHideOrShowServiceReq`: take the oldest show or hide request. Empty queue: the recordings only show a request
@@ -525,45 +468,6 @@ fn connection_property(
         .cloned()
         .unwrap_or_default();
     reply(array_reply::<GetConnectionProperty>(value))
-}
-
-/// `SetConnectionProperty`, on the sender's own connection.
-fn set_connection_property(
-    app: &mut AppConnection,
-    client: ConnectionId,
-    request: SetConnectionProperty,
-) -> Answer {
-    if request.cid != client
-        || request.plist.len() > MAX_CONNECTION_PROPERTY_BYTES
-        || (!app.properties.contains_key(&request.key)
-            && app.properties.len() >= MAX_CONNECTION_PROPERTIES)
-    {
-        return refuse::<SetConnectionProperty>();
-    }
-    app.properties.insert(request.key, request.plist);
-    reply(done::<SetConnectionProperty>())
-}
-
-/// `ReenableUpdateForConnectionSync`. The client's thread, the main thread of an app, waits until the semaphore it sent is
-/// signalled, or for a second. Apple's server signals once the re-enabled update has, as far as we can tell, been shown.
-/// Ours does not hold updates back, so there is nothing to wait for and the relay is told at once. Once updates are held
-/// back, this must move to after the frame that shows them.
-fn reenable_update(
-    app: &mut AppConnection,
-    client: ConnectionId,
-    request: ReenableUpdateForConnectionSync,
-    fx: &mut Outgoing,
-) -> Answer {
-    app.updates_disabled = app.updates_disabled.saturating_sub(1);
-    if request.semaphore != PortHandle::NULL {
-        fx.send(
-            client,
-            ServerMessage::MachSignal {
-                port: request.semaphore,
-            },
-        );
-    }
-    reply(done::<ReenableUpdateForConnectionSync>())
 }
 
 /// `GetPortStreamOutofline`. The client was woken for what is queued: hand it up to a reply's worth. It is woken again at
@@ -595,4 +499,21 @@ fn fetch_events(
         );
     }
     reply(array_reply::<GetPortStreamOutofline>(stream))
+}
+
+/// `SetConnectionProperty`, on the sender's own connection.
+fn set_connection_property(
+    app: &mut AppConnection,
+    client: ConnectionId,
+    request: SetConnectionProperty,
+) -> Answer {
+    if request.cid != client
+        || request.plist.len() > MAX_CONNECTION_PROPERTY_BYTES
+        || (!app.properties.contains_key(&request.key)
+            && app.properties.len() >= MAX_CONNECTION_PROPERTIES)
+    {
+        return refuse::<SetConnectionProperty>();
+    }
+    app.properties.insert(request.key, request.plist);
+    reply(done::<SetConnectionProperty>())
 }

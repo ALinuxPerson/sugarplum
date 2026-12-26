@@ -1,6 +1,6 @@
 //! What a client can ask about one display. The answers are of the display that `GetDisplaySystemState` describes.
 
-use sugarplum_models::{DisplayId, ReturnCode};
+use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::{
     CopyDisplayInfoDictionary, DisplayGetPresetCount, DisplayIsThermallyLimited,
     ServiceForDisplayNumber, ServiceForDisplayNumberReply, array_reply, bool_reply,
@@ -8,13 +8,24 @@ use sugarplum_skylight_protocol::connection::{
 };
 use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::session::display_state::DisplayRecord;
 use sugarplum_skylight_protocol::window::WordsReply;
 
-use crate::skylight::session::system_state;
+use super::helpers::unknown_display;
 use crate::{Backings, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
+    /// `ServiceForDisplayNumber`: there is no IOKit service behind the display.
+    pub(crate) fn display_service(&mut self, request: ServiceForDisplayNumber) -> Vec<u8> {
+        let refuse = |code| status_reply(ServiceForDisplayNumber::ID, code);
+        match self.display_record(request.display) {
+            None => refuse(ReturnCode::CG_RANGE_CHECK),
+            Some(display) if display.unit != request.unit => {
+                refuse(ReturnCode::CG_ILLEGAL_ARGUMENT)
+            }
+            Some(_) => ReplyMessage::encode(&ServiceForDisplayNumberReply {}),
+        }
+    }
+
     /// `DisplayGetPresetCount`: the display has no presets.
     pub(crate) fn display_preset_count(&mut self, request: DisplayGetPresetCount) -> Vec<u8> {
         self.display_record(request.display)
@@ -51,30 +62,4 @@ impl<B: Backings> WindowServer<B> {
             array_reply::<CopyDisplayInfoDictionary>,
         )
     }
-
-    /// `ServiceForDisplayNumber`: there is no IOKit service behind the display.
-    pub(crate) fn display_service(&mut self, request: ServiceForDisplayNumber) -> Vec<u8> {
-        let refuse = |code| status_reply(ServiceForDisplayNumber::ID, code);
-        match self.display_record(request.display) {
-            None => refuse(ReturnCode::CG_RANGE_CHECK),
-            Some(display) if display.unit != request.unit => {
-                refuse(ReturnCode::CG_ILLEGAL_ARGUMENT)
-            }
-            Some(_) => ReplyMessage::encode(&ServiceForDisplayNumberReply {}),
-        }
-    }
-
-    /// What `GetDisplaySystemState` says of a display, or `None` if there is no such one.
-    fn display_record(&mut self, id: DisplayId) -> Option<DisplayRecord> {
-        let config = self.display();
-        let seeds = self.display_description.seeds(config);
-        let displays = system_state(config, seeds).displays;
-        displays.into_iter().find(|display| display.id == id)
-    }
-}
-
-/// The answer for a display that does not exist: the status that the routines about a display's Spaces have for it. Which one
-/// Apple's server has is not known.
-fn unknown_display<R: RequestMessage>() -> Vec<u8> {
-    status_reply(R::ID, ReturnCode::CG_ILLEGAL_ARGUMENT)
 }

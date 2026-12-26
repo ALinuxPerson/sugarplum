@@ -488,7 +488,7 @@ fn a_published_frame_is_logged_in_the_line_the_harness_reads() {
     let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     // `harness/tests/test-relay-harness.sh` feeds this line to the runner's parser.
     let line = format!(
-        "DEBUG sugarplum_windowserver_base::skylight::backing: mach backing frame pid=100 wid={} size=10x4 rows=1..3 opaque_pixels=20",
+        "DEBUG sugarplum_windowserver_base::skylight::backing::helpers: mach backing frame pid=100 wid={} size=10x4 rows=1..3 opaque_pixels=20",
         wid.0
     );
     assert!(

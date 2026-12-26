@@ -15,10 +15,15 @@
 //! - `spaces`: the routines about Spaces.
 //! - `surface`: the surfaces of a window.
 //! - `backing`: the memory a client draws a window into.
+//!
+//! The file of a group holds the functions that match on a request and hand it to its handler, and the handlers. What these
+//! use is in the group's `helpers` module, with what is called when no request is being answered. What several groups use,
+//! such as the type of an answer, is in the `helpers` module next to them.
 
 mod backing;
 mod connection;
 mod handshake;
+mod helpers;
 mod menu_bar;
 pub(crate) mod request;
 mod session;

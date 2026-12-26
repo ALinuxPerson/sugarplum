@@ -9,10 +9,18 @@ use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::WordsReply;
 
 use crate::limits::MAX_COLOR_SPACE_BYTES;
-use crate::skylight::request::{Answer, reply};
+use crate::skylight::helpers::{Answer, reply};
 use crate::{Backings, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
+    /// The serialized color space for an identifier: a recorded or a registered one.
+    pub(crate) fn color_space(&self, id: ColorSpaceId) -> Answer {
+        match self.color_spaces.get(id) {
+            Some(color_space) => reply(array_reply::<CopyColorSpace>(color_space)),
+            None => Err(MigError::BadArguments),
+        }
+    }
+
     /// Register a color space and answer its identifier. An empty or unreadable property list, and one past the
     /// registry's limits, get status 1000.
     pub(crate) fn register_color_space(
@@ -46,14 +54,6 @@ impl<B: Backings> WindowServer<B> {
                 );
                 refused
             }
-        }
-    }
-
-    /// The serialized color space for an identifier: a recorded or a registered one.
-    pub(crate) fn color_space(&self, id: ColorSpaceId) -> Answer {
-        match self.color_spaces.get(id) {
-            Some(color_space) => reply(array_reply::<CopyColorSpace>(color_space)),
-            None => Err(MigError::BadArguments),
         }
     }
 }

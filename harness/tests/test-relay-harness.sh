@@ -329,7 +329,7 @@ LOG
 # The informational backing line counts the frames published for the Calculator pid's windows, nobody else's, and does not
 # change the verdict either.
 [[ $(backing) == 'APPLE_SKYLIGHT_BACKING app=calculator windows=0 frames=0 opaque=no' ]] || fail "no backing lines: $(backing)"
-frame() { echo "DEBUG sugarplum_windowserver_base::skylight::backing: mach backing frame pid=$1 wid=$2 size=1280x24 rows=0..24 opaque_pixels=$3"; }
+frame() { echo "DEBUG sugarplum_windowserver_base::skylight::backing::helpers: mach backing frame pid=$1 wid=$2 size=1280x24 rows=0..24 opaque_pixels=$3"; }
 { base_log; frame 200 101 0; frame 200 101 0; frame 2000 102 7; } > "$logs/windowserver.log"
 [[ $(backing) == 'APPLE_SKYLIGHT_BACKING app=calculator windows=1 frames=2 opaque=no' ]] || fail "transparent backing frames: $(backing)"
 { base_log; frame 200 101 0; frame 200 103 30720; frame 200 101 0; } > "$logs/windowserver.log"

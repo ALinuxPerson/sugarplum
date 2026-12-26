@@ -69,7 +69,6 @@ mod tests {
     use sugarplum_models::{DisplayId, DisplayUuid, SpaceMask};
 
     use super::*;
-    use crate::Outgoing;
     use crate::skylight::request::tests::server;
 
     /// A full-screen Space, which no app can ask for as its connection's own.
@@ -94,7 +93,7 @@ mod tests {
         ] {
             assert_eq!(server.current_space(named), current, "{named}");
         }
-        server.remove_connection(maker, &mut Outgoing::default());
+        let _ = server.disconnect(maker);
         assert_eq!(server.space_type(space), None);
         assert_eq!(server.spaces(all), [SpaceId::USER]);
     }

@@ -1,15 +1,12 @@
 //! The server: its state, what the compositor calls when a client connects, sends something or leaves and when there is
 //! input, and how what happened becomes messages.
 
-use rustc_hash::FxHashSet;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_keyboard::KeyTranslation;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
     Pid, RefreshRate, SpaceId, SpaceMask, SpaceType, StructuralRegionId, WindowId, WindowRole,
 };
-use sugarplum_skylight_protocol::connection::{ServiceRequestId, SessionUser};
-use sugarplum_skylight_protocol::transaction::Opcode;
+use sugarplum_skylight_protocol::connection::SessionUser;
 
 use crate::background::Background;
 use crate::color_spaces::ColorSpaces;
@@ -29,8 +26,7 @@ use crate::spaces::Spaces;
 use crate::status_items::StatusItems;
 use crate::structural_regions::{StructuralRegion, StructuralRegions};
 use crate::{
-    AppConnection, Backings, DockPlace, Event, Input, MenuBarView, Outgoing, Window, WindowKey,
-    tools,
+    AppConnection, Backings, Event, Input, MenuBarView, Outgoing, Window, WindowKey, tools,
 };
 
 /// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
@@ -75,18 +71,11 @@ pub struct WindowServer<B> {
     pub(crate) focus: Focus,
     pub(crate) menu_bars: MenuBars,
     pub(crate) status_items: StatusItems,
-    /// The connection that speaks for the whole session, which is Dock's ([`WindowServer::claim_universal_owner`]).
-    pub(crate) universal_owner: Option<ConnectionId>,
-    /// Where the Dock is, as the connection says that `set_dock_place` was last called for.
-    pub(crate) dock_place: Option<(ConnectionId, DockPlace)>,
     /// The latest time the caller gave the server: the timestamp of events that no input stamped, such as an app's activation.
     pub(crate) clock: HostTime,
-    /// The user the compositor runs as, which the session dictionary names (`CopySessionClientDictionary`). This crate does
-    /// no I/O: the compositor looks it up.
-    pub(crate) session_user: SessionUser,
     /// The memory objects that the relay owns.
     pub(crate) memory: Memory,
-    /// What the session's special clients have said about it.
+    /// The session's user, and what its special clients have said about it.
     pub(crate) session: SessionState,
     /// The display configuration clients were last told of, with the seeds they send back.
     pub(crate) display_description: DisplayDescription,
@@ -94,18 +83,12 @@ pub struct WindowServer<B> {
     pub(crate) color_spaces: ColorSpaces,
     /// The structural regions clients added, and the ids they reserved for them.
     pub(crate) structural_regions: StructuralRegions,
-    /// What keys type in the clients' events.
-    pub(crate) key_translation: KeyTranslation,
     /// The symbolic hot keys that are off, and the special keys that processes hold.
     pub(crate) hot_keys: HotKeys,
     /// The cursors clients registered, for the whole session.
     pub(crate) cursors: Cursors,
     /// What LaunchServices is told about the front app, through the relay.
     pub(crate) front_reports: FrontReports,
-    /// The next number for a show or hide request queued for an application.
-    pub(crate) next_service_request: ServiceRequestId,
-    /// The opcodes of transaction operations that were met and are not read, each logged once.
-    pub(crate) unread_opcodes: FxHashSet<Opcode>,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -125,21 +108,15 @@ impl<B: Backings> WindowServer<B> {
             focus: Focus::default(),
             menu_bars: MenuBars::default(),
             status_items: StatusItems::default(),
-            universal_owner: None,
-            dock_place: None,
             clock: HostTime::default(),
-            session_user,
             memory: Memory::default(),
-            session: SessionState::default(),
+            session: SessionState::new(session_user),
             display_description,
             color_spaces: ColorSpaces::default(),
             structural_regions: StructuralRegions::default(),
-            key_translation: KeyTranslation::default(),
             hot_keys: HotKeys::default(),
             cursors: Cursors::default(),
             front_reports: FrontReports::default(),
-            next_service_request: ServiceRequestId(1),
-            unread_opcodes: FxHashSet::default(),
         }
     }
 
@@ -197,17 +174,46 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
-    /// Remove a client and its windows.
+    /// Remove a client and everything that goes with it.
     pub fn disconnect(&mut self, client: ConnectionId) -> Outgoing {
         let mut fx = Outgoing::default();
         self.front_report_client_left(client, &mut fx.deliveries);
-        self.memory.forget(client);
+        // Every field is named, so that a new one does not compile until someone decides what a closed connection means for
+        // it.
+        let Self {
+            memory,
+            structural_regions,
+            hot_keys,
+            session,
+            spaces,
+            background,
+            // These also change what clients are told or what is drawn, so `front_report_client_left`,
+            // `client_backing_presenter_left` and `remove_connection` see to them.
+            front_reports: _,
+            connections: _,
+            focus: _,
+            menu_bars: _,
+            scene: _,
+            status_items: _,
+            backings: _,
+            // What these hold stays when a connection closes.
+            config: _,
+            pointer: _,
+            keyboard: _,
+            cursors: _,
+            display_description: _,
+            color_spaces: _,
+            clock: _,
+        } = self;
+        memory.forget(client);
+        structural_regions.forget_connection(client);
+        hot_keys.forget_connection(client);
+        session.forget(client);
+        spaces.forget_connection(client);
+        background.remove_client(client);
         if let Some(presenting) = self.connections.presents_for(client) {
             self.client_backing_presenter_left(presenting);
         }
-        self.structural_regions.forget_connection(client);
-        self.hot_keys.forget_connection(client);
-        self.session.forget(client);
         self.remove_connection(client, &mut fx);
         self.tell_clients(&mut fx);
         fx
@@ -352,12 +358,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// Make `client` the session's universal owner, until it disconnects. Returns whether it is: there is only one.
     pub(crate) fn claim_universal_owner(&mut self, client: ConnectionId) -> bool {
-        *self.universal_owner.get_or_insert(client) == client
+        self.session.claim_universal_owner(client)
     }
 
     /// Whether `client` is the session's universal owner, a connection that speaks for the whole session: Dock's.
     pub(crate) fn is_universal_owner(&self, client: ConnectionId) -> bool {
-        self.universal_owner == Some(client)
+        self.session.is_universal_owner(client)
     }
 
     /// Every window, on screen or not, front to back.
@@ -504,8 +510,13 @@ impl<B: Backings> WindowServer<B> {
     /// Move the fades to `now`. The first call after a fade began is when it
     /// starts, so a frame is drawn at the opacity it starts from first. Returns whether anything changed.
     pub fn tick(&mut self, now: HostTime) -> bool {
-        self.clock = self.clock.max(now);
+        self.advance_clock(now);
         self.scene.tick(now)
+    }
+
+    /// Move the clock to `now`, unless it is past that: it never goes back.
+    pub(crate) fn advance_clock(&mut self, now: HostTime) {
+        self.clock = self.clock.max(now);
     }
 
     /// The topmost window that can take the keyboard.
@@ -546,5 +557,109 @@ impl<B: Backings> WindowServer<B> {
     /// already.
     pub(crate) fn register(&mut self, client: ConnectionId, pid: Pid) -> bool {
         self.connections.register(client, pid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use euclid::{Rect, point2, size2};
+    use sugarplum_models::{
+        DesktopRect, DockOrientation, DockReason, EventMask, ProcessSerialNumber,
+    };
+    use sugarplum_skylight_protocol::connection::SpecialKey;
+    use sugarplum_skylight_protocol::formats::region::Region;
+    use sugarplum_skylight_protocol::shmem::GetEventShmem;
+
+    use super::*;
+    use crate::DockPlace;
+    use crate::skylight::request::tests::{new_client, send, sender, server};
+
+    const DOCK_PLACE: DockPlace = DockPlace {
+        rect: Rect::new(point2(40.0, 730.0), size2(1200.0, 70.0)),
+        reason: DockReason::NONE,
+        orientation: DockOrientation::Bottom,
+    };
+
+    #[test]
+    fn the_clock_is_at_the_latest_time_it_was_given() {
+        let mut server = server();
+        let _ = server.input(Input::ReleaseAll, HostTime::from_nanos(5));
+        let _ = server.tick(HostTime::from_nanos(4));
+        let _ = server.advance(HostTime::from_nanos(3));
+        let _ = server.input(Input::ReleaseAll, HostTime::from_nanos(2));
+        assert_eq!(server.clock, HostTime::from_nanos(5));
+        let _ = server.tick(HostTime::from_nanos(6));
+        assert_eq!(server.clock, HostTime::from_nanos(6));
+    }
+
+    /// A connection with something in each part that `disconnect` tells itself, and with a window and the front.
+    #[test]
+    fn a_connection_that_closes_leaves_nothing_behind() {
+        let mut server = server();
+        let client = new_client(&mut server, 30);
+        let pid = Pid(30);
+        let before = server.dock_place();
+        let mut fx = Outgoing::default();
+
+        let _ = send(&mut server, client, sender(30, 2), &GetEventShmem);
+        assert!(server.memory.scoreboard(client).is_some());
+        let id = server.structural_regions.reserve(client, 1).unwrap();
+        let region = StructuralRegion {
+            owner: client,
+            wid: WindowId::NONE,
+            kind: 1,
+            shape: Region::default(),
+            event_mask: EventMask::empty(),
+            clipped_by: WindowId::NONE,
+            enabled: false,
+        };
+        assert_eq!(server.structural_regions.insert(id, region), Ok(()));
+        let key = SpecialKey(1);
+        let [own, others] = [1, 2].map(|low| ProcessSerialNumber { high: 0, low });
+        let registered = server.hot_keys.register_special(key, own, client);
+        assert_eq!(registered, Ok(()));
+        assert!(server.claim_universal_owner(client));
+        server.set_dock_place(client, DOCK_PLACE);
+        assert_ne!(server.dock_place(), before);
+        let space = server.create_connection_space(client, SpaceType::System, String::new());
+        assert!(space.is_some());
+        server.set_background(client, EventMask::empty(), None, &mut fx);
+        assert!(server.background.shapes.contains_key(&client));
+        let bounds = DesktopRect::new(0, 0, 60, 24);
+        let wid = server.create_window(client, pid, bounds, &mut fx).unwrap();
+        server.activate(pid, &mut fx);
+        assert_eq!(server.active_pid(), Some(pid));
+
+        let _ = server.disconnect(client);
+        assert_eq!(server.memory.scoreboard(client), None);
+        assert_eq!(server.structural_regions().count(), 0);
+        assert!(!server.structural_regions.has_reserved(client, id));
+        let other = server.connect().unwrap();
+        let registered = server.hot_keys.register_special(key, others, other);
+        assert_eq!(registered, Ok(()));
+        assert!(!server.is_universal_owner(client));
+        assert_eq!(server.dock_place(), before);
+        assert_eq!(server.spaces(SpaceMask::ALL), [SpaceId::USER]);
+        assert!(server.background.shapes.is_empty());
+        assert!(server.find_window(wid).is_none());
+        assert_eq!(server.active_pid(), None);
+        assert!(!server.is_connected(pid));
+    }
+
+    /// No request gets this far without a process: these two are only served on the port of a connection that has one.
+    #[test]
+    fn a_connection_without_a_process_leaves_no_universal_owner_or_dock_place() {
+        let mut server = server();
+        let [socket, other] = [(); 2].map(|()| server.connect().unwrap());
+        let before = server.dock_place();
+        assert!(server.claim_universal_owner(socket));
+        server.set_dock_place(socket, DOCK_PLACE);
+        assert_eq!(server.pid_of(socket), None);
+        assert!(!server.claim_universal_owner(other));
+        assert_ne!(server.dock_place(), before);
+
+        let _ = server.disconnect(socket);
+        assert_eq!(server.dock_place(), before);
+        assert!(server.claim_universal_owner(other));
     }
 }

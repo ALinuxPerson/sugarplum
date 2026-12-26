@@ -3,7 +3,6 @@
 use sugarplum_models::{ConnectionId, PortHandle};
 use sugarplum_skylight_protocol::shmem::{CursorLocation, Page};
 
-use crate::memory::Scoreboard;
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
@@ -13,15 +12,14 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         fx: &mut Outgoing,
     ) -> Option<PortHandle> {
-        if let Some(scoreboard) = self.memory.scoreboards.get(&client) {
-            return Some(scoreboard.page);
+        if let Some(page) = self.memory.scoreboard(client) {
+            return Some(page);
         }
         let kind = Page::EventScoreboard;
         let cursor = CursorLocation(self.pointer_position());
         let page = self.new_memory(client, kind.size(), kind.access(), fx)?;
         self.write_cursor(client, page, cursor, fx);
-        let scoreboard = Scoreboard { page, cursor };
-        self.memory.scoreboards.insert(client, scoreboard);
+        self.memory.add_scoreboard(client, page, cursor);
         Some(page)
     }
 
@@ -47,13 +45,7 @@ impl<B: Backings> WindowServer<B> {
     /// fetches its events without a wakeup.
     pub(crate) fn write_cursor_location(&mut self, fx: &mut Outgoing) {
         let cursor = CursorLocation(self.pointer_position());
-        let mut moved = Vec::new();
-        for (&socket, scoreboard) in &mut self.memory.scoreboards {
-            if scoreboard.cursor != cursor {
-                scoreboard.cursor = cursor;
-                moved.push((socket, scoreboard.page));
-            }
-        }
+        let moved = self.memory.move_cursor(cursor);
         let after = std::mem::take(&mut fx.deliveries);
         for (socket, page) in moved {
             self.write_cursor(socket, page, cursor, fx);

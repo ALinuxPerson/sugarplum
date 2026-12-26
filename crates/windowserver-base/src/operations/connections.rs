@@ -1,19 +1,16 @@
-//! What goes with a connection when it closes.
+//! What goes with a connection when it closes and changes what clients are told or what is drawn.
 
 use sugarplum_models::ConnectionId;
 
 use crate::{Backings, Event, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
-    /// Remove a connection and its windows.
+    /// Remove a connection and, if it has a process, its windows, its menu bar and its hold on the keys. What else goes
+    /// with it is in [`WindowServer::disconnect`].
     pub(crate) fn remove_connection(&mut self, client: ConnectionId, fx: &mut Outgoing) {
         let Some(pid) = self.connections.disconnect(client) else {
             return;
         };
-        self.universal_owner.take_if(|owner| *owner == client);
-        self.dock_place.take_if(|(owner, _)| *owner == client);
-        self.spaces.forget_connection(client);
-        self.background.remove_client(client);
         self.key_focus_disconnected(client, fx);
         let bar_changed = self.menu_bars.disconnect(client);
         if bar_changed {

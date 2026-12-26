@@ -15,7 +15,7 @@ impl Handler for TransactionCommitAsync {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let list = OperationList::read(&self.list);
         if let Some(opcode) = list.unread_opcode
-            && cx.server.unread_opcodes.insert(opcode)
+            && cx.server.connections.first_unread(cx.client, opcode)
         {
             tracing::warn!(
                 pid = cx.pid.0,

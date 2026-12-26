@@ -54,6 +54,12 @@ pub(crate) struct Spaces {
     spaces: BTreeMap<SpaceId, Space>,
     /// The display's window of [`WindowRole::Desktop`], the only role there is.
     desktop_window: Option<WindowId>,
+    /// `SetNotificationConnectionForWorkspaces`: the connection that wants to hear of changes to Spaces, until it closes.
+    /// What it is to be sent is not known, so it is sent nothing.
+    spaces_listener: Option<ConnectionId>,
+    /// `SetPreferencesForWorkspaces`: whether activating an app is to switch to a Space with its windows, if a client said.
+    /// Nothing switches Spaces yet. It is the user's preference, so it stays when the connection that sent it closes.
+    switch_space_on_activation: Option<bool>,
 }
 
 impl Spaces {
@@ -70,7 +76,19 @@ impl Spaces {
             next_id: FIRST_CREATED_ID,
             spaces: BTreeMap::from([(SpaceId::USER, user)]),
             desktop_window: None,
+            spaces_listener: None,
+            switch_space_on_activation: None,
         }
+    }
+
+    /// Keep which connection wants to hear of changes to Spaces, in place of the one before.
+    pub const fn set_spaces_listener(&mut self, client: ConnectionId) {
+        self.spaces_listener = Some(client);
+    }
+
+    /// Keep whether activating an app is to switch to a Space with its windows.
+    pub const fn set_switch_space_on_activation(&mut self, switch: bool) {
+        self.switch_space_on_activation = Some(switch);
     }
 
     /// Whether a display is the managed one, which [`DisplayUuid::MAIN`] is too.
@@ -158,8 +176,9 @@ impl Spaces {
         self.spaces.values().filter(of_client).count()
     }
 
-    /// Destroy the Spaces of a connection that closed.
+    /// Destroy the Spaces of a connection that closed, and forget it if it is the one that wants to hear of changes.
     pub fn forget_connection(&mut self, client: ConnectionId) {
+        self.spaces_listener.take_if(|listener| *listener == client);
         self.spaces
             .retain(|_, space| space.maker.is_none_or(|(maker, _)| maker != client));
     }
@@ -364,6 +383,19 @@ mod tests {
         assert_eq!((model.maker(own), model.made_by(client)), (Some(pid), 1));
         model.forget_connection(client);
         assert_eq!(model.list(SpaceMask::ALL), [USER]);
+    }
+
+    #[test]
+    fn the_listener_goes_with_its_connection_and_the_preference_stays() {
+        let mut model = Spaces::default();
+        let listener = ConnectionId(9);
+        model.set_spaces_listener(listener);
+        model.set_switch_space_on_activation(false);
+        model.forget_connection(ConnectionId(8));
+        assert_eq!(model.spaces_listener, Some(listener));
+        model.forget_connection(listener);
+        assert_eq!(model.spaces_listener, None);
+        assert_eq!(model.switch_space_on_activation, Some(false));
     }
 
     #[test]

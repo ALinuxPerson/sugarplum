@@ -22,11 +22,11 @@ use sugarplum_skylight_protocol::connection::{
     GetRealtimeDisplayDataShmemPort, GetRealtimeDisplayDataShmemPortReply, GetWindowListWithTags,
     GetWindowListWithTagsReply, InterruptMenuBarReveal, IsCursorRegistered,
     IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS, ObscureCursor, ReenableUpdateForConnectionSync,
-    ServiceRequestId, SetAuxConn, SetBackgroundEventMaskAndShape, SetConnectionProperty,
-    SetEventCapture, SetGlobalHotKeyOperatingMode, SetKeyTranslationTable,
-    SetPressureConfigurationOverride, SetRegisteredCursor, ShowCursor,
-    StructuralRegionSetClippedByWindow, StructuralRegionSetEventMask, StructuralRegionSetShape,
-    TrackingRegionSetIsEnabled, session_dictionary,
+    SetAuxConn, SetBackgroundEventMaskAndShape, SetConnectionProperty, SetEventCapture,
+    SetGlobalHotKeyOperatingMode, SetKeyTranslationTable, SetPressureConfigurationOverride,
+    SetRegisteredCursor, ShowCursor, StructuralRegionSetClippedByWindow,
+    StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
+    session_dictionary,
 };
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::replies::{ArrayReply, WordsReply};
@@ -34,7 +34,7 @@ use sugarplum_skylight_protocol::shmem::Page;
 
 use crate::limits::{
     MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES, MAX_KEY_TABLE_BYTES,
-    MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES,
+    MAX_STREAM_REPLY_BYTES,
 };
 use crate::skylight::connection::helpers::space_ids;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
@@ -216,7 +216,7 @@ impl Handler for CopySessionClientDictionary {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(ArrayReply::new(session_dictionary(
             &self,
-            &cx.server.session_user,
+            cx.server.session.user(),
         )))
     }
 }
@@ -325,20 +325,16 @@ impl Handler for AppShowHideOp {
             }
         };
         let target = cx.server.connections.application(psn);
-        let target = target.and_then(|(target, _)| cx.server.connections.app_mut(target));
-        let Some(target) = target else {
+        let Some((target, _)) = target else {
             // Not a refusal: Big Sur answers 0 too for a process that does not exist.
             peer_warn!(cx.server, cx.client, "show or hide request for an unknown process", op = self.op, psn = %psn, "AppShowHideOp for an unknown process");
             return Ok(());
         };
-        if target.service_requests.len() >= MAX_SERVICE_REQUESTS_PER_TARGET {
+        let connections = &mut cx.server.connections;
+        if !connections.queue_service_request(target, op, psn) {
             let reason = Reason::ShowHideLimit { op: self.op, psn };
             return Err(reason.with(ReturnCode::PROC_NOT_FOUND));
         }
-        let id = cx.server.next_service_request;
-        cx.server.next_service_request = ServiceRequestId(id.0.wrapping_add(1));
-        let request = ServiceRequest { id, op, psn };
-        target.service_requests.push_back(request);
         Ok(())
     }
 }
@@ -461,7 +457,7 @@ impl Handler for SetKeyTranslationTable {
         if self.table.len() > MAX_KEY_TABLE_BYTES {
             return Err(Reason::Limit("key translation table bytes").with(ReturnCode::CG_FAILURE));
         }
-        if let Err(error) = cx.server.key_translation.set_table(&self.table) {
+        if let Err(error) = cx.server.keyboard.translation().set_table(&self.table) {
             peer_warn!(
                 cx.server,
                 cx.client,
@@ -476,7 +472,7 @@ impl Handler for SetKeyTranslationTable {
         // empty or unusable, so that it does not take an earlier one for the app's.
         tracing::debug!(
             pid = cx.pid.0,
-            letters = %cx.server.key_translation.top_row(),
+            letters = %cx.server.keyboard.translation().top_row(),
             "key translation layout"
         );
         Ok(())

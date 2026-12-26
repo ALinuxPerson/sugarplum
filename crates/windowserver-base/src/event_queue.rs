@@ -517,7 +517,10 @@ impl<B: Backings> WindowServer<B> {
                     } else {
                         EventType::KEY_UP
                     };
-                    (kind, self.key_translation.translate(&key, down, flags))
+                    (
+                        kind,
+                        self.keyboard.translation().translate(&key, down, flags),
+                    )
                 };
                 (recipient.key(kind, key.code, &characters, event), None)
             }

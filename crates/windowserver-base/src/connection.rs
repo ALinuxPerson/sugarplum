@@ -6,8 +6,11 @@ use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
 use sugarplum_models::{ConnectionId, MessageId, Pid, ProcessSerialNumber};
-use sugarplum_skylight_protocol::connection::EventCaptureOptions;
+use sugarplum_skylight_protocol::connection::{EventCaptureOptions, ServiceRequestId};
 use sugarplum_skylight_protocol::session::NotifyKind;
+use sugarplum_skylight_protocol::transaction::Opcode;
+
+use crate::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
 
 pub use app::{AppConnection, Application, ServiceRequest};
 
@@ -25,6 +28,8 @@ pub(crate) struct Connection {
     pub presents_for: Option<Pid>,
     /// Message ids of unhandled Mach routines already logged for it.
     unhandled: FxHashSet<MessageId>,
+    /// Opcodes of transaction operations that are not read, already logged for it.
+    unread: FxHashSet<Opcode>,
     /// The kinds of peer-triggered warning already logged for it.
     warned: FxHashSet<&'static str>,
 }
@@ -34,6 +39,8 @@ pub(crate) struct Connections {
     /// In connection order, which is ID order.
     by_id: BTreeMap<ConnectionId, Connection>,
     next: ConnectionId,
+    /// The next number for a show or hide request: they are counted across the session.
+    next_service_request: ServiceRequestId,
 }
 
 impl Default for Connections {
@@ -41,6 +48,7 @@ impl Default for Connections {
         Self {
             by_id: BTreeMap::new(),
             next: FIRST_CONNECTION,
+            next_service_request: ServiceRequestId(1),
         }
     }
 }
@@ -155,6 +163,27 @@ impl Connections {
             .any(|capture| capture.options.contains(EventCaptureOptions::EXCLUSIVE))
     }
 
+    /// Queue a show or hide request about the application `psn` on its connection `target`, with the next number. `false`,
+    /// which takes no number, if the queue is full or the connection is no app's.
+    pub fn queue_service_request(
+        &mut self,
+        target: ConnectionId,
+        op: u32,
+        psn: ProcessSerialNumber,
+    ) -> bool {
+        let id = self.next_service_request;
+        let Some(app) = self.app_mut(target) else {
+            return false;
+        };
+        if app.service_requests.len() >= MAX_SERVICE_REQUESTS_PER_TARGET {
+            return false;
+        }
+        app.service_requests
+            .push_back(ServiceRequest { id, op, psn });
+        self.next_service_request = ServiceRequestId(id.0.wrapping_add(1));
+        true
+    }
+
     /// The process that a connection presents for, if it is a presenter.
     pub fn presents_for(&self, id: ConnectionId) -> Option<Pid> {
         self.by_id.get(&id)?.presents_for
@@ -175,10 +204,67 @@ impl Connections {
             .is_none_or(|connection| connection.unhandled.insert(msgh_id))
     }
 
+    /// `true` the first time a connection sends a transaction operation with this opcode, which is not read.
+    pub fn first_unread(&mut self, id: ConnectionId, opcode: Opcode) -> bool {
+        self.by_id
+            .get_mut(&id)
+            .is_none_or(|connection| connection.unread.insert(opcode))
+    }
+
     /// `true` the first time a connection triggers a warning of this kind, so a peer cannot fill the log by repeating it.
     pub fn first_warning(&mut self, id: ConnectionId, kind: &'static str) -> bool {
         self.by_id
             .get_mut(&id)
             .is_none_or(|connection| connection.warned.insert(kind))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_models::PortHandle;
+
+    use super::*;
+
+    #[test]
+    fn an_operation_that_is_not_read_is_new_once_for_each_connection() {
+        let mut connections = Connections::default();
+        let [a, b] = [(); 2].map(|()| connections.connect().unwrap());
+        let mut first = |id, opcode| connections.first_unread(id, Opcode(opcode));
+        assert!(first(a, 0x50));
+        assert!(!first(a, 0x50));
+        assert!(first(a, 0x51));
+        assert!(first(b, 0x50));
+        assert!(!first(b, 0x50));
+    }
+
+    #[test]
+    fn show_and_hide_requests_are_counted_across_the_session() {
+        let mut connections = Connections::default();
+        let psn = ProcessSerialNumber { high: 0, low: 1 };
+        let apps = [(); 2].map(|()| {
+            let id = connections.connect().unwrap();
+            let app = AppConnection::new("com.apple.finder".into(), PortHandle::NULL);
+            connections.get_mut(id).unwrap().app = Some(app);
+            id
+        });
+        for app in apps {
+            assert!(connections.queue_service_request(app, 2, psn));
+        }
+        connections.next_service_request = ServiceRequestId(u32::MAX);
+        for app in apps {
+            assert!(connections.queue_service_request(app, 2, psn));
+        }
+        // One that is no app's takes no number.
+        let socket = connections.connect().unwrap();
+        assert!(!connections.queue_service_request(socket, 2, psn));
+        assert_eq!(connections.next_service_request, ServiceRequestId(1));
+        let numbers = apps.map(|app| {
+            let requests = &connections.app(app).unwrap().service_requests;
+            requests
+                .iter()
+                .map(|request| request.id.0)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(numbers, [vec![1, u32::MAX], vec![2, 0]]);
     }
 }

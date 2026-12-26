@@ -356,7 +356,7 @@ impl Handler for SetPreferencesForWorkspaces {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         if let Some(switch) = self.switches_on_activation() {
-            cx.server.session.switch_space_on_activation = Some(switch);
+            cx.server.spaces.set_switch_space_on_activation(switch);
         }
         Ok(())
     }
@@ -366,7 +366,7 @@ impl Handler for SetNotificationConnectionForWorkspaces {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server.session.spaces_listener = Some(self.cid);
+        cx.server.spaces.set_spaces_listener(self.cid);
         Ok(())
     }
 }

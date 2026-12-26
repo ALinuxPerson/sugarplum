@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use evdev::KeyCode;
 use rustc_hash::FxHashSet;
-use sugarplum_keyboard::Key;
+use sugarplum_keyboard::{Key, KeyTranslation};
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, HostTime, InputSnapshot,
     Modifiers, MouseButton, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
@@ -194,7 +194,7 @@ impl Press {
     }
 }
 
-/// Keyboard state, and the presses forwarded to apps.
+/// Keyboard state, what the keys type, and the presses forwarded to apps.
 pub(crate) struct Keyboard {
     /// Forwarded and not yet released, with where each went.
     held: BTreeMap<Press, Target>,
@@ -203,6 +203,8 @@ pub(crate) struct Keyboard {
     /// Keys kept from apps as hotkeys, whose release is kept too.
     swallowed: FxHashSet<XkbKeycode>,
     hotkeys: bool,
+    /// What keys type in the clients' events.
+    translation: KeyTranslation,
 }
 
 impl Keyboard {
@@ -213,7 +215,13 @@ impl Keyboard {
             caps_lock: false,
             swallowed: FxHashSet::default(),
             hotkeys,
+            translation: KeyTranslation::default(),
         }
+    }
+
+    /// What keys type in the clients' events. It is mutable for another layout, and because a key can leave a dead key pending.
+    pub const fn translation(&mut self) -> &mut KeyTranslation {
+        &mut self.translation
     }
 
     fn record(&mut self, press: Press, down: bool, target: Target) {
@@ -260,7 +268,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Route input that happened at `timestamp`.
     pub(crate) fn route_input(&mut self, input: Input, timestamp: HostTime) -> Outgoing {
-        self.clock = self.clock.max(timestamp);
+        self.advance_clock(timestamp);
         let mut fx = Outgoing::default();
         match input {
             Input::Motion(position) => {

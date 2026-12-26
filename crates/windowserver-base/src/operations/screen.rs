@@ -21,13 +21,14 @@ pub struct DockPlace {
 impl<B: Backings> WindowServer<B> {
     /// Keep where the Dock is, as `client` says it, until that client disconnects.
     pub(crate) const fn set_dock_place(&mut self, client: ConnectionId, place: DockPlace) {
-        self.dock_place = Some((client, place));
+        self.session.set_dock_place(client, place);
     }
 
     /// Where the Dock is: what a client said last, or else the visible pixels of its window.
     pub fn dock_place(&self) -> DockPlace {
-        self.dock_place
-            .map_or_else(|| self.visible_dock(), |(_, place)| place)
+        self.session
+            .dock_place()
+            .unwrap_or_else(|| self.visible_dock())
     }
 
     /// The rectangle of [`Self::dock_place`] in whole points.

@@ -28,11 +28,11 @@ pub(crate) struct BackingRead {
 }
 
 /// The scoreboard that one socket's clients map.
-pub(crate) struct Scoreboard {
+struct Scoreboard {
     /// The page.
-    pub page: PortHandle,
+    page: PortHandle,
     /// The pointer's position that was written to it last.
-    pub cursor: CursorLocation,
+    cursor: CursorLocation,
 }
 
 /// The relay's memory objects as WindowServer knows them.
@@ -45,7 +45,7 @@ pub(crate) struct Memory {
     pages: FxHashMap<(ConnectionId, Pid, Page), PortHandle>,
     /// The scoreboard made on each socket. Its processes share it, so it outlives them and goes with the socket: a relay asks
     /// for all of them on its control socket, so there is one for each relay.
-    pub(crate) scoreboards: BTreeMap<ConnectionId, Scoreboard>,
+    scoreboards: BTreeMap<ConnectionId, Scoreboard>,
     /// Reads asked for, which the relay has not answered yet, by the token that names each.
     reads: FxHashMap<(ConnectionId, Seq), BackingRead>,
     /// The latest token used.
@@ -62,6 +62,36 @@ impl Memory {
         self.scoreboards.remove(&client);
         self.reads.retain(|&(owner, _), _| owner != client);
         self.deferred.remove(&client);
+    }
+
+    /// The page of the scoreboard made on a socket.
+    pub fn scoreboard(&self, client: ConnectionId) -> Option<PortHandle> {
+        self.scoreboards
+            .get(&client)
+            .map(|scoreboard| scoreboard.page)
+    }
+
+    /// Keep the scoreboard made on a socket, which holds the pointer at `cursor`.
+    pub fn add_scoreboard(
+        &mut self,
+        client: ConnectionId,
+        page: PortHandle,
+        cursor: CursorLocation,
+    ) {
+        self.scoreboards.insert(client, Scoreboard { page, cursor });
+    }
+
+    /// Note that the pointer is at `cursor`. Returns the scoreboards that held another place, in connection order: the caller
+    /// writes to them.
+    pub fn move_cursor(&mut self, cursor: CursorLocation) -> Vec<(ConnectionId, PortHandle)> {
+        let mut moved = Vec::new();
+        for (&client, scoreboard) in &mut self.scoreboards {
+            if scoreboard.cursor != cursor {
+                scoreboard.cursor = cursor;
+                moved.push((client, scoreboard.page));
+            }
+        }
+        moved
     }
 
     /// How many reads a connection has not had answered.
@@ -221,5 +251,37 @@ impl<B: Backings> WindowServer<B> {
                 fx.send(key.0, ServerMessage::MachMemoryDestroy { handle });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_models::DesktopPoint;
+
+    use super::*;
+
+    #[test]
+    fn a_new_place_of_the_pointer_is_for_each_open_scoreboard_that_holds_another() {
+        let at = |x| CursorLocation(DesktopPoint::new(x, 0));
+        let [first, second, late] = [1, 2, 3].map(ConnectionId);
+        let page = |index| PortHandle::memory(index).unwrap();
+        let mut memory = Memory::default();
+        memory.add_scoreboard(second, page(1), at(5));
+        memory.add_scoreboard(first, page(0), at(5));
+        assert_eq!(memory.scoreboard(first), Some(page(0)));
+        assert_eq!(memory.scoreboard(late), None);
+        assert_eq!(memory.move_cursor(at(5)), []);
+        let both = [(first, page(0)), (second, page(1))];
+        assert_eq!(memory.move_cursor(at(6)), both);
+        assert_eq!(memory.move_cursor(at(6)), []);
+        // One that holds the new place already.
+        memory.add_scoreboard(late, page(2), at(7));
+        assert_eq!(memory.move_cursor(at(7)), both);
+        memory.forget(first);
+        assert_eq!(memory.scoreboard(first), None);
+        assert_eq!(
+            memory.move_cursor(at(8)),
+            [(second, page(1)), (late, page(2))]
+        );
     }
 }

@@ -67,7 +67,7 @@ impl<B: Backings> WindowServer<B> {
     /// Tell the server what time it is, which it needs for what it stamps and waits for between inputs. The effects are of
     /// a front app report that has taken too long.
     pub fn advance(&mut self, now: HostTime) -> Outgoing {
-        self.clock = self.clock.max(now);
+        self.advance_clock(now);
         let mut fx = Outgoing::default();
         if let Some(held) = &self.front_reports.held
             && self.clock.saturating_duration_since(held.since) >= FRONT_REPORT_TIMEOUT

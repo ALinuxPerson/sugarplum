@@ -703,7 +703,7 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
         );
         assert!(matches!(gone.message, ServerMessage::WindowGone { wid: gone } if gone == wid));
         let key = (app.pid, wid);
-        assert!(server.window(key).is_none() && server.mach_window(key).is_none());
+        assert!(server.window(key).is_none());
         assert_eq!(server.window_list().1, 0);
         assert_eq!(status(&call(&mut server, app, &end)), 0, "already gone");
     }

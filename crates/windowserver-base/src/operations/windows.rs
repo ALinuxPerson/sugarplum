@@ -158,10 +158,7 @@ impl<B: Backings> WindowServer<B> {
         let status = self.status_items.contains(key);
         let front = self.is_active_front(key);
         if let Some(win) = self.windows.remove(key) {
-            fx.events.push(Event::WindowReleased {
-                key,
-                owner: win.owner,
-            });
+            fx.events.push(Event::WindowReleased(Box::new(win)));
             self.spaces.forget_window(wid);
             self.backings.discard(key);
         }

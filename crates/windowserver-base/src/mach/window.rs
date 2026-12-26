@@ -2,10 +2,9 @@
 //!
 //! Each handler checks that the client may do what it asks and calls the method of
 //! [`WindowServer`](crate::WindowServer) that does it, or reads the window's state. What nothing acts on is
-//! stored beside the window ([`MachWindow`]) so a getter returns what was set.
+//! stored in the window's [`WindowAttributes`], so a getter returns what was set.
 
 mod ordering;
-mod state;
 
 use std::time::Duration;
 
@@ -39,12 +38,8 @@ use sugarplum_skylight_protocol::window::{
 use crate::mach::Outgoing;
 use crate::mach::limits::MAX_WINDOWS_PER_CONNECTION;
 use crate::mach::request::{Answer, Outcome, reply, words};
+use crate::window::{DEFAULT_COLOR_SPACE, WindowAttributes};
 use crate::{Backings, Window, WindowKey, WindowServer, WindowTransform};
-
-pub use state::MachWindow;
-pub(crate) use state::WindowState;
-
-use state::DEFAULT_COLOR_SPACE;
 
 pub(crate) const fn outcome(call: &WindowCall) -> Outcome {
     use WindowCall as W;
@@ -254,11 +249,11 @@ impl<B: Backings> WindowServer<B> {
             W::Create(request) => self.create_client_window(client, pid, request, fx),
             W::Shape(request) => self.shape_from_region(key, &request, fx),
             W::OpaqueShape(request) => {
-                self.set_on_window(key, |mach| mach.opaque_shape = request.shape);
+                self.set_on_window(key, |attributes| attributes.opaque_shape = request.shape);
                 reply(done::<SetWindowOpaqueShape>())
             }
             W::EventShape(request) => {
-                self.set_on_window(key, |mach| mach.event_shape = request.shape);
+                self.set_on_window(key, |attributes| attributes.event_shape = request.shape);
                 reply(done::<SetWindowEventShape>())
             }
             W::ShapeBounds(_) => {
@@ -332,7 +327,7 @@ impl<B: Backings> WindowServer<B> {
                 words::<GetWindowTags, _>([tags as u32, (tags >> 32) as u32])
             }
             W::SetEventMask(request) => {
-                self.set_on_window(key, |mach| mach.event_mask = request.mask);
+                self.set_on_window(key, |attributes| attributes.event_mask = request.mask);
                 reply(done::<SetWindowEventMask>())
             }
             W::SetResolution(SetWindowResolution { resolution, .. }) => {
@@ -361,20 +356,24 @@ impl<B: Backings> WindowServer<B> {
                 reply(bool_reply::<WindowIsOrderedIn>(ordered))
             }
             W::SetOneShot(request) => {
-                self.set_on_window(key, |mach| mach.one_shot = request.one_shot);
+                self.set_on_window(key, |attributes| attributes.one_shot = request.one_shot);
                 reply(done::<SetWindowIsOneShot>())
             }
             W::SetColorProfile(request) => {
-                self.set_on_window(key, |mach| mach.color_space = request.color_space);
+                self.set_on_window(key, |attributes| {
+                    attributes.color_space = request.color_space
+                });
                 reply(done::<SetWindowColorProfile>())
             }
             W::GetColorProfile(_) => {
-                let attributes = self.mach_window(key);
-                let space = attributes.map_or(DEFAULT_COLOR_SPACE, |mach| mach.color_space);
+                let win = self.window(key);
+                let space = win.map_or(DEFAULT_COLOR_SPACE, |win| win.attributes.color_space);
                 words::<GetWindowColorProfile, _>([space.0])
             }
             W::EnableOcclusion(request) => {
-                self.set_on_window(key, |mach| mach.occlusion_notifications = request.enable);
+                self.set_on_window(key, |attributes| {
+                    attributes.occlusion_notifications = request.enable
+                });
                 // False in 8 of 8: nothing says the window is occluded, and nothing is notified yet.
                 reply(bool_reply::<PackagesEnableWindowOcclusionNotifications>(
                     false,
@@ -412,46 +411,50 @@ impl<B: Backings> WindowServer<B> {
                 reply(done::<MoveWindowOnMatchingDisplayChangedSeed>())
             }
             W::ShadowParameters(r) => {
-                self.set_on_window(key, |mach| {
-                    mach.shadow_parameters = [r.w0, r.w1, r.w2, r.w3, r.w4, r.w5, r.w6];
+                self.set_on_window(key, |attributes| {
+                    attributes.shadow_parameters = [r.w0, r.w1, r.w2, r.w3, r.w4, r.w5, r.w6];
                 });
                 reply(done::<SetWindowShadowParametersWithStretch>())
             }
             W::ActiveShadow(request) => {
-                self.set_on_window(key, |mach| mach.active_shadow = request.active);
+                self.set_on_window(key, |attributes| attributes.active_shadow = request.active);
                 reply(done::<WindowSetActiveShadowLegacy>())
             }
             W::KeyAppearance(request) => {
-                self.set_on_window(key, |mach| mach.key_appearance = request.key);
+                self.set_on_window(key, |attributes| attributes.key_appearance = request.key);
                 reply(done::<SetWindowHasKeyAppearance>())
             }
             W::MainAppearance(request) => {
-                self.set_on_window(key, |mach| mach.main_appearance = request.main);
+                self.set_on_window(key, |attributes| attributes.main_appearance = request.main);
                 reply(done::<SetWindowHasMainAppearance>())
             }
             W::ShadowProperties(request) => {
-                self.set_on_window(key, |mach| mach.shadow_properties = request.plist);
+                self.set_on_window(key, |attributes| {
+                    attributes.shadow_properties = request.plist
+                });
                 reply(done::<WindowSetShadowProperties>())
             }
             W::CornerMask(request) => {
-                self.set_on_window(key, |mach| {
-                    mach.corner_mask = Some((request.parameters, request.mask))
+                self.set_on_window(key, |attributes| {
+                    attributes.corner_mask = Some((request.parameters, request.mask))
                 });
                 reply(done::<SetWindowCornerMask>())
             }
             W::TrustedForObscuring(request) => {
-                self.set_on_window(key, |mach| mach.trusted_for_obscuring = request.trusted);
+                self.set_on_window(key, |attributes| {
+                    attributes.trusted_for_obscuring = request.trusted
+                });
                 reply(done::<WindowSetTrustedForObscuring>())
             }
             W::SetRegion(request) => {
-                self.set_on_window(key, |mach| {
-                    mach.regions.insert(request.name, request.region);
+                self.set_on_window(key, |attributes| {
+                    attributes.regions.insert(request.name, request.region);
                 });
                 reply(done::<SetWindowRegionInline>())
             }
             W::DeleteRegion(request) => {
-                self.set_on_window(key, |mach| {
-                    mach.regions.remove(&request.name);
+                self.set_on_window(key, |attributes| {
+                    attributes.regions.remove(&request.name);
                 });
                 reply(done::<DeleteWindowRegion>())
             }
@@ -469,8 +472,8 @@ impl<B: Backings> WindowServer<B> {
                 reply(done::<DoDeferredOrdering>())
             }
             W::Constraints(r) => {
-                self.set_on_window(key, |mach| {
-                    mach.constraints = [
+                self.set_on_window(key, |attributes| {
+                    attributes.constraints = [
                         r.w0, r.w1, r.w2, r.w3, r.w4, r.w5, r.w6, r.w7, r.w8, r.w9, r.w10, r.w11,
                     ];
                 });
@@ -587,8 +590,8 @@ impl<B: Backings> WindowServer<B> {
         else {
             return Err(MigError::BadArguments);
         };
-        if let Some(kept) = self.window_state((pid, wid)) {
-            kept.state_page = Some(state);
+        if let Some(win) = self.windows.get_mut((pid, wid)) {
+            win.state_page = Some(state);
         }
         reply(ReplyMessage::encode(&CreateWindowReply {
             state,
@@ -646,8 +649,8 @@ impl<B: Backings> WindowServer<B> {
             }
             _ => {}
         }
-        self.set_on_window(key, |mach| {
-            mach.properties.insert(request.key, request.value);
+        self.set_on_window(key, |attributes| {
+            attributes.properties.insert(request.key, request.value);
         });
         reply(done::<SetWindowProperty>())
     }
@@ -672,8 +675,8 @@ impl<B: Backings> WindowServer<B> {
             "FadeDuration" => self.set_fade_duration(key, Duration::ZERO),
             _ => {}
         }
-        self.set_on_window(key, |mach| {
-            mach.properties.remove(&request.key);
+        self.set_on_window(key, |attributes| {
+            attributes.properties.remove(&request.key);
         });
         reply(done::<DeleteWindowProperty>())
     }
@@ -701,7 +704,7 @@ impl<B: Backings> WindowServer<B> {
         let region_bytes = |region: &sugarplum_skylight_protocol::formats::region::Region<
             sugarplum_models::WindowLocal,
         >| { region.encode().len() };
-        let mach = self.mach_window(key);
+        let set = self.window(key).map(|win| &win.attributes);
         match call {
             W::SetProperty(request) => {
                 let size = match &request.value {
@@ -709,13 +712,13 @@ impl<B: Backings> WindowServer<B> {
                     PropertyValue::String(text) => text.len(),
                     PropertyValue::Bool(_) | PropertyValue::Real(_) => 8,
                 };
-                let held = mach.map_or(0, |mach| mach.properties.len());
-                let new = mach.is_none_or(|mach| !mach.properties.contains_key(&request.key));
+                let held = set.map_or(0, |set| set.properties.len());
+                let new = set.is_none_or(|set| !set.properties.contains_key(&request.key));
                 let on_connection: usize = self
-                    .window_states
-                    .values()
-                    .filter(|state| state.owner == client)
-                    .map(|state| state.attributes.properties.len())
+                    .windows
+                    .iter()
+                    .filter(|win| win.owner() == client)
+                    .map(|win| win.attributes.properties.len())
                     .sum();
                 if size > MAX_PROPERTY_BYTES {
                     Some("property value bytes")
@@ -728,8 +731,8 @@ impl<B: Backings> WindowServer<B> {
                 }
             }
             W::SetRegion(request) => {
-                let new = mach.is_none_or(|mach| !mach.regions.contains_key(&request.name));
-                let held = mach.map_or(0, |mach| mach.regions.len());
+                let new = set.is_none_or(|set| !set.regions.contains_key(&request.name));
+                let held = set.map_or(0, |set| set.regions.len());
                 if region_bytes(&request.region) > MAX_BLOB_BYTES {
                     Some("region bytes")
                 } else if new && held >= MAX_NAMED_REGIONS_PER_WINDOW {
@@ -757,10 +760,10 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// Change what only Apple's SkyLight sets on a window.
-    fn set_on_window(&mut self, key: WindowKey, change: impl FnOnce(&mut MachWindow)) {
-        if let Some(state) = self.window_state(key) {
-            change(&mut state.attributes);
+    /// Store what a client set on a window.
+    fn set_on_window(&mut self, key: WindowKey, change: impl FnOnce(&mut WindowAttributes)) {
+        if let Some(win) = self.windows.get_mut(key) {
+            change(&mut win.attributes);
         }
     }
 }

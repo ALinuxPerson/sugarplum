@@ -30,57 +30,11 @@ use crate::mach::limits::{
 };
 use crate::mach::memory::BackingRead;
 use crate::mach::request::{Answer, Outcome};
+use crate::window::BackingGeneration;
 use crate::{Backings, Window, WindowKey, WindowServer};
 
 /// The size of an info page, and the unit a pixel object's size is rounded up to.
 const PAGE_SIZE: u32 = 0x1000;
-
-/// Which pixel size of a window's backing something is about: the first word of the info page, which the client compares with
-/// the one it cached.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct BackingGeneration(u32);
-
-impl BackingGeneration {
-    /// The first one: not 0, so that it differs from a client that has cached nothing.
-    const FIRST: Self = Self(1);
-
-    /// The one after this.
-    const fn next(self) -> Self {
-        Self(self.0.wrapping_add(1))
-    }
-
-    /// The word on the info page.
-    const fn to_bytes(self) -> [u8; 4] {
-        self.0.to_le_bytes()
-    }
-}
-
-/// What a window of Apple's client has for its backing.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ClientBacking {
-    /// The info page, once asked for.
-    info: Option<PortHandle>,
-    /// The pixel object, once asked for and until the pixel size changes. It always fits `size`.
-    pixels: Option<PortHandle>,
-    /// The pixel size `generation` is about, kept while either object was asked for.
-    size: PixelSize,
-    /// Changes whenever the pixel size does.
-    generation: BackingGeneration,
-    /// The process's readback library published a frame of this window, which wins over what the client flushes.
-    presented: bool,
-}
-
-impl Default for ClientBacking {
-    fn default() -> Self {
-        Self {
-            info: None,
-            pixels: None,
-            size: PixelSize::default(),
-            generation: BackingGeneration::FIRST,
-            presented: false,
-        }
-    }
-}
 
 pub(crate) const fn outcome(call: &BackingCall) -> Outcome {
     match call {
@@ -154,11 +108,19 @@ impl<B: Backings> WindowServer<B> {
         self.window(key).filter(|win| win.owner() == client)
     }
 
-    /// What a window has for its backing: nothing, if its client never asked.
-    fn client_backing(&self, key: WindowKey) -> ClientBacking {
-        self.window_states
-            .get(&key)
-            .map_or_else(ClientBacking::default, |state| state.backing)
+    /// Write the generation to `info`, a window's info page on `owner`'s socket.
+    fn write_generation(
+        &self,
+        owner: ConnectionId,
+        info: PortHandle,
+        generation: BackingGeneration,
+        fx: &mut Outgoing,
+    ) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "CORRECTNESS: the generation is the first word of an info page, `to_bytes` gives that word, and both callers pass a window's info page"
+        )]
+        self.memory_write_unvalidated(owner, info, 0, &generation.to_bytes(), fx);
     }
 
     /// `GetWindowBackingInfo`: the window's info page, made on first use. Only the owner gets it: the handle belongs to the
@@ -176,7 +138,7 @@ impl<B: Backings> WindowServer<B> {
             return failure;
         };
         let size = win.pixel_size();
-        let backing = self.client_backing((pid, wid));
+        let backing = win.client_backing;
         let info = match backing.info {
             Some(info) => info,
             None => {
@@ -188,28 +150,13 @@ impl<B: Backings> WindowServer<B> {
                 info
             }
         };
-        if let Some(state) = self.window_state((pid, wid)) {
-            state.backing.info = Some(info);
-            state.backing.size = size;
+        if let Some(win) = self.windows.get_mut((pid, wid)) {
+            win.client_backing.info = Some(info);
+            win.client_backing.size = size;
         }
         Ok(Some(ReplyMessage::encode(&GetWindowBackingInfoReply {
             info,
         })))
-    }
-
-    /// Write the generation to `info`, a window's info page on `owner`'s socket.
-    fn write_generation(
-        &self,
-        owner: ConnectionId,
-        info: PortHandle,
-        generation: BackingGeneration,
-        fx: &mut Outgoing,
-    ) {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "CORRECTNESS: the generation is the first word of an info page, `to_bytes` gives that word, and both callers pass a window's info page"
-        )]
-        self.memory_write_unvalidated(owner, info, 0, &generation.to_bytes(), fx);
     }
 
     /// `GetWindowBackingPort`: the window's pixels, made for its current pixel size on first use. Only the owner may write
@@ -228,7 +175,7 @@ impl<B: Backings> WindowServer<B> {
         };
         let size = win.pixel_size();
         let has_alpha = win.has_alpha();
-        let existing = self.client_backing((pid, wid)).pixels;
+        let existing = win.client_backing.pixels;
         if size.is_empty() {
             tracing::debug!(
                 pid = pid.0,
@@ -239,12 +186,12 @@ impl<B: Backings> WindowServer<B> {
         }
         let (row_bytes, bytes) = object_size(size);
         let held: u64 = self
-            .window_states
+            .windows
             .iter()
-            .filter(|&(&other, state)| {
-                state.owner == client && other != (pid, wid) && state.backing.pixels.is_some()
-            })
-            .map(|(_, state)| object_size(state.backing.size).1)
+            .filter(|win| win.owner() == client && win.wid() != wid)
+            .map(|win| win.client_backing)
+            .filter(|backing| backing.pixels.is_some())
+            .map(|backing| object_size(backing.size).1)
             .sum();
         if bytes > MAX_BACKING_BYTES_PER_WINDOW as u64
             || held.saturating_add(bytes) > MAX_BACKING_BYTES_PER_CONNECTION as u64
@@ -274,9 +221,9 @@ impl<B: Backings> WindowServer<B> {
                 pixels
             }
         };
-        if let Some(state) = self.window_state((pid, wid)) {
-            state.backing.pixels = Some(pixels);
-            state.backing.size = size;
+        if let Some(win) = self.windows.get_mut((pid, wid)) {
+            win.client_backing.pixels = Some(pixels);
+            win.client_backing.size = size;
         }
         Ok(Some(ReplyMessage::encode(&GetWindowBackingPortReply {
             pixels,
@@ -300,7 +247,7 @@ impl<B: Backings> WindowServer<B> {
             tracing::debug!(pid = pid.0, wid = wid.0, "flush of no window of the sender");
             return;
         };
-        let backing = self.client_backing((pid, wid));
+        let backing = win.client_backing;
         if backing.presented {
             tracing::debug!(
                 pid = pid.0,
@@ -339,7 +286,9 @@ impl<B: Backings> WindowServer<B> {
         rows: Range<u32>,
         fx: &mut Outgoing,
     ) {
-        let backing = self.client_backing(key);
+        let Some(backing) = self.window(key).map(|win| win.client_backing) else {
+            return;
+        };
         let Some(pixels) = backing.pixels else {
             return;
         };
@@ -411,15 +360,17 @@ impl<B: Backings> WindowServer<B> {
             );
             return;
         };
-        let backing = self.client_backing(key);
-        if self.window(key).is_none() || backing.generation != generation || backing.presented {
+        let backing = self.window(key).map(|win| win.client_backing);
+        let Some(backing) =
+            backing.filter(|backing| backing.generation == generation && !backing.presented)
+        else {
             tracing::debug!(
                 pid = pid.0,
                 wid = wid.0,
                 "backing rows for a window that changed since dropped"
             );
             return;
-        }
+        };
         let size = backing.size;
         let stride = Stride::packed(size.width);
         if bytes.len() != (rows.end - rows.start) as usize * stride.bytes() {
@@ -458,11 +409,11 @@ impl<B: Backings> WindowServer<B> {
         size: PixelSize,
         fx: &mut Outgoing,
     ) {
-        let Some(state) = self.window_states.get_mut(&key) else {
+        let Some(win) = self.windows.get_mut(key) else {
             return;
         };
-        let owner = state.owner;
-        let backing = &mut state.backing;
+        let owner = win.owner();
+        let backing = &mut win.client_backing;
         if (backing.info.is_none() && backing.pixels.is_none()) || size == backing.size {
             return;
         }
@@ -480,37 +431,19 @@ impl<B: Backings> WindowServer<B> {
 
     /// The readback library published a frame of a window: what its client flushes no longer counts.
     pub(crate) fn client_backing_presented(&mut self, key: WindowKey) {
-        let Some(state) = self.window_state(key) else {
+        let Some(win) = self.windows.get_mut(key) else {
             return;
         };
-        state.backing.presented = true;
-        let owner = state.owner;
+        win.client_backing.presented = true;
+        let owner = win.owner();
         let _ = self.memory.take_deferred(owner, key);
     }
 
     /// The process's readback library is gone: its windows' flushes count again.
     pub(crate) fn client_backing_presenter_left(&mut self, pid: Pid) {
-        for (_, state) in self
-            .window_states
-            .iter_mut()
-            .filter(|(key, _)| key.0 == pid)
-        {
-            state.backing.presented = false;
+        for win in self.windows.iter_mut().filter(|win| win.pid() == pid) {
+            win.client_backing.presented = false;
         }
-    }
-
-    /// Drop the objects of a window that has been released. (Those of a connection that closed go with its socket.)
-    pub(crate) fn release_client_backing(
-        &mut self,
-        key: WindowKey,
-        owner: ConnectionId,
-        backing: &ClientBacking,
-        fx: &mut Outgoing,
-    ) {
-        for object in [backing.info, backing.pixels].into_iter().flatten() {
-            self.memory_destroy(owner, object, fx);
-        }
-        let _ = self.memory.take_deferred(owner, key);
     }
 }
 

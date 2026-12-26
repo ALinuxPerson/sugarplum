@@ -2,13 +2,13 @@
 
 use sugarplum_models::{ConnectionId, DesktopRect, Pid, PixelSize};
 
-use crate::{InputEvent, KeyFocusNotice, WindowKey};
+use crate::{InputEvent, KeyFocusNotice, Window, WindowKey};
 
 /// Something that a client is to be told, or that ends or changes what [`mach`](crate::mach) keeps. [`Outgoing`] has them in
 /// the order they happened.
 ///
 /// [`Outgoing`]: crate::Outgoing
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) enum Event {
     /// Keyboard or pointer input for a connection.
     Input {
@@ -59,13 +59,8 @@ pub(crate) enum Event {
         /// Its size after this change. One call can make several, or go on to release the window.
         size: PixelSize,
     },
-    /// A window is gone: its client released it, or disconnected.
-    WindowReleased {
-        /// The window.
-        key: WindowKey,
-        /// The connection that owned it.
-        owner: ConnectionId,
-    },
+    /// A window is gone, with all that was kept about it: its client released it, or disconnected.
+    WindowReleased(Box<Window>),
     /// The last connection of a process closed.
     ProcessLeft(Pid),
 }

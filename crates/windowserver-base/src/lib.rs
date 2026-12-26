@@ -51,7 +51,7 @@ pub use server::{Config, FADE_STEP, WindowServer};
 pub use structural_regions::StructuralRegion;
 pub use surfaces::{Surface, SurfaceContent, SurfaceState};
 pub use transform::WindowTransform;
-pub use window::{Window, WindowKey};
+pub use window::{Window, WindowAttributes, WindowKey};
 
 pub(crate) use background::BackgroundRegion;
 pub(crate) use events::Event;

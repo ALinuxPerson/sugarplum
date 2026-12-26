@@ -20,10 +20,7 @@ use crate::display_description::DisplayDescription;
 use crate::groups::OrderingGroups;
 use crate::input::{Keyboard, Target};
 use crate::key_focus::KeyFocusStack;
-use crate::mach::{
-    Clients, FrontReports, MachConnection, MachWindow, Memory, Outgoing, SessionState, WindowState,
-    tools,
-};
+use crate::mach::{Clients, FrontReports, MachConnection, Memory, Outgoing, SessionState, tools};
 use crate::menu_bar::{self, MenuBars};
 use crate::pointer::Pointer;
 use crate::sessions::Sessions;
@@ -91,8 +88,6 @@ pub struct WindowServer<B> {
     pub(crate) session_user: SessionUser,
     /// What is kept for each connection.
     pub(crate) clients: Clients,
-    /// What is kept for each window that a Mach request made or changed.
-    pub(crate) window_states: FxHashMap<WindowKey, WindowState>,
     /// Connections that present buffers for their process's windows, and the process (`ClientMessage::Present`).
     pub(crate) presenters: FxHashMap<ConnectionId, Pid>,
     /// The memory objects that the relay owns.
@@ -143,7 +138,6 @@ impl<B: Backings> WindowServer<B> {
             clock: HostTime::default(),
             session_user,
             clients: Clients::default(),
-            window_states: FxHashMap::default(),
             presenters: FxHashMap::default(),
             memory: Memory::default(),
             session: SessionState::default(),
@@ -251,11 +245,6 @@ impl<B: Backings> WindowServer<B> {
         self.clients.mach(client)
     }
 
-    /// What only Apple's SkyLight sets on a window, or `None` for one that no Mach request made or changed.
-    pub fn mach_window(&self, key: WindowKey) -> Option<&MachWindow> {
-        self.window_states.get(&key).map(|state| &state.attributes)
-    }
-
     /// The structural regions clients added, in id order.
     pub fn structural_regions(
         &self,
@@ -290,38 +279,29 @@ impl<B: Backings> WindowServer<B> {
                 }
                 Event::KeyFocus(notice) => self.key_focus_changed(notice, fx),
                 Event::WindowResized { key, size } => self.client_backing_resized(key, size, fx),
-                Event::WindowReleased { key, owner } => self.window_released(key, owner, fx),
+                Event::WindowReleased(win) => self.window_released(&win, fx),
                 Event::ProcessLeft(pid) => self.drop_pages(pid, fx),
             }
         }
     }
 
     /// A window is gone: its memory objects and structural regions go too, and its presenter is told.
-    fn window_released(&mut self, key: WindowKey, owner: ConnectionId, fx: &mut Outgoing) {
-        let (pid, wid) = key;
+    fn window_released(&mut self, win: &Window, fx: &mut Outgoing) {
+        let (pid, wid) = win.key();
+        let owner = win.owner();
         // The objects of a connection that closed went with its socket.
-        if let Some(state) = self.window_states.remove(&key)
-            && self.pid_of(owner).is_some()
-        {
-            if let Some(page) = state.state_page {
-                self.memory_destroy(owner, page, fx);
+        if self.pid_of(owner).is_some() {
+            let backing = &win.client_backing;
+            let objects = [win.state_page, backing.info, backing.pixels];
+            for object in objects.into_iter().flatten() {
+                self.memory_destroy(owner, object, fx);
             }
-            self.release_client_backing(key, owner, &state.backing, fx);
+            let _ = self.memory.take_deferred(owner, win.key());
         }
         if let Some(presenter) = self.presenter_of(pid) {
             fx.send(presenter, ServerMessage::WindowGone { wid });
         }
         self.structural.retain(|_, region| region.wid != wid);
-    }
-
-    /// What is kept for a window, made if it is the first of it. `None` for a window that does not exist.
-    pub(crate) fn window_state(&mut self, key: WindowKey) -> Option<&mut WindowState> {
-        let owner = self.window(key)?.owner();
-        Some(
-            self.window_states
-                .entry(key)
-                .or_insert_with(|| WindowState::new(owner)),
-        )
     }
 
     /// The logical desktop size.
@@ -616,18 +596,20 @@ impl<B: Backings> WindowServer<B> {
             windows = released.len(),
             "window released at disconnect"
         );
-        for &key in &released {
+        let any_released = !released.is_empty();
+        for win in released {
+            let key = win.key();
             self.spaces.forget_window(key.1);
             self.groups.detach_all(key);
             self.backings.discard(key);
-            fx.events.push(Event::WindowReleased { key, owner: client });
+            fx.events.push(Event::WindowReleased(Box::new(win)));
         }
-        if !released.is_empty() {
+        if any_released {
             self.stacking.retain(&self.windows);
             self.status_items.retain(|key| self.windows.contains(key));
             fx.redraw = true;
         }
-        if !released.is_empty() || bar_changed {
+        if any_released || bar_changed {
             self.layout_status(None, fx);
         }
         if !self.sessions.is_connected(pid) {

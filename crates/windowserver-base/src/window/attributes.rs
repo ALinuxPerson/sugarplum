@@ -1,40 +1,15 @@
-//! What the server keeps for a window that only Apple's SkyLight clients set or use.
+//! What the server stores for a window and does not act on.
 
-use sugarplum_models::{ColorSpaceId, ConnectionId, EventMask, PortHandle, WindowLocal};
+use std::collections::BTreeMap;
+
+use sugarplum_models::{ColorSpaceId, EventMask, WindowLocal};
 use sugarplum_skylight_protocol::formats::plist::Plist;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::window::PropertyValue;
 
-use crate::mach::backing::ClientBacking;
-
-/// Everything kept for one window, from the first Mach request that makes or changes it until the window is gone.
-#[derive(Debug)]
-pub(crate) struct WindowState {
-    /// The connection that owns the window.
-    pub owner: ConnectionId,
-    /// What the client set and the server has no other state for, stored so a getter returns it.
-    pub attributes: MachWindow,
-    /// The page `CreateWindow` answered with, which goes with the window.
-    pub state_page: Option<PortHandle>,
-    /// The memory objects Apple's client draws the window into.
-    pub backing: ClientBacking,
-}
-
-impl WindowState {
-    /// The state of a window nothing was set on yet.
-    pub fn new(owner: ConnectionId) -> Self {
-        Self {
-            owner,
-            attributes: MachWindow::default(),
-            state_page: None,
-            backing: ClientBacking::default(),
-        }
-    }
-}
-
-/// State of a window that only Apple's SkyLight sets, kept typed.
+/// What a client set on a window and the server has no other state for, stored so that a getter returns it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct MachWindow {
+pub struct WindowAttributes {
     /// `SetWindowOpaqueShape`, in window coordinates; nothing draws from it yet.
     pub opaque_shape: Region<WindowLocal>,
     /// `SetWindowEventShape`, in window coordinates; nothing routes events from it yet.
@@ -48,7 +23,7 @@ pub struct MachWindow {
     /// `PackagesEnableWindowOcclusionNotifications`.
     pub occlusion_notifications: bool,
     /// `SetWindowProperty`, by key. Title and the fade keys also take effect through their own state.
-    pub properties: std::collections::BTreeMap<String, PropertyValue>,
+    pub properties: BTreeMap<String, PropertyValue>,
     /// `SetWindowShadowParametersWithStretch`: seven words, as sent.
     pub shadow_parameters: [u32; 7],
     /// `WindowSetShadowProperties`, as sent.
@@ -64,7 +39,7 @@ pub struct MachWindow {
     /// `SetWindowCornerMask`: the parameter bytes and the mask, as sent.
     pub corner_mask: Option<(Vec<u8>, Vec<u8>)>,
     /// `SetWindowRegionInline`: named regions in window coordinates (`kPkgDragRegion`, `kPkgButtonRegion`, ...).
-    pub regions: std::collections::BTreeMap<String, Region<WindowLocal>>,
+    pub regions: BTreeMap<String, Region<WindowLocal>>,
     /// `PackagesSetWindowConstraints`: twelve words, as sent.
     pub constraints: [u32; 12],
 }
@@ -73,7 +48,7 @@ pub struct MachWindow {
 /// `GetWindowColorProfile` answered in all 80 and 32 recorded replies. A recorded constant.
 pub const DEFAULT_COLOR_SPACE: ColorSpaceId = ColorSpaceId(0xdf7d_28d9);
 
-impl Default for MachWindow {
+impl Default for WindowAttributes {
     fn default() -> Self {
         Self {
             opaque_shape: Region::default(),
@@ -82,7 +57,7 @@ impl Default for MachWindow {
             one_shot: false,
             color_space: DEFAULT_COLOR_SPACE,
             occlusion_notifications: false,
-            properties: std::collections::BTreeMap::new(),
+            properties: BTreeMap::new(),
             shadow_parameters: [0; 7],
             shadow_properties: Plist::default(),
             active_shadow: false,
@@ -90,7 +65,7 @@ impl Default for MachWindow {
             main_appearance: false,
             trusted_for_obscuring: false,
             corner_mask: None,
-            regions: std::collections::BTreeMap::new(),
+            regions: BTreeMap::new(),
             constraints: [0; 12],
         }
     }

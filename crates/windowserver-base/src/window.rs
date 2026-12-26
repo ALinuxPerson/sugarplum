@@ -1,3 +1,6 @@
+mod attributes;
+mod client_backing;
+
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -6,12 +9,15 @@ use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     Bitmap, BufferGeneration, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect,
-    DesktopSize, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride,
+    DesktopSize, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, Stride,
     TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 
 use crate::surfaces::{Surface, Surfaces};
 use crate::transform::{Transforms, WindowTransform};
+
+pub use attributes::{DEFAULT_COLOR_SPACE, WindowAttributes};
+pub(crate) use client_backing::{BackingGeneration, ClientBacking};
 
 /// The first window number handed out.
 const FIRST_WINDOW: WindowId = WindowId(100);
@@ -58,6 +64,11 @@ pub struct Window {
     set_alpha: f32,
     /// The opacity it is drawn with now.
     alpha: f32,
+    /// The page `CreateWindow` answered with, which goes with the window.
+    pub(crate) state_page: Option<PortHandle>,
+    /// The memory its client draws it into, if it asked for any.
+    pub(crate) client_backing: ClientBacking,
+    pub(crate) attributes: WindowAttributes,
 }
 
 /// A window's opacity changing over time.
@@ -121,6 +132,9 @@ impl Window {
             fade: None,
             set_alpha: 1.0,
             alpha: 1.0,
+            state_page: None,
+            client_backing: ClientBacking::default(),
+            attributes: WindowAttributes::default(),
         }
     }
 
@@ -137,6 +151,11 @@ impl Window {
     /// The connection that owns the window: the one that made it.
     pub const fn owner(&self) -> ConnectionId {
         self.owner
+    }
+
+    /// What its client set on it that the server only stores.
+    pub const fn attributes(&self) -> &WindowAttributes {
+        &self.attributes
     }
 
     /// Its tags.
@@ -476,18 +495,12 @@ impl Windows {
         self.map.remove(&key)
     }
 
-    /// Remove a client's windows and report which.
-    pub fn remove_owned_by(&mut self, owner: ConnectionId) -> Vec<WindowKey> {
-        let keys: Vec<WindowKey> = self
-            .map
-            .values()
-            .filter(|win| win.owner == owner)
-            .map(Window::key)
-            .collect();
-        for key in &keys {
-            self.map.remove(key);
-        }
-        keys
+    /// Remove a client's windows.
+    pub fn remove_owned_by(&mut self, owner: ConnectionId) -> Vec<Window> {
+        self.map
+            .extract_if(.., |_, win| win.owner == owner)
+            .map(|(_, win)| win)
+            .collect()
     }
 }
 

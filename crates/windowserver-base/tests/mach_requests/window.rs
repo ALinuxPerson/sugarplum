@@ -17,7 +17,7 @@ use sugarplum_windowserver_base::WindowServer;
 
 use crate::support::{
     NoPixels, ask, client_window, client_with_window, connect, flush, order, presenter, recorded,
-    reply, retcode, send, server, shaped_client, status, window_region, word,
+    release, reply, retcode, send, server, shaped_client, status, window_region, word,
 };
 
 /// Where a routine's body keeps the window id: after the NDR record, except for `SetWindowListTags` (the number of
@@ -447,9 +447,13 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         )),
         0
     );
-    let mach = server.mach_window((Pid(700), wid)).unwrap().clone();
+    let attributes = server.window((Pid(700), wid)).unwrap().attributes();
     assert_eq!(
-        (mach.event_mask.bits(), mach.one_shot, mach.color_space),
+        (
+            attributes.event_mask.bits(),
+            attributes.one_shot,
+            attributes.color_space
+        ),
         (0xee5c_ffde, true, ColorSpaceId(0x1234))
     );
     // A title is a property, which the server acts on: the window is listed with it.
@@ -462,8 +466,9 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     assert_eq!(server.window_list().0["windows"][0]["title"], "Calculator");
     assert!(
         server
-            .mach_window((Pid(700), wid))
+            .window((Pid(700), wid))
             .unwrap()
+            .attributes()
             .properties
             .contains_key("kCGSWindowTitle")
     );
@@ -480,8 +485,9 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     assert_eq!(retcode(&call(&mut server, delete.encode())), 0);
     assert!(
         !server
-            .mach_window((Pid(700), wid))
+            .window((Pid(700), wid))
             .unwrap()
+            .attributes()
             .properties
             .contains_key("kCGSWindowTitle")
     );
@@ -1050,8 +1056,8 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
         assert_eq!(status(&mut server, under), 0, "{label} under the limit");
     }
     // What was refused was not stored.
-    let window = server.mach_window((Pid(2400), wid)).unwrap();
-    assert!(window.opaque_shape.encode().len() <= MAX_BLOB_BYTES);
+    let window = server.window((Pid(2400), wid)).unwrap();
+    assert!(window.attributes().opaque_shape.encode().len() <= MAX_BLOB_BYTES);
 }
 
 #[test]
@@ -1153,4 +1159,37 @@ fn an_ordering_group_is_answered_as_recorded() {
     assert_eq!(group(&mut server, client, 1200, foreign), []);
     let unknown = GetWindowOrderingGroup { wid: WindowId(999) };
     assert_eq!(status(&mut server, client, 1200, &unknown), 1000);
+}
+
+#[test]
+fn nothing_is_left_of_a_window_that_was_released_or_whose_connection_closed() {
+    use sugarplum_skylight_protocol::window::SetWindowIsOneShot;
+    const PID: u32 = 2500;
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, PID);
+    let other = connect(&mut server, PID, "com.apple.calculator");
+    let key = |wid| (Pid(PID), wid);
+    let fresh = server.window(key(wid)).unwrap().attributes().clone();
+    let change = |server: &mut WindowServer<NoPixels>, client, wid| {
+        let one_shot = SetWindowIsOneShot {
+            wid,
+            one_shot: true,
+        };
+        assert_eq!(status(server, client, PID, &one_shot), 0);
+        assert!(server.window(key(wid)).unwrap().attributes().one_shot);
+    };
+
+    change(&mut server, client, wid);
+    let _ = release(&mut server, client, PID, wid);
+    assert!(server.window(key(wid)).is_none());
+
+    let second = client_window(&mut server, client, PID);
+    assert_eq!(server.window(key(second)).unwrap().attributes(), &fresh);
+    change(&mut server, client, second);
+    let _ = server.disconnect(client);
+    assert!(server.window(key(second)).is_none());
+
+    // The process is still there, on its other connection.
+    let third = client_window(&mut server, other, PID);
+    assert_eq!(server.window(key(third)).unwrap().attributes(), &fresh);
 }

@@ -49,5 +49,3 @@ pub(crate) use memory::Memory;
 pub use outgoing::{Delivery, Outgoing};
 pub(crate) use session::SessionState;
 pub use tools::{FileName, ScreenshotRequest, WindowListRequest};
-pub use window::MachWindow;
-pub(crate) use window::WindowState;

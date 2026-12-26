@@ -8,6 +8,7 @@ use sugarplum_skylight_protocol::handshake::{
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::routine::ReplyMessage;
 
+use crate::mach::MachConnection;
 use crate::mach::request::{Answer, reply};
 use crate::{Backings, WindowServer};
 
@@ -34,8 +35,9 @@ impl<B: Backings> WindowServer<B> {
             peer_warn!(self, client, "NewConnectionPort on a bound socket", %bundle, pid = pid.0, "NewConnectionPort on a bound socket");
             return Err(MigError::BadArguments);
         }
-        self.clients
-            .set_mach(client, pid, bundle.clone(), event_port);
+        if let Some(connection) = self.connections.get_mut(client) {
+            connection.mach = Some(MachConnection::new(bundle.clone(), event_port));
+        }
         self.front_reports.note_connection(client);
         tracing::info!(pid = pid.0, cid = client.0, %bundle, ?flags, "Mach connection");
         Ok(ReplyMessage::encode(&NewConnectionPortReply {
@@ -201,7 +203,7 @@ mod tests {
             socket
         });
         let _ = server.disconnect(sockets[1]);
-        assert!(!server.clients.contains(sockets[1]));
+        assert!(!server.connections.contains(sockets[1]));
         let pids = sockets.map(|socket| server.pid_of(socket));
         assert_eq!(pids, [Some(Pid(20)), None]);
         assert!(!server.is_connected(Pid(30)));

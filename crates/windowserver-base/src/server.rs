@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_keyboard::KeyTranslation;
 use sugarplum_models::{
@@ -20,10 +20,10 @@ use crate::display_description::DisplayDescription;
 use crate::groups::OrderingGroups;
 use crate::input::{Keyboard, Target};
 use crate::key_focus::KeyFocusStack;
-use crate::mach::{Clients, FrontReports, MachConnection, Memory, Outgoing, SessionState, tools};
+use crate::mach::{FrontReports, MachConnection, Memory, Outgoing, SessionState, tools};
 use crate::menu_bar::{self, MenuBars};
 use crate::pointer::Pointer;
-use crate::sessions::Sessions;
+use crate::sessions::Connections;
 use crate::spaces::Spaces;
 use crate::stacking::Stacking;
 use crate::status_items::StatusItems;
@@ -70,7 +70,7 @@ pub struct WindowServer<B> {
     pub(crate) pointer: Pointer,
     pub(crate) keyboard: Keyboard,
     pub(crate) background: Background,
-    pub(crate) sessions: Sessions,
+    pub(crate) connections: Connections,
     pub(crate) key_focus: KeyFocusStack,
     pub(crate) menu_bars: MenuBars,
     pub(crate) status_items: StatusItems,
@@ -86,10 +86,6 @@ pub struct WindowServer<B> {
     /// The user the compositor runs as, which the session dictionary names (`CopySessionClientDictionary`). This crate does
     /// no I/O: the compositor looks it up.
     pub(crate) session_user: SessionUser,
-    /// What is kept for each connection.
-    pub(crate) clients: Clients,
-    /// Connections that present buffers for their process's windows, and the process (`ClientMessage::Present`).
-    pub(crate) presenters: FxHashMap<ConnectionId, Pid>,
     /// The memory objects that the relay owns.
     pub(crate) memory: Memory,
     /// What the session's special clients have said about it.
@@ -128,7 +124,7 @@ impl<B: Backings> WindowServer<B> {
             pointer: Pointer::default(),
             keyboard,
             background: Background::default(),
-            sessions: Sessions::default(),
+            connections: Connections::default(),
             key_focus: KeyFocusStack::default(),
             menu_bars: MenuBars::default(),
             status_items: StatusItems::default(),
@@ -137,8 +133,6 @@ impl<B: Backings> WindowServer<B> {
             dock_place: None,
             clock: HostTime::default(),
             session_user,
-            clients: Clients::default(),
-            presenters: FxHashMap::default(),
             memory: Memory::default(),
             session: SessionState::default(),
             display_description,
@@ -155,14 +149,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// Add a client socket. `None` once connection IDs run out.
     pub fn connect(&mut self) -> Option<ConnectionId> {
-        let client = self.sessions.connect()?;
-        self.clients.add(client);
-        Some(client)
+        self.connections.connect()
     }
 
     /// Handle one message from a client.
     pub fn handle(&mut self, client: ConnectionId, message: ClientMessage) -> Outgoing {
-        let fx = if let Some(&presenting) = self.presenters.get(&client)
+        let fx = if let Some(presenting) = self.connections.presents_for(client)
             && !matches!(message, ClientMessage::Present { .. })
         {
             self.presenter_message(client, presenting, message)
@@ -214,21 +206,13 @@ impl<B: Backings> WindowServer<B> {
         let mut fx = Outgoing::default();
         self.front_report_client_left(client, &mut fx.deliveries);
         self.memory.forget(client);
-        if let Some(presenting) = self.presenters.remove(&client) {
+        if let Some(presenting) = self.connections.presents_for(client) {
             self.client_backing_presenter_left(presenting);
         }
         self.structural.retain(|_, region| region.owner != client);
         self.session.forget(client);
-        self.clients.remove(client);
-        let pid = self.pid_of(client);
         self.remove_connection(client, &mut fx);
         self.tell_clients(&mut fx);
-        // A presenter goes with its process's last connection, after it was told of the windows that went.
-        if let Some(pid) = pid
-            && !self.clients.has_mach_connection(pid)
-        {
-            self.presenters.retain(|_, presenting| *presenting != pid);
-        }
         fx
     }
 
@@ -242,7 +226,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// What a Mach client has told the server and made it hold, or `None` for a connection that is no app's.
     pub fn mach_connection(&self, client: ConnectionId) -> Option<&MachConnection> {
-        self.clients.mach(client)
+        self.connections.mach(client)
     }
 
     /// The structural regions clients added, in id order.
@@ -254,7 +238,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Whether a connection is a presenter, which no app pid is bound to.
     pub fn is_presenter(&self, client: ConnectionId) -> bool {
-        self.presenters.contains_key(&client)
+        self.connections.presents_for(client).is_some()
     }
 
     /// Queue messages about what happened. Call it after each operation that takes an [`Outgoing`], so that a client has what
@@ -280,7 +264,10 @@ impl<B: Backings> WindowServer<B> {
                 Event::KeyFocus(notice) => self.key_focus_changed(notice, fx),
                 Event::WindowResized { key, size } => self.client_backing_resized(key, size, fx),
                 Event::WindowReleased(win) => self.window_released(&win, fx),
-                Event::ProcessLeft(pid) => self.drop_pages(pid, fx),
+                Event::ProcessLeft(pid) => {
+                    self.drop_pages(pid, fx);
+                    self.detach_presenter(pid);
+                }
             }
         }
     }
@@ -298,7 +285,7 @@ impl<B: Backings> WindowServer<B> {
             }
             let _ = self.memory.take_deferred(owner, win.key());
         }
-        if let Some(presenter) = self.presenter_of(pid) {
+        if let Some(presenter) = self.connections.presenter_of(pid) {
             fx.send(presenter, ServerMessage::WindowGone { wid });
         }
         self.structural.retain(|_, region| region.wid != wid);
@@ -332,12 +319,12 @@ impl<B: Backings> WindowServer<B> {
     /// Hide the cursor for the app `pid` until the pointer next moves to another place, as an app asks while the user types.
     /// Only the front app may: nothing happens for another. Returns whether the screen changed.
     pub(crate) fn obscure_cursor(&mut self, pid: Pid) -> bool {
-        self.sessions.active == Some(pid) && self.pointer.obscure()
+        self.connections.active == Some(pid) && self.pointer.obscure()
     }
 
     /// The app that has the menu bar and keyboard.
     pub const fn active_pid(&self) -> Option<Pid> {
-        self.sessions.active
+        self.connections.active
     }
 
     /// The window with this key.
@@ -495,7 +482,7 @@ impl<B: Backings> WindowServer<B> {
             return view;
         };
         let image = self
-            .sessions
+            .connections
             .pid_of(client)
             .map(|pid| (pid, record.image_window));
         let image = image.filter(|&key| {
@@ -561,23 +548,23 @@ impl<B: Backings> WindowServer<B> {
 
     /// Whether a process has a connection that has not closed.
     pub fn is_connected(&self, pid: Pid) -> bool {
-        self.sessions.is_connected(pid)
+        self.connections.is_connected(pid)
     }
 
     /// The process a connection is of, or `None` for one that has not named it yet.
     pub fn pid_of(&self, client: ConnectionId) -> Option<Pid> {
-        self.sessions.pid_of(client)
+        self.connections.pid_of(client)
     }
 
     /// Make a connection one of a process. `false`, changing nothing, if `pid` is none or if the connection is one of a process
     /// already.
     pub(crate) fn register(&mut self, client: ConnectionId, pid: Pid) -> bool {
-        self.sessions.register(client, pid)
+        self.connections.register(client, pid)
     }
 
     /// Remove a connection and its windows.
     pub(crate) fn remove_connection(&mut self, client: ConnectionId, fx: &mut Outgoing) {
-        let Some(pid) = self.sessions.disconnect(client) else {
+        let Some(pid) = self.connections.disconnect(client) else {
             return;
         };
         self.universal_owner.take_if(|owner| *owner == client);
@@ -612,10 +599,10 @@ impl<B: Backings> WindowServer<B> {
         if any_released || bar_changed {
             self.layout_status(None, fx);
         }
-        if !self.sessions.is_connected(pid) {
+        if !self.connections.is_connected(pid) {
             fx.events.push(Event::ProcessLeft(pid));
-            if self.sessions.active == Some(pid) {
-                self.sessions.active = None;
+            if self.connections.active == Some(pid) {
+                self.connections.active = None;
                 if let Some((next, _)) = self.front_window() {
                     self.activate(next, fx);
                 } else {
@@ -628,15 +615,15 @@ impl<B: Backings> WindowServer<B> {
 
     /// Give an app the menu bar and keyboard. `false` if it already had them.
     pub(crate) fn activate(&mut self, pid: Pid, fx: &mut Outgoing) -> bool {
-        if self.sessions.active == Some(pid) {
+        if self.connections.active == Some(pid) {
             return false;
         }
-        let previous = self.sessions.active.replace(pid);
-        self.sessions.key_focus = None;
+        let previous = self.connections.active.replace(pid);
+        self.connections.key_focus = None;
         tracing::info!(pid = pid.0, ?previous, "app activated");
         self.key_focus_front_changed(fx);
         // The bar follows the front app.
-        if let Some(client) = self.sessions.client_for(pid)
+        if let Some(client) = self.connections.client_for(pid)
             && self.menu_bars.set_owner(client)
         {
             tracing::debug!(pid = pid.0, cid = client.0, "menu bar owner");
@@ -645,7 +632,7 @@ impl<B: Backings> WindowServer<B> {
         }
         let told = previous.map(|previous| (previous, false));
         for (pid, active) in told.into_iter().chain([(pid, true)]) {
-            if let Some(to) = self.sessions.client_for(pid) {
+            if let Some(to) = self.connections.client_for(pid) {
                 fx.events.push(Event::AppActivation { to, pid, active });
             }
         }

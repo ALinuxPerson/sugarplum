@@ -261,7 +261,7 @@ impl<B: Backings> WindowServer<B> {
         tag: Option<Target>,
         fx: &mut Outgoing,
     ) {
-        let Some(pid) = self.sessions.pid_of(client) else {
+        let Some(pid) = self.connections.pid_of(client) else {
             return;
         };
         let mut event = self.input_event(action);

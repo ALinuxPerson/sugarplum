@@ -17,7 +17,7 @@ impl<B: Backings> WindowServer<B> {
         kind: SpaceType,
         name: String,
     ) -> Option<SpaceId> {
-        let pid = self.sessions.pid_of(client)?;
+        let pid = self.connections.pid_of(client)?;
         let space = self.spaces.create((client, pid), kind, name);
         tracing::info!(cid = client.0, pid = pid.0, space = space.0, "Space made");
         Some(space)

@@ -105,7 +105,7 @@ impl<B: Backings> WindowServer<B> {
             );
             return;
         };
-        let Some(psn) = self.clients.psn_of(pid) else {
+        let Some(psn) = self.connections.psn_of(pid) else {
             tracing::warn!(
                 pid = pid.0,
                 "the front app has no serial number: not reported to LaunchServices"
@@ -166,7 +166,7 @@ impl<B: Backings> WindowServer<B> {
         let Some(held) = self.front_reports.held.take() else {
             return;
         };
-        let Some(mach) = self.clients.mach_mut(held.client) else {
+        let Some(mach) = self.connections.mach_mut(held.client) else {
             return;
         };
         if mach.events.append(held.records) {

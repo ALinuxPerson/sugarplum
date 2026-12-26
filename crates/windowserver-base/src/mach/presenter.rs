@@ -16,14 +16,12 @@ impl<B: Backings> WindowServer<B> {
         if pid != Pid::default()
             && self.is_connected(pid)
             && self.pid_of(client).is_none()
-            && !self.presenters.contains_key(&client)
-            && !self
-                .presenters
-                .values()
-                .any(|&presenting| presenting == pid)
+            && self.connections.presents_for(client).is_none()
+            && self.connections.presenter_of(pid).is_none()
+            && let Some(connection) = self.connections.get_mut(client)
         {
+            connection.presents_for = Some(pid);
             tracing::info!(cid = client.0, pid = pid.0, "presenter attached");
-            self.presenters.insert(client, pid);
             let display = self.display();
             fx.send(client, ServerMessage::PresenterAttached { display });
         } else {
@@ -105,10 +103,11 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
-    /// The connection that presents for process `pid`, if any.
-    pub(crate) fn presenter_of(&self, pid: Pid) -> Option<ConnectionId> {
-        self.presenters
-            .iter()
-            .find_map(|(&client, &presenting)| (presenting == pid).then_some(client))
+    /// The last connection of process `pid` closed, so nothing presents for it any more.
+    pub(crate) fn detach_presenter(&mut self, pid: Pid) {
+        let presenter = self.connections.presenter_of(pid);
+        if let Some(connection) = presenter.and_then(|client| self.connections.get_mut(client)) {
+            connection.presents_for = None;
+        }
     }
 }

@@ -41,7 +41,6 @@ pub(crate) mod tools;
 mod transaction;
 mod window;
 
-pub(crate) use connection::Clients;
 pub use connection::{Application, MachConnection};
 pub use front_report::FRONT_REPORT_TIMEOUT;
 pub(crate) use front_report::FrontReports;

@@ -291,8 +291,8 @@ impl<B: Backings> WindowServer<B> {
         options: KeyFocusOptions,
         fx: &mut Outgoing,
     ) -> Option<KeyFocusId> {
-        let pid = self.sessions.pid_of(client)?;
-        let front = self.sessions.active;
+        let pid = self.connections.pid_of(client)?;
+        let front = self.connections.active;
         if self.key_focus.head().is_none() && front == Some(pid) {
             return None;
         }
@@ -318,7 +318,7 @@ impl<B: Backings> WindowServer<B> {
         id: KeyFocusId,
         fx: &mut Outgoing,
     ) -> bool {
-        let released = self.key_focus.release(client, id, self.sessions.active);
+        let released = self.key_focus.release(client, id, self.connections.active);
         tracing::info!(
             cid = client.0,
             id = id.0,
@@ -344,7 +344,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// The front app changed.
     pub(crate) fn key_focus_front_changed(&mut self, fx: &mut Outgoing) {
-        report(self.key_focus.release_all(self.sessions.active), fx);
+        report(self.key_focus.release_all(self.connections.active), fx);
     }
 
     /// The left button went down on `target`: whoever took the keys loses them if that is another process's.
@@ -364,11 +364,11 @@ impl<B: Backings> WindowServer<B> {
                 }
                 Some(key.0)
             }
-            Some(Target::Bar(owner)) => owner.and_then(|owner| self.sessions.pid_of(owner)),
+            Some(Target::Bar(owner)) => owner.and_then(|owner| self.connections.pid_of(owner)),
             Some(Target::KeyTaker(_)) | None => return,
         };
         let head = self.key_focus.head();
-        if head.is_some_and(|head| self.sessions.pid_of(head) != pressed) {
+        if head.is_some_and(|head| self.connections.pid_of(head) != pressed) {
             self.key_focus_front_changed(fx);
         }
     }
@@ -376,7 +376,7 @@ impl<B: Backings> WindowServer<B> {
     /// A connection closed: what it took is released.
     pub(crate) fn key_focus_disconnected(&mut self, client: ConnectionId, fx: &mut Outgoing) {
         if let Some(index) = self.key_focus.position(client) {
-            let front = self.sessions.active;
+            let front = self.connections.active;
             report(self.key_focus.remove(index, false, front), fx);
         }
     }

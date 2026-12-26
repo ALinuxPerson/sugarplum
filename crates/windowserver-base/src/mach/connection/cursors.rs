@@ -20,7 +20,7 @@ const SYSTEM_CURSORS: [&str; 2] = [
 impl<B: Backings> WindowServer<B> {
     /// Whether a connection can use a cursor by this name: one of its own, of the session's or of the system's.
     pub(crate) fn knows_cursor(&self, client: ConnectionId, name: &str) -> bool {
-        let own = self.clients.mach(client).map(|mach| &mach.cursors);
+        let own = self.connections.mach(client).map(|mach| &mach.cursors);
         own.is_some_and(|own| own.contains(name))
             || self.session.cursors.contains(name)
             || SYSTEM_CURSORS.contains(&name)
@@ -41,7 +41,7 @@ impl<B: Backings> WindowServer<B> {
             ..
         } = request;
         let refused = status_reply(RegisterCursorImages::ID, ReturnCode::CG_FAILURE);
-        let Some(mach) = self.clients.mach_mut(client) else {
+        let Some(mach) = self.connections.mach_mut(client) else {
             return refused;
         };
         let (names, max) = if for_session {

@@ -20,7 +20,7 @@ impl<B: Backings> WindowServer<B> {
         if target == Pid::default() {
             return;
         }
-        if self.sessions.client_for(target).is_none() {
+        if self.connections.client_for(target).is_none() {
             tracing::info!(
                 requester = pid.0,
                 target = target.0,
@@ -57,8 +57,8 @@ impl<B: Backings> WindowServer<B> {
     /// Carry out the click activation that waits for the window's owner, if there is one.
     pub(crate) fn complete_pending_click(&mut self, key: WindowKey, fx: &mut Outgoing) {
         let (pid, wid) = key;
-        if self.sessions.pending_click == Some(key) {
-            self.sessions.pending_click = None;
+        if self.connections.pending_click == Some(key) {
+            self.connections.pending_click = None;
             tracing::debug!(
                 pid = pid.0,
                 wid = wid.0,
@@ -298,7 +298,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Whether `key` is the front window of the active app, the one that receives the next key.
     pub(crate) fn is_active_front(&self, key: WindowKey) -> bool {
-        self.sessions.active == Some(key.0) && self.front_window() == Some(key)
+        self.connections.active == Some(key.0) && self.front_window() == Some(key)
     }
 
     /// After the active app's front window (see [`Self::is_active_front`]) left the screen, by being
@@ -314,11 +314,11 @@ impl<B: Backings> WindowServer<B> {
     /// Forget a window that left the screen or the server as the key-focus window or the
     /// window of a pending click.
     pub(crate) fn forget_input_focus(&mut self, key: WindowKey) {
-        if self.sessions.key_focus == Some(key) {
-            self.sessions.key_focus = None;
+        if self.connections.key_focus == Some(key) {
+            self.connections.key_focus = None;
         }
-        if self.sessions.pending_click == Some(key) {
-            self.sessions.pending_click = None;
+        if self.connections.pending_click == Some(key) {
+            self.connections.pending_click = None;
         }
     }
 }

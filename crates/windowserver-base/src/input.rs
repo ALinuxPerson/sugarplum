@@ -403,7 +403,7 @@ impl<B: Backings> WindowServer<B> {
             Target::Bar(owner) => owner?,
             Target::KeyTaker(taker) => taker,
         };
-        self.sessions.pid_of(owner).map(|_| owner)
+        self.connections.pid_of(owner).map(|_| owner)
     }
 
     fn button(&mut self, code: EvdevCode, pressed: bool, timestamp: HostTime, fx: &mut Outgoing) {
@@ -427,7 +427,7 @@ impl<B: Backings> WindowServer<B> {
                     .keyboard
                     .reported_modifiers()
                     .intersects(Modifiers::LEFT_COMMAND | Modifiers::RIGHT_COMMAND);
-                self.sessions.pending_click = match target {
+                self.connections.pending_click = match target {
                     Some(Target::Window(key))
                         if !command
                             && self.windows.get(key).is_some_and(|win| win.is_focusable()) =>
@@ -436,7 +436,7 @@ impl<B: Backings> WindowServer<B> {
                     }
                     _ => None,
                 };
-            } else if let Some(key) = self.sessions.pending_click.take() {
+            } else if let Some(key) = self.connections.pending_click.take() {
                 // Before the release is delivered, so the app sees its window key by then.
                 fx.redraw |= self.complete_click(key, fx);
             }
@@ -457,9 +457,9 @@ impl<B: Backings> WindowServer<B> {
         self.stacking.raise_in_level(key, &self.windows);
         tracing::debug!(pid = key.0.0, wid = key.1.0, prevents, "click activation");
         if prevents {
-            self.sessions.key_focus = (self.sessions.active != Some(key.0)).then_some(key);
+            self.connections.key_focus = (self.connections.active != Some(key.0)).then_some(key);
         } else {
-            self.sessions.key_focus = None;
+            self.connections.key_focus = None;
             self.activate(key.0, fx);
         }
         true
@@ -467,7 +467,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// The window whose app gets the keys although it is not the front app, while it is on screen.
     pub(crate) fn key_focus_window(&self) -> Option<WindowKey> {
-        self.sessions
+        self.connections
             .key_focus
             .filter(|&key| self.windows.get(key).is_some_and(|win| win.ordered))
     }
@@ -512,7 +512,7 @@ impl<B: Backings> WindowServer<B> {
             target
         } else {
             let front = self.front_window().map(|key| key.0);
-            let Some(pid) = self.sessions.active.or(front) else {
+            let Some(pid) = self.connections.active.or(front) else {
                 return;
             };
             // Only a key for the front app, and so none for `focus`, changes which that is.
@@ -531,8 +531,8 @@ impl<B: Backings> WindowServer<B> {
     /// The connection that keys for this target go to, and its process, if it is connected.
     fn key_receiver(&self, target: Target) -> Option<(ConnectionId, Pid)> {
         match target {
-            Target::Window((pid, _)) => self.sessions.client_for(pid).map(|to| (to, pid)),
-            Target::KeyTaker(to) => self.sessions.pid_of(to).map(|pid| (to, pid)),
+            Target::Window((pid, _)) => self.connections.client_for(pid).map(|to| (to, pid)),
+            Target::KeyTaker(to) => self.connections.pid_of(to).map(|pid| (to, pid)),
             Target::Bar(_) => None,
         }
     }
@@ -548,7 +548,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     fn release_all(&mut self, timestamp: HostTime, fx: &mut Outgoing) {
-        self.sessions.pending_click = None;
+        self.connections.pending_click = None;
         for (press, target) in std::mem::take(&mut self.keyboard.held) {
             self.pointer.timestamp = timestamp;
             match press {
@@ -609,7 +609,7 @@ impl<B: Backings> WindowServer<B> {
         };
         let pid = match target {
             Target::Window(key) => key.0,
-            Target::Bar(_) | Target::KeyTaker(_) => match self.sessions.pid_of(owner) {
+            Target::Bar(_) | Target::KeyTaker(_) => match self.connections.pid_of(owner) {
                 Some(pid) => pid,
                 None => return,
             },

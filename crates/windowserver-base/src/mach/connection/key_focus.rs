@@ -73,7 +73,9 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn key_focus_process(&self) -> Answer {
         let psn = match self.key_focus_taker() {
             Some(taker) => self.application_of(taker),
-            None => self.active_pid().and_then(|pid| self.clients.psn_of(pid)),
+            None => self
+                .active_pid()
+                .and_then(|pid| self.connections.psn_of(pid)),
         };
         reply(key_focus_reply(psn.unwrap_or_default(), psn.is_some()))
     }
@@ -84,11 +86,11 @@ impl<B: Backings> WindowServer<B> {
         let receiver = match notice.to {
             KeyFocusHolder::Connection(to) => self.pid_of(to).map(|pid| (to, pid)),
             KeyFocusHolder::FrontApp(front) => front
-                .and_then(|pid| self.clients.psn_of(pid))
-                .and_then(|psn| self.clients.application(psn)),
+                .and_then(|pid| self.connections.psn_of(pid))
+                .and_then(|psn| self.connections.application(psn)),
         };
         let Some((to, pid)) = receiver else { return };
-        let Some(mach) = self.clients.mach(to) else {
+        let Some(mach) = self.connections.mach(to) else {
             return;
         };
         let wants = |kind: ProcessNotification| mach.notifications.intersects(kind.interest());
@@ -110,7 +112,9 @@ impl<B: Backings> WindowServer<B> {
         };
         let (psn, holder) = match notice.holder {
             KeyFocusHolder::Connection(cid) => (self.application_of(cid), self.pid_of(cid)),
-            KeyFocusHolder::FrontApp(pid) => (pid.and_then(|pid| self.clients.psn_of(pid)), pid),
+            KeyFocusHolder::FrontApp(pid) => {
+                (pid.and_then(|pid| self.connections.psn_of(pid)), pid)
+            }
         };
         let subject = (psn.unwrap_or_default(), holder.unwrap_or_default());
         self.queue_process_notification((to, pid), kind, value, subject, &mut fx.deliveries);
@@ -118,6 +122,6 @@ impl<B: Backings> WindowServer<B> {
 
     /// The application a Mach connection is part of.
     fn application_of(&self, client: ConnectionId) -> Option<ProcessSerialNumber> {
-        self.clients.mach(client).and_then(MachConnection::psn)
+        self.connections.mach(client).and_then(MachConnection::psn)
     }
 }

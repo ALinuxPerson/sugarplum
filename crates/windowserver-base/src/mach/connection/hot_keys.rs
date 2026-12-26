@@ -130,7 +130,7 @@ impl<B: Backings> WindowServer<B> {
         if key > SpecialKey::LAST {
             return refuse(ReturnCode::PARAM_ERR);
         }
-        if self.clients.application(psn).is_none() {
+        if self.connections.application(psn).is_none() {
             return refuse(ReturnCode::PROC_NOT_FOUND);
         }
         let holder = self.session.special_keys.get(&key).map(|&(psn, _)| psn);
@@ -141,7 +141,7 @@ impl<B: Backings> WindowServer<B> {
             self.session.special_keys.remove(&key);
             return done::<RegisterForKey>();
         }
-        if self.clients.mach(client).and_then(MachConnection::psn) != Some(psn) {
+        if self.connections.mach(client).and_then(MachConnection::psn) != Some(psn) {
             return refuse(ReturnCode::CG_INVALID_OPERATION);
         }
         if holder.is_some_and(|holder| holder != psn) {

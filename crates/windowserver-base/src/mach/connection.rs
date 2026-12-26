@@ -41,7 +41,6 @@ use crate::mach::limits::{
 use crate::mach::request::{Answer, Outcome, reply, words};
 use crate::{BackgroundRegion, Backings, Window, WindowServer};
 
-pub(crate) use state::Clients;
 pub use state::{Application, MachConnection, ServiceRequest};
 
 pub(crate) const fn outcome(call: &ConnectionCall) -> Outcome {
@@ -120,7 +119,7 @@ impl<B: Backings> WindowServer<B> {
         if let Some(answer) = self.session_call(client, &call, fx) {
             return answer;
         }
-        let Some(mach) = self.clients.mach_mut(client) else {
+        let Some(mach) = self.connections.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         match call {
@@ -341,13 +340,13 @@ impl<B: Backings> WindowServer<B> {
     fn set_aux_connection(&mut self, client: ConnectionId, request: SetAuxConn) -> Vec<u8> {
         let refuse = |code| status_reply(SetAuxConn::ID, code);
         let SetAuxConn { psn, cid } = request;
-        if self.clients.application(psn).is_none() {
+        if self.connections.application(psn).is_none() {
             return refuse(ReturnCode::PROC_NOT_FOUND);
         }
-        if self.clients.mach(client).and_then(MachConnection::psn) != Some(psn) {
+        if self.connections.mach(client).and_then(MachConnection::psn) != Some(psn) {
             return refuse(ReturnCode::CG_INVALID_CONNECTION);
         }
-        let Some(aux) = self.clients.mach_mut(cid) else {
+        let Some(aux) = self.connections.mach_mut(cid) else {
             return refuse(ReturnCode::CG_INVALID_CONNECTION);
         };
         if aux.psn().is_some_and(|other| other != psn) {
@@ -367,10 +366,10 @@ impl<B: Backings> WindowServer<B> {
             return refuse(ReturnCode::CG_ILLEGAL_ARGUMENT);
         }
         let capture = (!request.mask.is_empty()).then_some(request);
-        if capture.is_some() && self.clients.events_are_captured_from(client) {
+        if capture.is_some() && self.connections.events_are_captured_from(client) {
             return refuse(CAPTURED);
         }
-        if let Some(mach) = self.clients.mach_mut(client) {
+        if let Some(mach) = self.connections.mach_mut(client) {
             mach.event_capture = capture;
         }
         tracing::debug!(cid = client.0, ?request, "event capture kept, not acted on");
@@ -410,9 +409,9 @@ impl<B: Backings> WindowServer<B> {
             }
         };
         // A request for a psn with no application is refused, not queued; so is one for a target whose queue is full.
-        let target = self.clients.application(psn).map(|(target, _)| target);
+        let target = self.connections.application(psn).map(|(target, _)| target);
         let queued = target
-            .and_then(|target| self.clients.mach_mut(target))
+            .and_then(|target| self.connections.mach_mut(target))
             .is_some_and(|target| {
                 if target.service_requests.len() >= MAX_SERVICE_REQUESTS_PER_TARGET {
                     return false;

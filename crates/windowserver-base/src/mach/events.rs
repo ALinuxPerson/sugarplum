@@ -473,7 +473,7 @@ impl<B: Backings> WindowServer<B> {
         Recipient {
             connection,
             pid,
-            psn: self.clients.psn_of(pid).unwrap_or_default(),
+            psn: self.connections.psn_of(pid).unwrap_or_default(),
             display_height: self.desktop().height,
             timestamp: self.clock,
         }
@@ -612,7 +612,7 @@ impl<B: Backings> WindowServer<B> {
                 return false;
             }
         };
-        let Some(mach) = self.clients.mach_mut(to) else {
+        let Some(mach) = self.connections.mach_mut(to) else {
             return false;
         };
         let held = self.front_reports.queue_of(to);
@@ -630,7 +630,11 @@ impl<B: Backings> WindowServer<B> {
         notification: &NotificationRecord,
         out: &mut Vec<Delivery>,
     ) {
-        let clients: Vec<_> = self.clients.mach_clients().collect();
+        let clients: Vec<_> = self
+            .connections
+            .mach_clients()
+            .map(|(id, pid, _)| (id, pid))
+            .collect();
         for (to, pid) in clients {
             self.queue_notification_for(to, pid, notification.clone(), out);
         }
@@ -646,7 +650,7 @@ impl<B: Backings> WindowServer<B> {
     ) {
         let kind = notification.kind;
         let record = StreamRecord::Notification(notification);
-        if self.hold_record(to, pid, &record, None) && self.clients.wakes_for(to, pid, kind) {
+        if self.hold_record(to, pid, &record, None) && self.connections.wakes_for(to, pid, kind) {
             self.wake_for_events(to, pid, out);
         }
     }
@@ -654,7 +658,7 @@ impl<B: Backings> WindowServer<B> {
     /// Wake a connection whose interests changed for what waits in its queue, which it may now want.
     pub(crate) fn wake_for_waiting(&mut self, to: ConnectionId, pid: Pid, fx: &mut Outgoing) {
         if self
-            .clients
+            .connections
             .mach(to)
             .is_some_and(|mach| !mach.events.is_empty())
         {
@@ -664,7 +668,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Push a wakeup for what is queued for a Mach connection, unless it has one pending.
     pub(crate) fn wake_for_events(&mut self, to: ConnectionId, pid: Pid, out: &mut Vec<Delivery>) {
-        let Some(mach) = self.clients.mach_mut(to) else {
+        let Some(mach) = self.connections.mach_mut(to) else {
             return;
         };
         if !mach.events.wake_pending {

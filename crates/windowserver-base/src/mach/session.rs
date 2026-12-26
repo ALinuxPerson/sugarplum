@@ -49,10 +49,14 @@ impl<B: Backings> WindowServer<B> {
         fx: &mut Outgoing,
     ) -> Answer {
         let SetProcessNotifyInterests { option, kinds } = request;
-        if let Some(mach) = self.clients.mach_mut(client) {
+        if let Some(mach) = self.connections.mach_mut(client) {
             mach.process_interests = (option, kinds);
         }
-        let clients: Vec<_> = self.clients.mach_clients().collect();
+        let clients: Vec<_> = self
+            .connections
+            .mach_clients()
+            .map(|(id, pid, _)| (id, pid))
+            .collect();
         for (sibling, _) in clients.into_iter().filter(|&(_, of)| of == pid) {
             self.wake_for_waiting(sibling, pid, fx);
         }
@@ -67,7 +71,7 @@ impl<B: Backings> WindowServer<B> {
         request: SetConnectionNotifyInterests,
         fx: &mut Outgoing,
     ) -> Answer {
-        if let Some(mach) = self.clients.mach_mut(client) {
+        if let Some(mach) = self.connections.mach_mut(client) {
             mach.connection_interests = request.kinds;
         }
         self.wake_for_waiting(client, pid, fx);
@@ -80,7 +84,7 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         request: SetGestureEventSubmask,
     ) -> Answer {
-        if let Some(mach) = self.clients.mach_mut(client) {
+        if let Some(mach) = self.connections.mach_mut(client) {
             mach.gesture_mask = request.mask;
         }
         done::<SetGestureEventSubmask>()
@@ -92,7 +96,7 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         switch: PackagesEnableConnectionWindowModificationNotifications,
     ) -> Answer {
-        let Some(mach) = self.clients.mach_mut(client) else {
+        let Some(mach) = self.connections.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         mach.window_modification = switch.enable != Word(0);
@@ -108,7 +112,7 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         switch: PackagesEnableConnectionOcclusionNotifications,
     ) -> Answer {
-        let Some(mach) = self.clients.mach_mut(client) else {
+        let Some(mach) = self.connections.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         mach.occlusion = switch.enable != Word(0);
@@ -159,7 +163,7 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         set: &SetNotifications,
     ) -> Answer {
-        let Some((owner, _)) = self.clients.application(set.psn) else {
+        let Some((owner, _)) = self.connections.application(set.psn) else {
             return reply(ReplyMessage::encode(&SetNotificationsReply {
                 status: PROC_NOT_FOUND,
                 word: ProcessNotificationMask::empty(),
@@ -171,7 +175,7 @@ impl<B: Backings> WindowServer<B> {
                 word: ProcessNotificationMask::empty(),
             }));
         }
-        let Some(mach) = self.clients.mach_mut(client) else {
+        let Some(mach) = self.connections.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         mach.notifications = set.apply(mach.notifications);
@@ -207,7 +211,7 @@ impl<B: Backings> WindowServer<B> {
     /// `EventAppUnresponsiveStatus`: every app that is connected takes its events, as far as this server knows. Status 1001
     /// for a process that has registered no application.
     pub(crate) fn unresponsive_status(&self, ask: EventAppUnresponsiveStatus) -> Answer {
-        reply(if self.clients.application(ask.psn).is_some() {
+        reply(if self.connections.application(ask.psn).is_some() {
             ReplyMessage::encode(&EventAppUnresponsiveStatusReply::default())
         } else {
             let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
@@ -284,14 +288,14 @@ impl<B: Backings> WindowServer<B> {
         if app.pid != pid
             || reserved
             || self
-                .clients
+                .connections
                 .application(app.psn)
                 .is_some_and(|(owner, _)| owner != client)
         {
             peer_warn!(self, client, "CreateApplication refused", pid = pid.0, app_pid = app.pid.0, psn = %app.psn, "CreateApplication refused");
             return Err(MigError::BadArguments);
         }
-        let Some(mach) = self.clients.mach_mut(client) else {
+        let Some(mach) = self.connections.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         tracing::info!(pid = pid.0, psn = %app.psn, name = %app.name, "Mach application");
@@ -313,7 +317,7 @@ impl<B: Backings> WindowServer<B> {
         let target = if front.psn == ProcessSerialNumber::CURRENT_PROCESS {
             pid
         } else {
-            let Some((_, target)) = self.clients.application(front.psn) else {
+            let Some((_, target)) = self.connections.application(front.psn) else {
                 peer_warn!(self, client, "SetFrontProcess for an unknown process", cid = client.0, psn = %front.psn, "SetFrontProcess for an unknown process");
                 // `procNotFound` is the Carbon status for a psn nobody registered (as `SetNotifications` answers it), not a
                 // MIG error.
@@ -499,7 +503,7 @@ mod tests {
         assert_eq!(retcode(&reply), 0);
         assert_eq!(
             server
-                .clients
+                .connections
                 .mach(client)
                 .unwrap()
                 .application
@@ -614,7 +618,7 @@ mod tests {
             );
         }
         assert_eq!(
-            server.clients.mach(client).unwrap().notifications,
+            server.connections.mach(client).unwrap().notifications,
             ProcessNotificationMask::from_bits_retain(0x20d010)
         );
         // An unknown process, and a process of another connection.
@@ -674,7 +678,7 @@ mod tests {
         };
         let reply = reply_payload(reply);
         assert_eq!((reply.len(), retcode(reply)), (36, 0));
-        let mach = server.clients.mach(client).unwrap();
+        let mach = server.connections.mach(client).unwrap();
         assert_eq!(mach.connection_interests, interests.kinds);
         assert_eq!(mach.process_interests, (Word(2), process.kinds));
         let mask = SetGestureEventSubmask {
@@ -687,7 +691,10 @@ mod tests {
             PortKind::Connection,
             &RequestMessage::encode(&mask),
         );
-        assert_eq!(server.clients.mach(client).unwrap().gesture_mask, mask.mask);
+        assert_eq!(
+            server.connections.mach(client).unwrap().gesture_mask,
+            mask.mask
+        );
     }
 
     #[test]

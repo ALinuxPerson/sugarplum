@@ -12,7 +12,7 @@
 /// Log a warning a peer can trigger: the first of each kind on a connection at `warn`, the repeats at `debug`.
 macro_rules! peer_warn {
     ($server:expr, $client:expr, $kind:literal, $($rest:tt)+) => {
-        if $server.clients.first_warning($client, $kind) {
+        if $server.connections.first_warning($client, $kind) {
             tracing::warn!($($rest)+);
         } else {
             tracing::debug!($($rest)+);

@@ -25,7 +25,7 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         request: &ReserveStructuralRegionIDRange,
     ) -> Answer {
-        let Some(mach) = self.clients.mach_mut(client) else {
+        let Some(mach) = self.connections.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         let count = u64::from(request.count.max(1));
@@ -55,7 +55,7 @@ impl<B: Backings> WindowServer<B> {
         pid: Pid,
         request: AddStructuralRegionOfType,
     ) -> Answer {
-        let Some(mach) = self.clients.mach(client) else {
+        let Some(mach) = self.connections.mach(client) else {
             return Err(MigError::BadArguments);
         };
         let in_range = mach

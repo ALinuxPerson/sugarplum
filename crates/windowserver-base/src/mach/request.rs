@@ -184,7 +184,7 @@ impl<B: Backings> WindowServer<B> {
         );
         if outcome == Outcome::Unhandled {
             let name = routine_by_id(msgh_id).map_or("?", |routine| routine.name);
-            if self.clients.first_unhandled(client, msgh_id) {
+            if self.connections.first_unhandled(client, msgh_id) {
                 tracing::info!("unhandled routine={name} id={msgh_id} port={port:?} pid={pid}");
             } else {
                 tracing::debug!("unhandled routine={name} id={msgh_id} port={port:?} pid={pid}");
@@ -471,9 +471,9 @@ pub(crate) mod tests {
             assert_eq!(&reply[20..24], &29930i32.to_le_bytes());
         }
         assert!(
-            !server.clients.first_unhandled(socket, MessageId(29830)),
+            !server.connections.first_unhandled(socket, MessageId(29830)),
             "already seen"
         );
-        assert!(server.clients.first_unhandled(socket, MessageId(29807)));
+        assert!(server.connections.first_unhandled(socket, MessageId(29807)));
     }
 }

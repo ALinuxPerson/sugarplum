@@ -218,7 +218,7 @@ impl<B: Backings> WindowServer<B> {
         dropped.sort_by_key(|&((socket, _, _), handle)| (socket, handle.0));
         for (key, handle) in dropped {
             self.memory.pages.remove(&key);
-            if self.clients.contains(key.0) {
+            if self.connections.contains(key.0) {
                 fx.send(key.0, ServerMessage::MachMemoryDestroy { handle });
             }
         }

@@ -128,7 +128,7 @@ impl WindowHandler for RemoveWindowFromWindowOrderingGroup {
     }
 }
 
-/// The window is ordered in front whatever the event time, which is 0 at launch (docs/internals/events-and-menus.md); whether
+/// The window is ordered in front whatever the event time, which is 0 at launch (macos-internals/events-and-menus.md); whether
 /// WindowServer skips a stale one is not established.
 impl WindowHandler for OrderFrontConditionally {
     on_window!(Change, Answered);
@@ -142,7 +142,7 @@ impl WindowHandler for OrderFrontConditionally {
 }
 
 /// Apple's server brings the window to the front if `force` is set or the event number is newer than the last one it handled,
-/// then activates the process if `activate` is set (docs/internals/windowserver-mig.md, "Smaller routines"). Ours completes
+/// then activates the process if `activate` is set (skylight-protocol/notes.md, "Smaller routines"). Ours completes
 /// the pending click only and does not act on the two flags.
 impl WindowHandler for DoDeferredOrdering {
     on_window!(Change, Answered);

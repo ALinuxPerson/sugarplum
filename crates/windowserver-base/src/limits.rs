@@ -5,7 +5,7 @@
 //! least ten times the largest value in the four recordings of Big Sur's own clients (`goal27-mig-paired`, `-2`, `-3`
 //! and `-nohost`); the observed maximum is stated with each, and `cargo test -p sugarplum-skylight-protocol --test
 //! recordings -- --nocapture` with `SUGARPLUM_HARNESS_MIG_RECORDINGS` set prints it again (the "observed maxima" lines).
-//! They are the server's own choice, not Apple's: Big Sur's stubs bound only a request's size (`config/skylight-mig/20G1443.tsv`).
+//! They are the server's own choice, not Apple's: Big Sur's stubs bound only a request's size (`skylight-protocol/20G1443.tsv`).
 
 /// Windows one connection may hold (`CreateWindow`). Not measured, so it may be less than ten times what a client of Apple's
 /// makes; Calculator makes 7.

@@ -60,7 +60,7 @@ impl<B: Backings> WindowServer<B> {
 }
 
 /// The answer to `GetWindowOwner`. The access bits and the sharing state are the recorded constants
-/// (docs/reference/windowserver-mig/windows.md, "GetWindowOwner"): no sharing state is kept.
+/// (skylight-protocol/windowserver-mig/windows.md, "GetWindowOwner"): no sharing state is kept.
 pub(super) const fn window_owner(owner: ConnectionId) -> GetWindowOwnerReply {
     GetWindowOwnerReply {
         owner,

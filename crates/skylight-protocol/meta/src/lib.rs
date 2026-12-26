@@ -14,7 +14,7 @@
 //!   message builder, and the codecs that lay out a request's fields.
 //! - [`fields`] and [`replies`]: the types of fields and the replies that several of the groups below use.
 //! - [`routine`]: the 656 routines of the Big Sur `20G1443` server (generated from
-//!   `config/skylight-mig/20G1443.tsv`), which port kind serves which subsystem, and the generic size and
+//!   `skylight-protocol/20G1443.tsv`), which port kind serves which subsystem, and the generic size and
 //!   shape check every stub makes.
 //! - [`handshake`]: the typed requests and replies of the connection handshake, with their layouts.
 //! - [`session`]: the typed session-port routines (notification interests, applications, the front process, the Dock's place,

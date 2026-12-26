@@ -8,7 +8,7 @@
 //! Sizes come from the stubs' `mach_make_memory_entry_64` calls, in SkyLight (`_XGetEventShmem`) and CoreDisplay
 //! (`_CGXGetDisplayShmem`, `CoreDisplay_CopyRealtimeDisplayInfoShmem`), both 20G1443. Of what the pages contain, only the
 //! [`CursorLocation`] in the scoreboard has a type here. The rest is handed out zeroed, which is a documented gap and not a
-//! layout: `docs/reference/windowserver-mig/formats.md` lists the other fields that are known.
+//! layout: `skylight-protocol/windowserver-mig/formats.md` lists the other fields that are known.
 
 #![forbid(unsafe_code)]
 

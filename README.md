@@ -48,6 +48,14 @@ Captured on the development VM. Apple's apps and interface are shown as they cur
 
 `nix develop` (or `direnv allow`) gives a shell with the Rust toolchain and the repo's tools (`just`, `7zz`, `xar`, `ipsw`, `shellcheck` and more). On macOS it keeps Apple's Command Line Tools for compiling, as the scripts expect, and Rosetta is still needed for the `x86_64-apple-darwin` tests. On Linux, `nix build .#sugarplum-windowserver` builds the compositor.
 
+## Getting the source
+
+```sh
+git clone --recurse-submodules https://github.com/SugarplumProject/sugarplum.git
+```
+
+Two parts are repositories of their own: the [SkyLight protocol](https://github.com/SugarplumProject/skylight-protocol), which describes the messages between Mac apps and WindowServer, and the [macOS internals notes](https://github.com/SugarplumProject/macos-internals). All issues are in [this repository](https://github.com/SugarplumProject/sugarplum/issues).
+
 ## License
 
 Sugarplum is licensed under the [Mozilla Public License 2.0](LICENSE). Unless a file says otherwise, this notice applies to every file in the repository:

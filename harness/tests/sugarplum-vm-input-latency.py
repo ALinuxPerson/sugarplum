@@ -14,7 +14,7 @@ A press is answered by the pid's first `window flushed` line after it, if that c
 and `slow` (answers that took 900 ms or more) are over the answered presses, and the first two are `none` without any.
 `no_frame` counts the presses with no frame before the next one or the end of the log: keys typed faster than the app draws,
 Shift, and clicks that change nothing. Many `slow` ones near 1000 or 2000 ms are what a semaphore nobody signals looks like
-(`ReenableUpdateForConnectionSync`, docs/internals/windowserver-mig.md).
+(`ReenableUpdateForConnectionSync`, skylight-protocol/notes.md).
 
 Two limits. A key press names the process it went to, and those of other processes are left out; a button press names none, so
 every left press in the log counts. And only the first frame is measured: a button that highlights at once and changes the

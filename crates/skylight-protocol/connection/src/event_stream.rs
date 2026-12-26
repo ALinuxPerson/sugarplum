@@ -17,7 +17,7 @@
 //! `encode(decode(bytes)) == bytes` holds for every stream that decodes (the unit tests check it over the recorded
 //! streams and over arbitrary bytes).
 //!
-//! What the fields mean is in `docs/internals/windowserver-mig.md`; [`FieldId`] names the ones the server fills.
+//! What the fields mean is in `skylight-protocol/notes.md`; [`FieldId`] names the ones the server fills.
 
 use sugarplum_models::{DesktopSize, EventType, WindowId};
 use sugarplum_skylight_protocol_session::{NotifyKind, ProcessNotificationMask};

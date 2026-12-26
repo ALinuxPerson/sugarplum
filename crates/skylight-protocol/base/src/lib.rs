@@ -13,7 +13,7 @@
 //!   fields, [`calls!`], which declares two enums for a list of requests, one that decodes them and one of their replies, and
 //!   [`wire!`], which lays out the types that only wrap a number or a set of flags.
 //! - [`routine`]: the 656 routines of the Big Sur `20G1443` server ([`table`], generated from
-//!   `config/skylight-mig/20G1443.tsv`), which port kind serves which subsystem, and the generic size and
+//!   `skylight-protocol/20G1443.tsv`), which port kind serves which subsystem, and the generic size and
 //!   shape check every stub makes.
 //! - [`formats`]: the data formats that messages of several groups carry:
 //!   - [`formats::plist`]: [`Plist`](formats::plist::Plist), the bytes of a binary property list, read and written by the

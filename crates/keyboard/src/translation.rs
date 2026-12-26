@@ -2,7 +2,7 @@
 //!
 //! WindowServer translates each key once, before it delivers the event, with one keyboard layout for the whole session:
 //! the last one any client sent in `SetKeyTranslationTable`. The rules are those of `CGSInternalKeyEventTranslate` in
-//! Big Sur 20G1443's SkyLight, described in `docs/internals/windowserver-mig.md`.
+//! Big Sur 20G1443's SkyLight, described in `skylight-protocol/notes.md`.
 
 use sugarplum_models::{EvdevCode, EventFlags, KEYBOARD_TYPE, KeyAction, VirtualKeycode};
 

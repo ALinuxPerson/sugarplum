@@ -1,0 +1,8 @@
+[submodule "skylight-protocol"]
+	path = skylight-protocol
+	url = https://github.com/SugarplumProject/skylight-protocol.git
+	branch = main
+[submodule "macos-internals"]
+	path = macos-internals
+	url = https://github.com/SugarplumProject/macos-internals.git
+	branch = main

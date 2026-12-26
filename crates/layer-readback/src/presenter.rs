@@ -64,7 +64,7 @@ pub struct Presenter {
 ///
 /// Closing `open`, the write end of a pipe the reader waits on, ends the reader. Shutting the socket down would not do:
 /// on macOS a `shutdown` that lands just as the reader starts a `read` sometimes never wakes it
-/// (`docs/internals/unix-sockets.md`). The socket itself closes, and the compositor sees the end, once the reader is
+/// (`macos-internals/unix-sockets.md`). The socket itself closes, and the compositor sees the end, once the reader is
 /// joined and `stream` is dropped.
 struct Link {
     stream: UnixStream,

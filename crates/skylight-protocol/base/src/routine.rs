@@ -27,7 +27,7 @@ pub enum RequestSize {
     /// Exactly this many bytes.
     Fixed(u32),
     /// At least this many, and no more than the stub's own limit: an inline array or string follows, and every one of the
-    /// variable-size stubs check `size - least <= bound` (`config/skylight-mig/20G1443.tsv`, column
+    /// variable-size stubs check `size - least <= bound` (`skylight-protocol/20G1443.tsv`, column
     /// `max_request_size`).
     Between(u32, u32),
     /// At least this many, with no recognized upper bound (none of the 72 variable-size stubs is like this).

@@ -176,7 +176,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         };
         server.handle(client, message)
     };
-    let client = server.connect().unwrap();
+    let client = server.connect(None).unwrap();
     let hello = NewConnectionPort {
         event_port: PortHandle(3),
         bundle: "com.apple.calculator".into(),
@@ -265,7 +265,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     );
 
     // The presenter's hello is answered with the session's display, and that is the only thing it is sent.
-    let presenting = server.connect().unwrap();
+    let presenting = server.connect(Some(Pid(pid))).unwrap();
     let fx = server.handle(presenting, ClientMessage::Present { pid: Pid(pid) });
     let sent = presenter_deliveries(&fx, presenting);
     let [ServerMessage::PresenterAttached { display }] = sent[..] else {
@@ -356,6 +356,31 @@ fn flush_with_stride(
         frame: FrameNumber(1),
     };
     let _ = server.handle(from, message);
+}
+
+#[test]
+fn a_client_presents_only_for_the_process_that_opened_its_socket() {
+    let mut server = server();
+    for pid in [1350, 1351] {
+        let _ = connect(&mut server, pid, "com.apple.calculator");
+    }
+    // Another process's pid, one of an unknown process, and pid 0, which stands for no process, say nothing.
+    for (peer, pid) in [(Some(1350), 1351), (None, 1350), (None, 0), (Some(0), 0)] {
+        let socket = server.connect(peer.map(Pid)).unwrap();
+        let fx = server.handle(socket, ClientMessage::Present { pid: Pid(pid) });
+        let sent = presenter_deliveries(&fx, socket);
+        assert_eq!(
+            sent,
+            [&ServerMessage::PresenterRefused],
+            "{peer:?} for {pid}"
+        );
+        assert!(!server.is_presenter(socket));
+    }
+    // A refused client can still say the right one.
+    let socket = server.connect(Some(Pid(1350))).unwrap();
+    present(&mut server, socket, 1351);
+    present(&mut server, socket, 1350);
+    assert!(server.is_presenter(socket));
 }
 
 #[test]

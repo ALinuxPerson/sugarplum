@@ -87,8 +87,8 @@ mod tests {
     fn a_processs_pages_are_dropped_with_its_last_connection() {
         // Before, pages were kept for the control socket for as long as it lived, whoever asked and however long ago.
         let mut server = server();
-        let control = server.connect().unwrap();
-        let conn = server.connect().unwrap();
+        let control = server.connect(None).unwrap();
+        let conn = server.connect(None).unwrap();
         let reply = ask(
             &mut server,
             conn,
@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn the_event_pages_are_made_once_and_named_in_the_reply() {
         let mut server = server();
-        let control = server.connect().unwrap();
+        let control = server.connect(None).unwrap();
         let fx = send(&mut server, control, sender(300, 1), &GetEventShmem);
         let [create_a, _, create_b, reply] = &fx.deliveries[..] else {
             panic!(

@@ -98,7 +98,7 @@ mod tests {
             retcode(&ask(server, client, sender(700, 1), request))
         }
         let mut server = server();
-        let client = server.connect().unwrap();
+        let client = server.connect(None).unwrap();
         // Its process is known, which the check before the handlers asks for.
         assert!(server.register(client, Pid(700)));
         let refused = code(MigError::BadArguments);

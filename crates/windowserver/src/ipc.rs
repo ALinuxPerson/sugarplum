@@ -15,6 +15,8 @@ use sugarplum_ipc::{MessageDecoder, ServerMessage, encode};
 use sugarplum_models::{ConnectionId, PortHandle};
 use sugarplum_windowserver_base::{Backings, Delivery, Outgoing, WindowServer};
 
+use crate::peer;
+
 /// The most messages a client may leave unread before it is disconnected.
 const QUEUE_LIMIT: usize = 256;
 
@@ -297,7 +299,7 @@ impl IpcServer {
                         .and_then(|()| watch_input(&self.poller, &stream));
                     match ready {
                         Ok(()) => {
-                            if let Some(id) = server.connect() {
+                            if let Some(id) = server.connect(peer::pid(&stream)) {
                                 self.clients.add(id, stream);
                             }
                         }
@@ -532,7 +534,12 @@ mod tests {
 
         /// A connection that reads everything it is sent.
         fn connect(&mut self) -> (ConnectionId, Pipe) {
-            let id = self.server.connect().unwrap();
+            self.connect_from(None)
+        }
+
+        /// The same from a process that the transport knows.
+        fn connect_from(&mut self, peer: Option<Pid>) -> (ConnectionId, Pipe) {
+            let id = self.server.connect(peer).unwrap();
             let pipe = Pipe::default();
             pipe.set_room(usize::MAX);
             self.clients.add(id, pipe.clone());
@@ -605,7 +612,7 @@ mod tests {
             };
             app.write_in(&mach_request(pid, 0, PortKind::Connection, &order.encode()));
             self.poll();
-            let (_, presenter) = self.connect();
+            let (_, presenter) = self.connect_from(Some(Pid(pid)));
             presenter.write_in(&encoded(&ClientMessage::Present { pid: Pid(pid) }));
             presenter.write_in(&encoded(&frame(wid)));
             self.poll();
@@ -809,7 +816,7 @@ mod tests {
     fn a_presenter_and_its_frame_in_one_write_do_not_outlive_the_app() {
         let mut harness = Harness::new();
         let (_, app) = harness.app(60);
-        let (id, presenter) = harness.connect();
+        let (id, presenter) = harness.connect_from(Some(Pid(60)));
         let both = [
             encoded(&ClientMessage::Present { pid: Pid(60) }),
             encoded(&frame(WindowId(100))),
@@ -867,6 +874,19 @@ mod tests {
             decoded(&answer[..len])[..],
             [ServerMessage::MachReply { token: Seq(9), .. }]
         ));
+
+        // A client presents for the process that opened the socket, which is this one, and for no other.
+        let own = std::process::id();
+        let _apps = [own, own + 1].map(|pid| harness.app(pid));
+        for (pid, accepted) in [(own + 1, false), (own, true)] {
+            let present = encoded(&ClientMessage::Present { pid: Pid(pid) });
+            client.write_all(&present).unwrap();
+            let _ = ipc.poll(&mut harness.server);
+            let len = client.read(&mut answer).unwrap();
+            let answer = decoded(&answer[..len]);
+            let attached = matches!(answer[..], [ServerMessage::PresenterAttached { .. }]);
+            assert_eq!(attached, accepted, "{answer:?}");
+        }
         drop(ipc);
         assert!(!path.exists());
     }

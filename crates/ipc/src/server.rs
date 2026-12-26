@@ -15,7 +15,7 @@ pub enum ServerMessage {
         display: DisplayConfig,
     },
     /// The sender of a [`ClientMessage::Present`](crate::ClientMessage::Present) is not its process's presenter: the process
-    /// has no Mach connection, or it still has another presenter.
+    /// has no Mach connection, it still has another presenter, or it is not known to be the one that opened the socket.
     PresenterRefused,
     /// The answer to a [`ClientMessage::MachRequest`](crate::ClientMessage::MachRequest).
     MachReply {

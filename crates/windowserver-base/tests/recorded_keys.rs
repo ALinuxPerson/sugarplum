@@ -108,7 +108,7 @@ mod imp {
                 SessionUser::default(),
                 NoPixels,
             );
-            let client = server.connect().unwrap();
+            let client = server.connect(None).unwrap();
             let mut session = Self { server, client };
             let psn = ProcessSerialNumber { high: 0, low: 9 };
             session.ask(

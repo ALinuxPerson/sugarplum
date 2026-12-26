@@ -38,7 +38,7 @@ fn refusal(fx: &Outgoing, tool: ConnectionId) -> ScreenshotError {
 #[test]
 fn a_bad_file_name_is_answered_at_once() {
     let mut server = server();
-    let tool = server.connect().unwrap();
+    let tool = server.connect(None).unwrap();
     for message in [screenshot("../a.png"), window_list("../w.json")] {
         let fx = server.handle(tool, message);
         assert_eq!(refusal(&fx, tool), ScreenshotError::Name);
@@ -49,7 +49,7 @@ fn a_bad_file_name_is_answered_at_once() {
 fn a_tool_gets_its_answer_and_is_not_taken_for_an_app() {
     let mut server = server();
     let (app, wid) = client_with_window(&mut server, APP);
-    let tool = server.connect().unwrap();
+    let tool = server.connect(None).unwrap();
 
     let fx = server.handle(tool, screenshot("a.png"));
     assert!(fx.deliveries.is_empty(), "{:?}", fx.deliveries);
@@ -88,7 +88,7 @@ fn a_presenter_may_not_ask_and_a_frame_of_no_presenter_is_dropped() {
         assert!(fx.deliveries.is_empty());
         assert!(fx.screenshots.is_empty() && fx.window_lists.is_empty());
     }
-    let stranger = server.connect().unwrap();
+    let stranger = server.connect(None).unwrap();
     for sender in [app, stranger] {
         let frame = ClientMessage::Flush {
             wid,

@@ -47,7 +47,7 @@ pub(crate) fn server() -> WindowServer<NoPixels> {
 }
 
 pub(crate) fn connect(server: &mut WindowServer<NoPixels>, pid: u32, bundle: &str) -> ConnectionId {
-    let client = server.connect().unwrap();
+    let client = server.connect(Some(Pid(pid))).unwrap();
     let fx = send(
         server,
         client,
@@ -102,7 +102,7 @@ pub(crate) fn client_window(
 
 /// A socket that presents for `pid`, and what the server did with its hello.
 pub(crate) fn presenter(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
-    let socket = server.connect().unwrap();
+    let socket = server.connect(Some(Pid(pid))).unwrap();
     let _ = server.handle(socket, ClientMessage::Present { pid: Pid(pid) });
     socket
 }

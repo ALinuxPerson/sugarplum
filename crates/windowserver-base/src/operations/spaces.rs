@@ -75,7 +75,7 @@ mod tests {
     #[test]
     fn a_connections_space_is_there_for_all_until_the_connection_closes() {
         let mut server = server();
-        let maker = server.connect().unwrap();
+        let maker = server.connect(None).unwrap();
         assert!(server.register(maker, Pid(10)));
         let all = SpaceMask::ALL;
         let made = server.create_connection_space(maker, SpaceType::Fullscreen, "Full".to_string());

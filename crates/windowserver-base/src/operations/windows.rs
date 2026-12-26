@@ -170,7 +170,7 @@ mod tests {
     /// A session with a window of 50 by 40 points.
     fn server_with_window() -> (WindowServer<NoPixels>, WindowKey) {
         let mut server = server();
-        let app = server.connect().unwrap();
+        let app = server.connect(None).unwrap();
         assert!(server.register(app, Pid(10)));
         let bounds = DesktopRect::new(0, 0, 50, 40);
         let wid = server.create_window(app, Pid(10), bounds, &mut Outgoing::default());

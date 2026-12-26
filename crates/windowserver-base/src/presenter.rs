@@ -7,12 +7,14 @@ use sugarplum_models::{ConnectionId, Pid};
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
-    /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless the
-    /// process has a connection, `client` is neither registered as an app nor already a presenter (a presenter
-    /// is bound once, to one pid), and no other connection presents for that process.
+    /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless that
+    /// process opened the socket and has a connection, `client` is neither registered as an app nor already a presenter (a
+    /// presenter is bound once, to one pid), and no other connection presents for that process.
     pub(crate) fn attach_presenter(&mut self, client: ConnectionId, pid: Pid) -> Outgoing {
         let mut fx = Outgoing::default();
+        let peer = self.connections.peer_of(client);
         if pid != Pid::default()
+            && peer == Some(pid)
             && self.is_connected(pid)
             && self.pid_of(client).is_none()
             && self.connections.presents_for(client).is_none()
@@ -30,6 +32,7 @@ impl<B: Backings> WindowServer<B> {
                 "presenter refused",
                 cid = client.0,
                 pid = pid.0,
+                peer = ?peer.map(|peer| peer.0),
                 "presenter refused"
             );
             fx.send(client, ServerMessage::PresenterRefused);

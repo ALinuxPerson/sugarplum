@@ -120,7 +120,7 @@ fn the_displays_info_agrees_with_what_the_server_says_of_it_elsewhere() {
 #[test]
 fn no_display_has_a_service() {
     let mut server = server();
-    let socket = server.connect().unwrap();
+    let socket = server.connect(None).unwrap();
     let mut service = |display, unit| {
         let unit = DisplayUnit(unit);
         let request = ServiceForDisplayNumber { display, unit }.encode();

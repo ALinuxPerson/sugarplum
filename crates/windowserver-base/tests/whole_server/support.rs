@@ -378,7 +378,7 @@ pub(crate) struct Client {
 
 pub(crate) fn open(server: &mut Server, pid: u32) -> Client {
     Client {
-        id: server.connect().unwrap(),
+        id: server.connect(Some(Pid(pid))).unwrap(),
         pid: Pid(pid),
     }
 }
@@ -421,7 +421,7 @@ pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
         clear: ProcessNotificationMask::empty(),
     };
     assert!(succeeded(&send(server, client, &every_change_of_the_keys)));
-    let presenter = server.connect().unwrap();
+    let presenter = server.connect(Some(client.pid)).unwrap();
     let _ = server
         .inner
         .handle(presenter, ClientMessage::Present { pid: client.pid });

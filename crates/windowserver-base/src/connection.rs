@@ -20,6 +20,8 @@ const FIRST_CONNECTION: ConnectionId = ConnectionId(0x10001);
 /// One open connection: an app's, the relay's control socket, a presenter's or a tool's.
 #[derive(Default)]
 pub(crate) struct Connection {
+    /// The process that opened the socket, if the transport knows it. The relay opens those of the apps.
+    peer: Option<Pid>,
     /// Written only by [`Connections::register`].
     pid: Option<Pid>,
     /// What an app has said about itself, from its `NewConnectionPort` on.
@@ -54,10 +56,14 @@ impl Default for Connections {
 }
 
 impl Connections {
-    pub fn connect(&mut self) -> Option<ConnectionId> {
+    pub fn connect(&mut self, peer: Option<Pid>) -> Option<ConnectionId> {
         let id = self.next;
         self.next = ConnectionId(id.0.checked_add(1)?);
-        self.by_id.insert(id, Connection::default());
+        let connection = Connection {
+            peer,
+            ..Connection::default()
+        };
+        self.by_id.insert(id, connection);
         Some(id)
     }
 
@@ -92,6 +98,11 @@ impl Connections {
             .iter()
             .find(|(_, connection)| connection.pid == Some(pid))
             .map(|(&id, _)| id)
+    }
+
+    /// The process that opened a connection's socket, if the transport knows it.
+    pub fn peer_of(&self, id: ConnectionId) -> Option<Pid> {
+        self.by_id.get(&id)?.peer
     }
 
     pub fn pid_of(&self, id: ConnectionId) -> Option<Pid> {
@@ -228,7 +239,7 @@ mod tests {
     #[test]
     fn an_operation_that_is_not_read_is_new_once_for_each_connection() {
         let mut connections = Connections::default();
-        let [a, b] = [(); 2].map(|()| connections.connect().unwrap());
+        let [a, b] = [(); 2].map(|()| connections.connect(None).unwrap());
         let mut first = |id, opcode| connections.first_unread(id, Opcode(opcode));
         assert!(first(a, 0x50));
         assert!(!first(a, 0x50));
@@ -242,7 +253,7 @@ mod tests {
         let mut connections = Connections::default();
         let psn = ProcessSerialNumber { high: 0, low: 1 };
         let apps = [(); 2].map(|()| {
-            let id = connections.connect().unwrap();
+            let id = connections.connect(None).unwrap();
             let app = AppConnection::new("com.apple.finder".into(), PortHandle::NULL);
             connections.get_mut(id).unwrap().app = Some(app);
             id
@@ -255,7 +266,7 @@ mod tests {
             assert!(connections.queue_service_request(app, 2, psn));
         }
         // One that is no app's takes no number.
-        let socket = connections.connect().unwrap();
+        let socket = connections.connect(None).unwrap();
         assert!(!connections.queue_service_request(socket, 2, psn));
         assert_eq!(connections.next_service_request, ServiceRequestId(1));
         let numbers = apps.map(|app| {

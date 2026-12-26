@@ -120,9 +120,12 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// Add a client socket. `None` once connection IDs run out.
-    pub fn connect(&mut self) -> Option<ConnectionId> {
-        self.connections.connect()
+    /// Add a client socket, which the process `peer` opened. `None` once connection IDs run out.
+    ///
+    /// `peer` is what the caller found out about the socket itself, not what the client says, and `None` if it couldn't. A
+    /// client presents frames for that process only (`ClientMessage::Present`), so one of an unknown process for none.
+    pub fn connect(&mut self, peer: Option<Pid>) -> Option<ConnectionId> {
+        self.connections.connect(peer)
     }
 
     /// Handle one message from a client.
@@ -640,7 +643,7 @@ mod tests {
         assert_eq!(server.memory.scoreboard(client), None);
         assert_eq!(server.structural_regions().count(), 0);
         assert!(!server.structural_regions.has_reserved(client, id));
-        let other = server.connect().unwrap();
+        let other = server.connect(None).unwrap();
         let registered = server.hot_keys.register_special(key, others, other);
         assert_eq!(registered, Ok(()));
         assert!(!server.is_universal_owner(client));
@@ -656,7 +659,7 @@ mod tests {
     #[test]
     fn a_connection_without_a_process_leaves_no_universal_owner_or_dock_place() {
         let mut server = server();
-        let [socket, other] = [(); 2].map(|()| server.connect().unwrap());
+        let [socket, other] = [(); 2].map(|()| server.connect(None).unwrap());
         let before = server.dock_place();
         assert!(server.claim_universal_owner(socket));
         server.set_dock_place(socket, DOCK_PLACE);

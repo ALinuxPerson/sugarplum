@@ -68,7 +68,7 @@ mod tests {
         ];
         for go in ways {
             let mut server = server();
-            let client = server.connect().unwrap();
+            let client = server.connect(None).unwrap();
             let pid = Pid(10);
             assert!(server.register(client, pid));
             let mut fx = Outgoing::default();
@@ -102,7 +102,7 @@ mod tests {
     fn a_clicked_panel_keeps_the_keys_when_the_front_app_closes_and_no_other_follows() {
         let mut server = server();
         let [front, other] = [10, 20].map(|pid| {
-            let client = server.connect().unwrap();
+            let client = server.connect(None).unwrap();
             assert!(server.register(client, Pid(pid)));
             client
         });

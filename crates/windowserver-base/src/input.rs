@@ -686,7 +686,7 @@ mod tests {
         }
 
         let mut server = server();
-        let app = server.connect().unwrap();
+        let app = server.connect(None).unwrap();
         assert!(server.register(app, Pid(10)));
         let button = |button: MouseButton, down| Input::Button {
             code: button.evdev(),
@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn a_press_for_no_window_has_its_place_on_the_desktop_as_its_place_in_the_window() {
         let mut server = server();
-        let tracker = server.connect().unwrap();
+        let tracker = server.connect(None).unwrap();
         assert!(server.register(tracker, Pid(10)));
         server.place_pointer(DesktopPoint::new(600, 500));
         let mut fx = Outgoing::default();

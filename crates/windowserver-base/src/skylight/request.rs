@@ -316,7 +316,7 @@ pub(crate) mod tests {
 
     /// A client of pid `pid` on a new socket, connected as `NewConnectionPort` connects it.
     pub(crate) fn new_client(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
-        let socket = server.connect().unwrap();
+        let socket = server.connect(None).unwrap();
         let _ = ask(
             server,
             socket,
@@ -329,7 +329,7 @@ pub(crate) mod tests {
     #[test]
     fn refused_requests_get_the_error_reply_with_the_right_id() {
         let mut server = server();
-        let control = server.connect().unwrap();
+        let control = server.connect(None).unwrap();
         let reply = call(
             &mut server,
             control,
@@ -356,7 +356,7 @@ pub(crate) mod tests {
     #[test]
     fn a_request_without_a_token_gets_no_reply() {
         let mut server = server();
-        let control = server.connect().unwrap();
+        let control = server.connect(None).unwrap();
         let payload = RequestMessage::encode(&GetSessionPort);
         let fx = effects(
             &mut server,
@@ -371,7 +371,7 @@ pub(crate) mod tests {
     #[test]
     fn connection_port_requests_need_the_bound_pid() {
         let mut server = server();
-        let socket = server.connect().unwrap();
+        let socket = server.connect(None).unwrap();
         // A per-connection routine that is a valid 24-byte simple request.
         let request = MessageBuilder::request(MessageId(29200)).build();
         let reply = call(
@@ -412,7 +412,7 @@ pub(crate) mod tests {
     #[test]
     fn unhandled_routines_are_answered_with_bad_id_and_remembered_by_name() {
         let mut server = server();
-        let socket = server.connect().unwrap();
+        let socket = server.connect(None).unwrap();
         // `ReleaseEventTap` (29830), a valid 36-byte simple request on the session port that is not written yet.
         let request = MessageBuilder::request(MessageId(29830))
             .body(&[0; 12])

@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn a_process_that_left_has_its_pages_destroyed_on_each_open_socket() {
         let mut server = server();
-        let sockets = [(); 2].map(|()| server.connect().unwrap());
+        let sockets = [(); 2].map(|()| server.connect(None).unwrap());
         let closed = ConnectionId(1);
         let (left, stays) = (Pid(10), Pid(20));
         let page = |index| PortHandle::memory(index).unwrap();

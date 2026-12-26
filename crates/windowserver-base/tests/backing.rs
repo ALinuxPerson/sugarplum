@@ -128,7 +128,7 @@ fn tell(server: &mut Server, client: Client, request: &impl RequestMessage) -> O
 
 fn socket(server: &mut Server, pid: u32) -> Client {
     Client {
-        id: server.connect().unwrap(),
+        id: server.connect(Some(Pid(pid))).unwrap(),
         pid: Pid(pid),
     }
 }

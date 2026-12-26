@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use sugarplum_models::{ConnectionId, DisplayConfig, Pid, WindowId};
 use sugarplum_paths as paths;
-use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::{CaContext, Layer};
+use sugarplum_sys::{darwin, skylight};
 
 use crate::FAILURE;
 use crate::bitmap::{Bitmap, Detail};
@@ -367,9 +367,9 @@ pub unsafe fn create_layer_context(cid: u32, context_id: *mut u32, port: *mut u3
 /// Returns 0, and [`FAILURE`] (1000) for a null context, as Apple's does. Checked in the disassembly of Big Sur
 /// `20G1443`'s SkyLight: the arguments are `int cid`, `uint32_t wid` and `CAContext *context`, the result is an `int`.
 /// Apple's returns 1000 for a null context (it does not detach anything), for a window id its connection does not know
-/// and for a window that is not a layer-hosting one (both lookups the library cannot make), the `mach_msg` error if
-/// sending the id to WindowServer fails (not knowable either), and 0 when it kept the context. Only the null context
-/// is verified to be recognised here; the other cases answer 0.
+/// and for a window that is not a layer-hosting one, the `mach_msg` error if sending the id to WindowServer fails, and 0
+/// when it kept the context. The library asks SkyLight for the window's bounds to tell whether it knows the window. It can't
+/// tell the last two failures, and answers 0 for them.
 ///
 /// # Safety
 ///
@@ -386,16 +386,31 @@ pub unsafe fn set_window_layer_context(cid: u32, wid: u32, context: *mut c_void)
             .with_logging(|| tracing::debug!(cid, wid, "SLSSetWindowLayerContext: null context"));
         return FAILURE;
     };
-    library.with_logging(|| tracing::debug!(cid, wid, "SLSSetWindowLayerContext"));
+    set_window_context(library, ConnectionId(cid), WindowId(wid), context)
+}
+
+/// Read the window's context back from now on, unless SkyLight does not know the window.
+fn set_window_context(
+    library: &'static Library,
+    cid: ConnectionId,
+    wid: WindowId,
+    context: CaContext,
+) -> i32 {
+    // Asked before the state is locked: SkyLight has locks of its own.
+    if let Err(error) = skylight::window_bounds(cid, wid) {
+        library.with_logging(|| {
+            tracing::debug!(cid = cid.0, wid = wid.0, %error, "SLSSetWindowLayerContext: unknown window");
+        });
+        return FAILURE;
+    }
+    library.with_logging(|| tracing::debug!(cid = cid.0, wid = wid.0, "SLSSetWindowLayerContext"));
     let now = Instant::now();
     let previous = {
         let mut state = library.state();
         state.context_set = Some(now);
         // A window with surfaces shows the new context at the next pass.
         state.pacing.reset();
-        state
-            .table
-            .set(ConnectionId(cid), WindowId(wid), context, now)
+        state.table.set(cid, wid, context, now)
     };
     // A replaced context is released after the lock: deallocating one may call back into SkyLight.
     drop(previous);
@@ -441,6 +456,15 @@ mod tests {
         // Before: the replacement answered 0 for a null context, where Apple's answers 1000.
         // SAFETY: null is allowed by the contract.
         let unset = unsafe { set_window_layer_context(5, 123, std::ptr::null_mut()) };
+        assert_eq!(unset, FAILURE);
+        assert!(library().state().table.is_empty());
+    }
+
+    #[test]
+    fn a_window_that_skylight_does_not_know_is_refused_with_1000_and_changes_nothing() {
+        // No connection of this process has a window.
+        let context = CaContext::shadowed_square(20.0, 1.0).expect("a context");
+        let unset = set_window_context(library(), ConnectionId(5), WindowId(123), context);
         assert_eq!(unset, FAILURE);
         assert!(library().state().table.is_empty());
     }

@@ -106,7 +106,7 @@ impl Rig {
 
     /// A client that has connected and registered an application.
     fn app(&mut self, pid: u32, low: u32) -> App {
-        let client = self.server.connect().unwrap();
+        let client = self.server.connect(None).unwrap();
         let new = NewConnectionPort {
             event_port: EVENT_PORT,
             bundle: "com.apple.calculator".into(),
@@ -446,7 +446,7 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
 fn the_pointers_position_is_written_before_the_client_is_woken_for_the_move() {
     let (mut rig, app, _) = calculator();
     rig.activate(&app, 0x33033);
-    let control = rig.server.connect().unwrap();
+    let control = rig.server.connect(None).unwrap();
     let request = RequestMessage::encode(&GetEventShmem);
     let _ = rig.send(control, app.pid, PortKind::Session, &request);
     let fx = rig.input(Input::Motion(DesktopPoint::new(956, 68)), 1000 * MS);
@@ -484,7 +484,7 @@ fn a_background_mask_reaches_the_whole_screen_until_the_app_has_a_shape() {
     let mut other = rig.app(981, 0x34034);
     let under = rig.window(&mut other, DesktopPoint::new(100, 100), (200, 200));
     rig.activate(&app, 0x33033);
-    let control = rig.server.connect().unwrap();
+    let control = rig.server.connect(None).unwrap();
     let request = RequestMessage::encode(&GetEventShmem);
     let _ = rig.send(control, app.pid, PortKind::Session, &request);
 
@@ -1196,7 +1196,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
     // The wake goes to the receiving connection's own event port: two connections of one process each have their own.
     let mut rig = Rig::new();
     let first = rig.app(980, 0x33033);
-    let newer = rig.server.connect().unwrap();
+    let newer = rig.server.connect(None).unwrap();
     let new = NewConnectionPort {
         event_port: PortHandle(9),
         bundle: "com.apple.calculator".into(),
@@ -1253,7 +1253,7 @@ fn set_front(rig: &mut Rig, app: &App, psn: u32) -> Outgoing {
 
 /// The relay's control socket: the one that the requests with no connection of their own come on.
 fn relay(rig: &mut Rig) -> ConnectionId {
-    let client = rig.server.connect().unwrap();
+    let client = rig.server.connect(None).unwrap();
     let ask = RequestMessage::encode(&GetSessionPort);
     let _ = rig.send(client, 980, PortKind::Session, &ask);
     client
@@ -1344,7 +1344,7 @@ fn an_app_with_no_serial_number_is_not_reported_and_ends_the_wait_of_the_one_bef
     let first = rig.app(980, 0x33033);
     let _ = set_front(&mut rig, &first, 0x33033);
     assert!(rig.server.awaits_front_report());
-    let nameless = rig.server.connect().unwrap();
+    let nameless = rig.server.connect(None).unwrap();
     let new = RequestMessage::encode(&NewConnectionPort {
         event_port: EVENT_PORT,
         bundle: "com.example.nameless".into(),

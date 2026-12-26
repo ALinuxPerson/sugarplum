@@ -94,7 +94,7 @@ fn send(server: &mut Server, client: Client, port: PortKind, seq: u32, payload: 
 
 fn socket(server: &mut Server, pid: u32) -> Client {
     Client {
-        id: server.connect().unwrap(),
+        id: server.connect(Some(Pid(pid))).unwrap(),
         pid: Pid(pid),
     }
 }

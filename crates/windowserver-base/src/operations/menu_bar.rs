@@ -165,7 +165,7 @@ mod tests {
 
     /// A connection with an item's window of 60 points that is not in the bar yet.
     fn item_window(server: &mut Server, pid: u32) -> (ConnectionId, WindowKey) {
-        let (client, pid) = (server.connect().unwrap(), Pid(pid));
+        let (client, pid) = (server.connect(None).unwrap(), Pid(pid));
         assert!(server.register(client, pid));
         let mut fx = Outgoing::default();
         let bounds = DesktopRect::new(0, 0, 60, 24);
@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_not_to_be() {
         let mut server = server();
-        let (owner, pid) = (server.connect().unwrap(), Pid(10));
+        let (owner, pid) = (server.connect(None).unwrap(), Pid(10));
         assert!(server.register(owner, pid));
         server.request_activation(pid, pid, FrontOptions::empty(), &mut Outgoing::default());
         let set_space = |server: &mut Server, space| {

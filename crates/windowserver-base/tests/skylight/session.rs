@@ -26,7 +26,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
         WindowServer::new(config, user, NoPixels::default())
     };
     let ask = |server: &mut WindowServer<NoPixels>| {
-        let socket = server.connect().unwrap();
+        let socket = server.connect(None).unwrap();
         let request = CopySessionClientDictionary {
             audit_session: 100_006,
             uid: 501,

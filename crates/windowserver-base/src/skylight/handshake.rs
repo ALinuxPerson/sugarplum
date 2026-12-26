@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn the_session_routines_answer_with_the_reserved_session_handle() {
         let mut server = server();
-        let control = server.connect().unwrap();
+        let control = server.connect(None).unwrap();
         let who = sender(300, 1);
         let reply = call(
             &mut server,
@@ -107,8 +107,8 @@ mod tests {
     #[test]
     fn a_connection_is_bound_and_answers_for_its_pid() {
         let mut server = server();
-        let control = server.connect().unwrap();
-        let socket = server.connect().unwrap();
+        let control = server.connect(None).unwrap();
+        let socket = server.connect(None).unwrap();
         let reply = ask(
             &mut server,
             socket,
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn a_connection_port_descriptor_must_be_a_moved_send_right() {
         let mut server = server();
-        let socket = server.connect().unwrap();
+        let socket = server.connect(None).unwrap();
         let mut new = new_connection("com.apple.calculator").encode();
         new[38] = Disposition::CopySend.into();
         let reply = call(&mut server, socket, sender(9, 1), PortKind::Session, &new);
@@ -169,7 +169,7 @@ mod tests {
     fn a_connection_leaves_the_session_with_its_socket() {
         let mut server = server();
         let sockets = [20, 30].map(|pid| {
-            let socket = server.connect().unwrap();
+            let socket = server.connect(None).unwrap();
             let hello = new_connection("com.apple.calculator");
             let _ = ask(&mut server, socket, sender(pid, 1), &hello);
             socket
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn a_control_socket_never_becomes_an_app() {
         let mut server = server();
-        let control = server.connect().unwrap();
+        let control = server.connect(None).unwrap();
         for (pid, token) in [(11, 1), (12, 2), (13, 3)] {
             let _ = call(
                 &mut server,

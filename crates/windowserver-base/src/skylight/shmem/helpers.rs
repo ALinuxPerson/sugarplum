@@ -92,7 +92,7 @@ mod tests {
             down,
         };
         let mut server = server();
-        let relays = [(); 2].map(|()| server.connect().unwrap());
+        let relays = [(); 2].map(|()| server.connect(None).unwrap());
         // No scoreboard, nothing to write.
         assert_eq!(writes(&server.input(at(1, 1), HostTime::default())), []);
         server.place_pointer(DesktopPoint::new(640, 400));
@@ -125,8 +125,8 @@ mod tests {
     #[test]
     fn the_scoreboard_outlives_the_process_that_asked_first() {
         let mut server = server();
-        let control = server.connect().unwrap();
-        let app = server.connect().unwrap();
+        let control = server.connect(None).unwrap();
+        let app = server.connect(None).unwrap();
         let connected = ask(
             &mut server,
             app,

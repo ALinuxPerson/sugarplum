@@ -12,6 +12,7 @@ mod cursor;
 mod drm;
 mod input;
 mod ipc;
+mod peer;
 mod scene;
 mod screenshot;
 mod tools;

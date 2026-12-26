@@ -22,7 +22,7 @@ pub enum ClientMessage {
     /// [`WindowGone`](crate::ServerMessage::WindowGone) for each window that goes (and for a `Flush` of one that does not
     /// exist).
     Present {
-        /// The process it presents for, which is the sender's own.
+        /// The process it presents for, which must be the one that opened the socket.
         pid: Pid,
     },
     /// Publish a frame for the current window size.

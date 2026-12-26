@@ -409,9 +409,8 @@ fn a_presenter_is_bound_once_and_there_is_one_per_process() {
 }
 
 #[test]
-fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_not_mapped() {
+fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_does_not_show_it() {
     use sugarplum_mig::window::OrderFrontConditionally;
-    // Before: a Mach window had `ordered: None`, which a flush treats as "not ordered out", so the frame mapped it.
     let mut server = server();
     let (client, wid) = shaped_client(&mut server, 1400, 100, 100);
     let presenting = presenter(&mut server, 1400);
@@ -423,10 +422,10 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_not_mapped() {
         "the frame is stored"
     );
     assert!(
-        !window.is_mapped(),
-        "a window the app has not ordered in is not mapped by a frame"
+        !window.is_ordered_in(),
+        "a frame does not order a window in"
     );
-    // Ordering it in maps it, with the stored frame.
+    // Ordering it in shows it, with the stored frame.
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },
         wid,
@@ -446,7 +445,7 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_not_mapped() {
             .server()
             .window((Pid(1400), wid))
             .unwrap()
-            .is_mapped()
+            .is_ordered_in()
     );
 }
 

@@ -8,8 +8,8 @@ use sugarplum_models::{
 use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
-    /// Create a window for `client` where it asks for it, on screen or not, on top of the windows of the default level. It is on screen from its first frame, unless it is ordered out before. `None` once
-    /// window numbers run out.
+    /// Create a window for `client` where it asks for it, on screen or not, on top of the windows of the default level. It is
+    /// shown once it is ordered in, with the frames it was given before. `None` once window numbers run out.
     pub fn create_window(
         &mut self,
         client: ConnectionId,
@@ -32,22 +32,6 @@ impl<B: Backings> WindowServer<B> {
             "window created"
         );
         fx.redraw = true;
-        Some(wid)
-    }
-
-    /// [`Self::create_window`], but the window is not on screen until the client orders it in: a frame that arrives first is
-    /// stored, not mapped.
-    pub fn create_window_ordered_out(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        rect: DesktopRect,
-        fx: &mut Effects,
-    ) -> Option<WindowId> {
-        let wid = self.create_window(client, pid, rect, fx)?;
-        if let Some(win) = self.windows.get_mut((pid, wid)) {
-            win.ordered = Some(false);
-        }
         Some(wid)
     }
 

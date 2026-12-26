@@ -448,7 +448,7 @@ impl<B: Backings> WindowServer<B> {
     /// panel's does, while the front app keeps the front and the menu bar. Returns whether the
     /// screen may have changed.
     pub(crate) fn complete_click(&mut self, key: WindowKey, fx: &mut Effects) -> bool {
-        let Some(win) = self.windows.get(key).filter(|win| win.mapped) else {
+        let Some(win) = self.windows.get(key).filter(|win| win.ordered) else {
             return false;
         };
         let prevents = win.tags.contains(WindowTags::PREVENTS_ACTIVATION);
@@ -467,7 +467,7 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn key_focus_window(&self) -> Option<WindowKey> {
         self.sessions
             .key_focus
-            .filter(|&key| self.windows.get(key).is_some_and(|win| win.mapped))
+            .filter(|&key| self.windows.get(key).is_some_and(|win| win.ordered))
     }
 
     fn key(&mut self, code: XkbKeycode, pressed: bool, timestamp: HostTime, fx: &mut Effects) {

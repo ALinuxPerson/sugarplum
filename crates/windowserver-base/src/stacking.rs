@@ -139,7 +139,7 @@ impl Stacking {
         self.order.retain(|&key| windows.contains(key));
     }
 
-    /// The windows that are mapped and have a frame, or are fading out when `fading`, and are not
+    /// The windows that are ordered in and have a frame, or are fading out when `fading`, and are not
     /// status items squeezed out of the bar, in stacking order.
     fn candidates<'a>(
         &'a self,
@@ -150,7 +150,7 @@ impl Stacking {
             .iter()
             .filter_map(|&key| windows.get(key))
             .filter(move |win| {
-                (win.mapped || (fading && win.is_fading())) && win.presented && !win.status_hidden
+                (win.ordered || (fading && win.is_fading())) && win.presented && !win.status_hidden
             })
     }
 

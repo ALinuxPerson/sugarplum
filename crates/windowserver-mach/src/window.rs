@@ -577,7 +577,7 @@ impl<B: Backings> MachWindowServer<B> {
             .map_or_else(DesktopRect::default, DesktopRect::from_box);
         let created = if self.server.connection_windows(client) < MAX_WINDOWS_PER_CONNECTION {
             self.change(fx, |server, effects| {
-                server.create_window_ordered_out(client, pid, rect, effects)
+                server.create_window(client, pid, rect, effects)
             })
         } else {
             None

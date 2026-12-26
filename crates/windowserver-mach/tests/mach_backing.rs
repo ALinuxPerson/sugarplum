@@ -436,7 +436,7 @@ fn a_backing_goes_from_the_request_for_it_to_a_published_frame() {
     assert!(fx.redraw);
     let win = server.server().window(key).unwrap();
     assert_eq!(
-        (win.backing_size(), win.stride(), win.is_mapped()),
+        (win.backing_size(), win.stride(), win.is_ordered_in()),
         (PixelSize::new(10, 4), Stride(40), false),
         "stored, and off screen until ordered in"
     );

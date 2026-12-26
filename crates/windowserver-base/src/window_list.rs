@@ -7,7 +7,7 @@ use crate::{Backings, Surface, SurfaceContent, WindowServer};
 impl<B: Backings> WindowServer<B> {
     /// Every window front to back, as the debug window list: `{"count", "windows": [...]}` with, per window,
     /// `index` (0 is the front), `number`, `owner_pid`, `connection`, `level`, `tier`, `bounds` (x, y, w, h),
-    /// `alpha`, `ordered_in` (the server maps it), `onscreen` (it is drawn), `tags` (the first 64 bits as hex),
+    /// `alpha`, `ordered_in`, `onscreen` (it is drawn), `tags` (the first 64 bits as hex),
     /// `title`, `menu_bar_image` and `surfaces`, the topmost first, with `id`, `bounds`, `ordered_in`, `opaque`,
     /// `resolution` and `content`. Windows that are not on screen follow those that are.
     pub fn window_list(&self) -> (Value, u32) {
@@ -56,7 +56,7 @@ impl<B: Backings> WindowServer<B> {
                         "h": rect.size.height,
                     },
                     "alpha": win.alpha(),
-                    "ordered_in": win.mapped,
+                    "ordered_in": win.ordered,
                     "onscreen": tier != "off_screen",
                     "tags": format!("{:#x}", win.tags.low_u64()),
                     "title": win.title,

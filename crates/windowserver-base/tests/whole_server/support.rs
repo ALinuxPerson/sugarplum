@@ -183,6 +183,7 @@ pub(crate) fn add_window_quietly(
     let scale = server.display().scale_factor();
     flush(server, window, width * scale, height * scale);
     server.mark_presented(window);
+    let _ = order(server, window, OrderPlace::Above);
     window
 }
 

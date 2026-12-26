@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use sugarplum_models::{
-    DesktopPoint, DesktopSize, HostTime, OrderPlace, PixelScale, PixelSize, TransformPlacement,
-    WindowId, WindowLevel, WindowPoint, WindowTags,
+    DesktopPoint, DesktopSize, HostTime, OrderPlace, PixelScale, PixelSize, Stride,
+    TransformPlacement, WindowId, WindowLevel, WindowPoint, WindowTags,
 };
 use sugarplum_windowserver_base::{
     Effects, Event, HitStart, WindowHit, WindowKey, WindowTransform,
@@ -25,6 +25,7 @@ fn windows_have_numbers_places_and_owners_of_their_own() {
     assert_ne!(a_win.1, b_win.1);
     for (window, x) in [(a_win, 100), (b_win, 200)] {
         let _ = move_to(&mut server, window, x, 0);
+        let _ = order(&mut server, window, OrderPlace::Above);
         flush(&mut server, window, 50, 40);
         server.mark_presented(window);
     }
@@ -91,6 +92,53 @@ fn a_window_keeps_what_is_set_on_it_and_a_status_item_its_place_and_level() {
         (win.level(), win.is_ordered_in()),
         (WindowLevel::Status, true)
     );
+}
+
+#[test]
+fn a_window_is_shown_while_it_is_ordered_in_and_never_because_of_a_frame() {
+    let mut server = server();
+    let app = connect(&mut server, 10);
+    let window = create(&mut server, app, 50, 40);
+    let mut generation = 0;
+    let mut draw = |server: &mut Server| {
+        generation += 1;
+        let size = PixelSize::new(50, 40);
+        assert!(server.flush_window(window, size, Stride(0), generation, generation));
+        assert!(server.dirty_windows().any(|win| win.key() == window));
+        server.mark_presented(window);
+    };
+    let assert_shown = |server: &Server, shown: bool| {
+        let win = server.window(window).unwrap();
+        assert_eq!(win.is_ordered_in(), shown);
+        assert_eq!(win.backing_size(), PixelSize::new(50, 40));
+        assert_eq!(server.drawn_windows().count(), usize::from(shown));
+        let at = shown.then_some(window);
+        assert_eq!(server.window_at(DesktopPoint::new(10, 30)), at);
+        assert_eq!(server.front_window(), at);
+        let (list, _) = server.window_list();
+        let listed = &list["windows"][0];
+        assert_eq!(
+            (&listed["ordered_in"], &listed["onscreen"]),
+            (&shown.into(), &shown.into())
+        );
+    };
+    // The frames of a window that is not ordered in, before the first time and after, are kept for when it is.
+    for _ in 0..2 {
+        draw(&mut server);
+        assert_shown(&server, false);
+        let _ = order(&mut server, window, OrderPlace::Above);
+        assert_shown(&server, true);
+        let _ = order(&mut server, window, OrderPlace::Out);
+        assert_shown(&server, false);
+    }
+    // Ordered in first, it is on screen from its first frame.
+    let early = create(&mut server, app, 50, 40);
+    let _ = order(&mut server, early, OrderPlace::Above);
+    assert!(server.window(early).unwrap().is_ordered_in());
+    assert_eq!(server.drawn_windows().count(), 0);
+    flush(&mut server, early, 50, 40);
+    server.mark_presented(early);
+    assert_eq!(server.front_window(), Some(early));
 }
 
 #[test]

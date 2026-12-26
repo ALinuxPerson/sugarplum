@@ -31,8 +31,8 @@ pub struct Window {
     pub(crate) stride: Stride,
     /// Written only by `WindowServer::change_level`, which keeps the stack sorted by it.
     pub(crate) level: WindowLevel,
-    pub(crate) mapped: bool,
-    pub(crate) ordered: Option<bool>,
+    /// Whether the window is ordered in, and so on screen once it has a frame.
+    pub(crate) ordered: bool,
     pub(crate) opaque: bool,
     pub(crate) resolution: PixelScale,
     pub(crate) tags: WindowTags,
@@ -78,7 +78,7 @@ struct Fade {
 enum FadeKind {
     /// To the opacity the app set.
     ToSet,
-    /// To nothing. The window is logically ordered out (it is not [`mapped`](Window::mapped)), but the renderer still draws it
+    /// To nothing. The window is logically ordered out (it is not [`ordered`](Window::ordered)), but the renderer still draws it
     /// until the fade is over.
     OrderOut,
 }
@@ -105,8 +105,7 @@ impl Window {
             generation: 0,
             stride: Stride(0),
             level: WindowLevel::default(),
-            mapped: false,
-            ordered: None,
+            ordered: false,
             opaque: true,
             resolution: PixelScale::new(1.0),
             tags: WindowTags::default(),
@@ -190,7 +189,7 @@ impl Window {
         if self.is_fading() {
             return false;
         }
-        if !self.mapped || self.alpha.to_bits() == self.set_alpha.to_bits() {
+        if !self.ordered || self.alpha.to_bits() == self.set_alpha.to_bits() {
             self.end_fade();
             return false;
         }
@@ -200,7 +199,7 @@ impl Window {
 
     /// Start fading out from the present opacity, if it is told to and is on screen to fade. Returns whether it did.
     pub(crate) const fn start_fade(&mut self) -> bool {
-        if !self.fade_on_order_out || self.fade_duration.is_zero() || !self.mapped {
+        if !self.fade_on_order_out || self.fade_duration.is_zero() || !self.ordered {
             return false;
         }
         self.begin_fade(self.fade_duration, FadeKind::OrderOut);
@@ -290,11 +289,6 @@ impl Window {
         self.backing_size
     }
 
-    /// Whether the window is on screen as far as the server is concerned: ordered in and given a frame.
-    pub const fn is_mapped(&self) -> bool {
-        self.mapped
-    }
-
     /// Bytes per row of its pixels.
     pub const fn stride(&self) -> Stride {
         self.stride
@@ -311,21 +305,17 @@ impl Window {
         !self.opaque
     }
 
-    /// Whether the window is ordered in: what was last asked of its order, or for a window nobody has ordered, whether
-    /// its first frame put it on screen.
-    pub fn is_ordered_in(&self) -> bool {
-        self.ordered.unwrap_or(self.mapped)
+    /// Whether the window is ordered in: what was last asked of its order, and out for a window nobody has ordered.
+    pub const fn is_ordered_in(&self) -> bool {
+        self.ordered
     }
 
-    /// Take a new frame of `size` pixels, `stride` bytes a row: it is drawn at the next redraw, and the window is on
-    /// screen unless it was ordered out.
-    pub(crate) fn take_frame(&mut self, size: PixelSize, stride: Stride) {
+    /// Take a new frame of `size` pixels, `stride` bytes a row. It is drawn from the next redraw on while the window is
+    /// ordered in.
+    pub(crate) const fn take_frame(&mut self, size: PixelSize, stride: Stride) {
         self.backing_size = size;
         self.stride = stride;
         self.dirty = true;
-        if self.ordered != Some(false) {
-            self.mapped = true;
-        }
     }
 
     pub(crate) fn is_dock(&self) -> bool {
@@ -532,7 +522,7 @@ mod tests {
         let mut window = Window::new(Pid(1), WindowId(100));
         window.fade_on_order_out = true;
         window.fade_duration = duration;
-        window.mapped = true;
+        window.ordered = true;
         assert!(window.start_fade());
         assert!(
             !window.advance_fade(HostTime::new(start)),
@@ -549,9 +539,9 @@ mod tests {
     }
 
     /// A window on screen.
-    fn mapped() -> Window {
+    fn ordered_in() -> Window {
         let mut window = Window::new(Pid(1), WindowId(100));
-        window.mapped = true;
+        window.ordered = true;
         window
     }
 
@@ -562,7 +552,7 @@ mod tests {
 
     #[test]
     fn an_alpha_without_a_duration_is_set_at_once_and_clamped() {
-        let mut window = mapped();
+        let mut window = ordered_in();
         for (alpha, want) in [(0.5, 0.5), (-3.0, 0.0), (7.0, 1.0)] {
             assert!(window.set_alpha(alpha, Duration::ZERO));
             assert_alpha(&window, want);
@@ -574,7 +564,7 @@ mod tests {
     fn an_alpha_with_a_duration_fades_from_the_present_one() {
         let ms = |millis: u64| HostTime::new(Duration::from_millis(1000 + millis));
         let duration = Duration::from_millis(200);
-        let mut window = mapped();
+        let mut window = ordered_in();
         window.set_alpha(0.0, Duration::ZERO);
         assert!(!window.set_alpha(1.0, duration), "nothing to draw yet");
         assert!(window.has_fade() && !window.is_fading());
@@ -595,7 +585,7 @@ mod tests {
         // There is nothing to fade in a window that is not on screen, and nothing between two equal opacities.
         window.set_alpha(0.1, duration);
         assert!(!window.has_fade());
-        window.mapped = false;
+        window.ordered = false;
         window.set_alpha(0.9, duration);
         assert!(!window.has_fade());
         assert_alpha(&window, 0.9);
@@ -604,12 +594,12 @@ mod tests {
     #[test]
     fn an_order_out_fade_starts_at_the_set_alpha_and_leaves_it() {
         let ms = |millis: u64| HostTime::new(Duration::from_millis(1000 + millis));
-        let mut window = mapped();
+        let mut window = ordered_in();
         window.fade_on_order_out = true;
         window.fade_duration = Duration::from_millis(200);
         window.set_alpha(0.6, Duration::ZERO);
         assert!(window.start_fade());
-        window.mapped = false;
+        window.ordered = false;
         assert!(!window.advance_fade(ms(0)));
         assert_alpha(&window, 0.6);
         assert!(!window.advance_fade(ms(100)));

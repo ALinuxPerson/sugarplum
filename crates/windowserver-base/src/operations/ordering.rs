@@ -36,7 +36,7 @@ impl<B: Backings> WindowServer<B> {
                 k.0 == target
                     && windows
                         .get(k)
-                        .is_some_and(|win| win.mapped && win.is_focusable())
+                        .is_some_and(|win| win.ordered && win.is_focusable())
             })
         } else {
             0
@@ -95,8 +95,7 @@ impl<B: Backings> WindowServer<B> {
         if !fades && (was_fading || place == OrderPlace::Out) {
             win.end_fade();
         }
-        win.mapped = place != OrderPlace::Out;
-        win.ordered = Some(win.mapped);
+        win.ordered = place != OrderPlace::Out;
         if fades {
             tracing::debug!(
                 pid = key.0.0,
@@ -147,7 +146,7 @@ impl<B: Backings> WindowServer<B> {
         // The parent and what was placed on each side of it so far.
         let (mut above, mut below) = (vec![parent], vec![parent]);
         for (child, ordering) in self.groups.children(parent).to_vec() {
-            let Some(child_win) = self.windows.get(child).filter(|win| win.mapped) else {
+            let Some(child_win) = self.windows.get(child).filter(|win| win.ordered) else {
                 continue;
             };
             let level = child_win.level;
@@ -157,7 +156,7 @@ impl<B: Backings> WindowServer<B> {
                 let within = |key: &WindowKey| {
                     self.windows
                         .get(*key)
-                        .is_some_and(|win| win.mapped && win.level.cmp(&level) != further)
+                        .is_some_and(|win| win.ordered && win.level.cmp(&level) != further)
                 };
                 placed.iter().copied().filter(within).collect()
             };
@@ -233,16 +232,16 @@ impl<B: Backings> WindowServer<B> {
             return;
         };
         win.level = level;
-        let mapped = win.mapped;
+        let ordered = win.ordered;
         self.stacking.level_changed(key, &self.windows);
-        if !mapped {
+        if !ordered {
             return;
         }
         let mut group = self.groups.bottom_to_top(key);
         group.retain(|&member| {
             self.windows
                 .get(member)
-                .is_some_and(|win| win.mapped && win.level == level)
+                .is_some_and(|win| win.ordered && win.level == level)
         });
         if group.last() != Some(&key) {
             for member in group {

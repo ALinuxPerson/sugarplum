@@ -75,6 +75,7 @@
             [
               toolchain
               just
+              lychee
               python3
               shellcheck
               zstd

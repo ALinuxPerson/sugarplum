@@ -5,7 +5,7 @@ default:
     @just --list
 
 # Run offline checks: formatting, clippy, macOS tests, rustdoc, Cargo manifests, the docs of the MIG messages, Markdown links, and the harness tools' self-tests
-check:
+check: check-links
     cargo fmt --all -- --check
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo clippy --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --all-targets -- -D warnings
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver
@@ -16,7 +16,6 @@ check:
     python3 scripts/check-cargo-manifests.py
     python3 scripts/check-mig-docs.py --self-test
     python3 scripts/check-mig-docs.py
-    python3 scripts/check-md-links.py
     python3 harness/tools/skylight-mig-table.py --self-test
     python3 harness/tools/skylight-mig-table.py --check config/skylight-mig/20G1443.tsv
     python3 harness/tools/skylight-mig-table.py --check-rust crates/skylight-protocol/base/src/table.rs
@@ -33,6 +32,18 @@ check:
     bash harness/tests/test-vm-forward.sh
     bash harness/tests/test-vm-current.sh
     bash scripts/test-agent-lock.sh
+
+# Check the local links and heading anchors of every Markdown file that is tracked or could be (no web links)
+check-links:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    files=()
+    while IFS= read -r -d '' file; do
+        # Git still lists a file that was deleted without `git rm`.
+        if [[ -f $file ]]; then files+=("$file"); fi
+    done < <(git ls-files -coz --exclude-standard -- '*.md')
+    if ((${#files[@]} == 0)); then echo 'check-links: git listed no Markdown files' >&2; exit 1; fi
+    lychee --offline --include-fragments --no-progress -- "${files[@]}"
 
 # Cross-compile the compositor for Debian x86_64 using OrbStack
 build-windowserver *args:

@@ -10,7 +10,7 @@ use crate::replies::{MenuBarExistsReply, PreferredPositionReply};
 
 calls! {
     /// A decoded question about the menu bar or its status items.
-    StatusBarCall {
+    StatusBarCall -> StatusBarReply {
         PreferredPosition(SystemStatusBarGetWindowPreferredPosition),
         MenuBarExists(MenuBarExists),
         UsesRtlLayout(GetMenuBarUsesRTLLayoutOnDisplayLegacy),

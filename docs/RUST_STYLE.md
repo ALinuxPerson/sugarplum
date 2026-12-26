@@ -41,7 +41,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | File | Holds |
      | --- | --- |
      | `src/lib.rs` | The crate's documentation and the types of fields, with their methods, codecs and constants |
-     | `src/requests.rs` | The `calls!` enum first, then the `request!` blocks and the structs of requests decoded by hand |
+     | `src/requests.rs` | The `calls!` enums first (`WindowCall` and `WindowReply`), then the `request!` blocks and the structs of requests decoded by hand |
      | `src/requests/base.rs` | The constants of the requests, such as the most items one may list |
      | `src/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
      | `src/replies.rs` | The `reply!` blocks, the structs of the other replies, and the types that are part of one |

@@ -712,6 +712,23 @@ mod tests {
     }
 
     #[test]
+    fn an_error_reply_is_the_status_reply_of_the_errors_code() {
+        use MigError as E;
+        for error in [
+            E::TypeError,
+            E::BadId,
+            E::BadArguments,
+            E::CgFailure,
+            E::CgIllegalArgument,
+            E::ServerDied,
+        ] {
+            let id = MessageId(29801);
+            let code = ReturnCode(i32::from(error));
+            assert_eq!(error_reply(id, error), status_reply(id, code), "{error}");
+        }
+    }
+
+    #[test]
     fn an_error_reply_is_the_36_byte_mig_reply() {
         let reply = error_reply(MessageId(29801), MigError::BadArguments);
         assert_eq!(reply.len(), ERROR_REPLY_LEN);

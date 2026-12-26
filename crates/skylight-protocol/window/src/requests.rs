@@ -28,7 +28,7 @@ pub use base::*;
 
 calls! {
     /// A decoded window routine.
-    WindowCall {
+    WindowCall -> WindowReply {
         DeferredOrdering(DoDeferredOrdering),
         Create(CreateWindow),
         Shape(ShapeWindow),

@@ -13,7 +13,7 @@ use crate::replies::AddSurfaceReply;
 
 calls! {
     /// A decoded surface routine.
-    SurfaceCall {
+    SurfaceCall -> SurfaceReply {
         Add(AddSurface),
         Remove(RemoveSurface),
         RemoveAll(RemoveAllSurfaces),

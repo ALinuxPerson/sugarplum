@@ -10,7 +10,7 @@ use crate::replies::{GetWindowBackingInfoReply, GetWindowBackingPortReply};
 
 calls! {
     /// A decoded request of a window's backing.
-    BackingCall {
+    BackingCall -> BackingReply {
         Synchronize(SynchronizeWindowBackingStore),
         Info(GetWindowBackingInfo),
         Port(GetWindowBackingPort),

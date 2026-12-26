@@ -3,8 +3,8 @@
 use sugarplum_models::{MessageId, PortKind};
 use sugarplum_skylight_protocol_base::calls;
 
-use crate::backing::BackingCall;
-use crate::connection::ConnectionCall;
+use crate::backing::{BackingCall, BackingReply};
+use crate::connection::{ConnectionCall, ConnectionReply};
 use crate::handshake::{
     ConnectionGetPidAndVersion, GetCoreGraphicsServerVersion, GetSessionPort, NewConnectionPort,
 };
@@ -21,14 +21,14 @@ use crate::session::{
     SetProcessNotifyInterests, SetUniversalOwner,
 };
 use crate::shmem::{GetDisplayShmem, GetEventShmem, GetRealtimeDisplayInfoShmem};
-use crate::spaces::SpaceCall;
-use crate::status_bar::StatusBarCall;
-use crate::surface::SurfaceCall;
-use crate::window::WindowCall;
+use crate::spaces::{SpaceCall, SpaceReply};
+use crate::status_bar::{StatusBarCall, StatusBarReply};
+use crate::surface::{SurfaceCall, SurfaceReply};
+use crate::window::{WindowCall, WindowReply};
 
 calls! {
     /// A request that passed the generic checks.
-    Call {
+    Call -> CallReply {
         GetSessionPort(GetSessionPort),
         GetCoreGraphicsServerVersion(GetCoreGraphicsServerVersion),
         NewConnectionPort(NewConnectionPort),
@@ -63,17 +63,17 @@ calls! {
     }
     groups {
         /// A window routine, see [`window`](crate::window).
-        Window(WindowCall),
+        Window(WindowCall -> WindowReply),
         /// A connection-level routine, see [`connection`](crate::connection).
-        Connection(ConnectionCall),
+        Connection(ConnectionCall -> ConnectionReply),
         /// A routine about Spaces, see [`spaces`](crate::spaces).
-        Spaces(SpaceCall),
+        Spaces(SpaceCall -> SpaceReply),
         /// A routine of a window's backing, see [`backing`](crate::backing).
-        Backing(BackingCall),
+        Backing(BackingCall -> BackingReply),
         /// A routine of a window's surfaces, see [`surface`](crate::surface).
-        Surface(SurfaceCall),
+        Surface(SurfaceCall -> SurfaceReply),
         /// A routine about the menu bar's status items, see [`status_bar`](crate::status_bar).
-        StatusBar(StatusBarCall),
+        StatusBar(StatusBarCall -> StatusBarReply),
     }
     otherwise {
         /// A routine the server has, valid in size and shape, that is not decoded yet.

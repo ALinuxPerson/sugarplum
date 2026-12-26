@@ -1,5 +1,5 @@
 //! The macros that declare messages: `request!` for one routine's request, `reply!` for a reply of a fixed size, `calls!`
-//! for the enum of a group's requests, and `wire!` for the types of fields that only wrap a number or a set of flags.
+//! for the enums of a group's requests and of their replies, and `wire!` for the types of fields that only wrap a number or a set of flags.
 //!
 //! # `request!`
 //!
@@ -96,24 +96,30 @@
 //!
 //! # `calls!`
 //!
-//! An enum with a variant for each request, declared by `request!` or by hand.
+//! An enum with a variant for each request, declared by `request!` or by hand, and one with the reply to each of them.
 //!
 //! ```text
 //! calls! {
 //!     /// A decoded request of a window's backing.
-//!     BackingCall {
+//!     BackingCall -> BackingReply {
 //!         Info(GetWindowBackingInfo),
 //!         Flush(FlushRegion),
 //!     }
 //! }
 //! ```
 //!
-//! It has the ids it decodes as `IDS`, a `decode` that is `None` for any other id, and an `encode`. A variant's documentation
-//! is a link to its request.
+//! The enum of the requests has the ids it decodes as `IDS`, a `decode` that is `None` for any other id, and an `encode`. A
+//! variant's documentation is a link to its request.
+//!
+//! The enum of the replies has the same variants. Each holds what its request declares as its
+//! [`Reply`](crate::routine::RequestMessage::Reply), and `payload` is the message that is sent, or `None` for a routine that
+//! sends none. So many variants hold a `()` or a `bool`, and the variant is what says which request it answers.
 //!
 //! `request::Call`, which has every request, takes two more blocks: `groups` are variants that hold another
 //! such enum, tried in order for an id that none of its own requests has, and `otherwise` is the variant for a request that
-//! is not decoded. `decode` never returns that one, and `encode` is `None` for it.
+//! is not decoded. `decode` never returns that one, and `encode` is `None` for it. The enum of the replies has the groups
+//! too, each with the group's enum of replies, and nothing for `otherwise`: a routine that is not decoded has no reply but an
+//! error.
 //!
 //! # `wire!`
 //!
@@ -268,10 +274,10 @@ pub const fn reply_size(ports: &[Disposition], fields: &[usize]) -> usize {
     size
 }
 
-/// Declare the enum of a list of requests, as the [`macros`](crate::macros) module describes.
+/// Declare the enums of a list of requests and of their replies, as the [`macros`](crate::macros) module describes.
 #[macro_export]
 macro_rules! calls {
-    ($(#[$meta:meta])* $name:ident {
+    ($(#[$meta:meta])* $name:ident -> $replies:ident {
         $($variant:ident($request:ident)),+ $(,)?
     }) => {
         $(#[$meta])*
@@ -313,13 +319,32 @@ macro_rules! calls {
                 }
             }
         }
+
+        #[doc = concat!("What the requests of [`", stringify!($name), "`] are answered with when they were carried out.")]
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum $replies {
+            $(
+                #[doc = concat!("The reply to [`", stringify!($request), "`].")]
+                $variant(<$request as $crate::routine::RequestMessage>::Reply),
+            )+
+        }
+
+        impl $replies {
+            /// The reply payload, or `None` if there is no reply.
+            #[must_use]
+            pub fn payload(&self) -> Option<Vec<u8>> {
+                match self {
+                    $(Self::$variant(reply) => $crate::routine::Reply::<$request>::payload(reply),)+
+                }
+            }
+        }
     };
 
-    ($(#[$meta:meta])* $name:ident {
+    ($(#[$meta:meta])* $name:ident -> $replies:ident {
         $($variant:ident($request:ident)),+ $(,)?
     }
     groups {
-        $($(#[$group_meta:meta])* $group:ident($calls:ident)),+ $(,)?
+        $($(#[$group_meta:meta])* $group:ident($calls:ident -> $group_replies:ident)),+ $(,)?
     }
     otherwise {
         $(#[$other_meta:meta])* $other:ident($held:ty) $(,)?
@@ -361,6 +386,30 @@ macro_rules! calls {
                     $(Self::$variant(request) => Some($crate::routine::RequestMessage::encode(request)),)+
                     $(Self::$group(call) => Some(call.encode()),)+
                     Self::$other(_) => None,
+                }
+            }
+        }
+
+        #[doc = concat!("What the requests of [`", stringify!($name), "`] are answered with when they were carried out.")]
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum $replies {
+            $(
+                #[doc = concat!("The reply to [`", stringify!($request), "`].")]
+                $variant(<$request as $crate::routine::RequestMessage>::Reply),
+            )+
+            $(
+                #[doc = concat!("A reply of [`", stringify!($group_replies), "`].")]
+                $group($group_replies),
+            )+
+        }
+
+        impl $replies {
+            /// The reply payload, or `None` if there is no reply.
+            #[must_use]
+            pub fn payload(&self) -> Option<Vec<u8>> {
+                match self {
+                    $(Self::$variant(reply) => $crate::routine::Reply::<$request>::payload(reply),)+
+                    $(Self::$group(reply) => reply.payload(),)+
                 }
             }
         }
@@ -555,6 +604,94 @@ mod tests {
             port: PortHandle(7),
         };
         assert_eq!(port.payload(), Some(port.encode()));
+    }
+
+    request! {
+        /// A request that is answered with a boolean.
+        Question = 3 -> bool
+    }
+
+    request! {
+        /// A request that is not answered.
+        Silent = 4 -> NoReply
+    }
+
+    request! {
+        /// A request with a reply of its own.
+        Port = 5 -> PortOfReply
+    }
+
+    reply! {
+        /// The reply to it.
+        PortOfReply for Port, 40 bytes
+        ports {
+            /// The port.
+            port: MoveSend,
+        }
+    }
+
+    calls! {
+        /// Requests with each kind of reply.
+        GroupCall -> GroupReply {
+            Question(Question),
+            Silent(Silent),
+            Port(Port),
+        }
+    }
+
+    calls! {
+        /// A request, and the others in a group.
+        AnyCall -> AnyReply {
+            Bare(Bare),
+        }
+        groups {
+            /// The others.
+            Group(GroupCall -> GroupReply),
+        }
+        otherwise {
+            /// None of them.
+            Other(u32),
+        }
+    }
+
+    #[test]
+    fn the_reply_to_a_call_is_that_of_its_request() {
+        assert_eq!(AnyReply::Bare(()).payload(), Reply::<Bare>::payload(&()));
+        let yes = GroupReply::Question(true);
+        assert_eq!(yes.payload(), Reply::<Question>::payload(&true));
+        // The message id tells the replies of two requests apart that hold the same.
+        assert_ne!(yes.payload(), Reply::<Bare>::payload(&true));
+        assert_eq!(GroupReply::Silent(NoReply).payload(), None);
+        let port = PortOfReply {
+            port: PortHandle(7),
+        };
+        assert_eq!(GroupReply::Port(port).payload(), Some(port.encode()));
+        for reply in [yes, GroupReply::Silent(NoReply), GroupReply::Port(port)] {
+            let payload = reply.payload();
+            assert_eq!(AnyReply::Group(reply).payload(), payload);
+        }
+    }
+
+    #[test]
+    fn a_call_is_decoded_by_the_enum_or_by_its_group() {
+        assert_eq!(AnyCall::IDS, [Bare::ID]);
+        assert_eq!(GroupCall::IDS, [Question::ID, Silent::ID, Port::ID]);
+        for (id, bytes, call) in [
+            (Bare::ID, Bare.encode(), AnyCall::Bare(Bare)),
+            (
+                Port::ID,
+                Port.encode(),
+                AnyCall::Group(GroupCall::Port(Port)),
+            ),
+        ] {
+            let message = Message::parse(&bytes).unwrap();
+            assert_eq!(AnyCall::decode(id, &message), Some(Ok(call.clone())));
+            assert_eq!(call.encode(), Some(bytes));
+        }
+        let bare = Bare.encode();
+        let message = Message::parse(&bare).unwrap();
+        assert_eq!(AnyCall::decode(Everything::ID, &message), None);
+        assert_eq!(AnyCall::Other(1).encode(), None);
     }
 
     #[test]

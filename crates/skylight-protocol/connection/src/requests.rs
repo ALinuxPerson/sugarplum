@@ -31,7 +31,7 @@ pub use base::*;
 
 calls! {
     /// A decoded connection-level call.
-    ConnectionCall {
+    ConnectionCall -> ConnectionReply {
         OnScreenCount(GetOnScreenWindowCount),
         WindowList(GetWindowListWithTags),
         HotKeyRepresentation(GetSymbolicHotKeyRepresentation),

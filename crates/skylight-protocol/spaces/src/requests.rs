@@ -19,7 +19,7 @@ use crate::replies::{
 
 calls! {
     /// A decoded routine about Spaces.
-    SpaceCall {
+    SpaceCall -> SpaceReply {
         Name(SpaceCopyName),
         Type(SpaceGetType),
         ManagedShape(SpaceCopyManagedShape),

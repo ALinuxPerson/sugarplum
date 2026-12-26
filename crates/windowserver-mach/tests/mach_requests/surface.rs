@@ -1,16 +1,16 @@
 //! The surfaces of a window.
 
 use euclid::{Rect, point2, size2};
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_mig::surface::{
-    AddSurface, BindSurface, OrderSurface, RemoveAllSurfaces, RemoveSurface, SetSurfaceOpacity,
-    SetSurfaceResolution, ShapeSurfaceInline, SurfaceContent as Asked,
-};
-use sugarplum_mig::window::CreateWindow;
 use sugarplum_models::{
     BackingType, ConnectionId, ContextId, OrderMode, OrderPlace, PixelScale, SurfaceId, WindowId,
     WindowTags,
 };
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::surface::{
+    AddSurface, BindSurface, OrderSurface, RemoveAllSurfaces, RemoveSurface, SetSurfaceOpacity,
+    SetSurfaceResolution, ShapeSurfaceInline, SurfaceContent as Asked,
+};
+use sugarplum_skylight_protocol::window::CreateWindow;
 use sugarplum_windowserver_base::SurfaceContent;
 use sugarplum_windowserver_mach::MachWindowServer;
 

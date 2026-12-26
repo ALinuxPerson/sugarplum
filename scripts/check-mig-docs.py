@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that the requests and replies of sugarplum-mig are documented in the shape docs/RUST_STYLE.md sets
+"""Check that the requests and replies of sugarplum-skylight-protocol are documented in the shape docs/RUST_STYLE.md sets
 ("Documentation of Requests and Replies").
 
 Run from anywhere in the repository: python3 scripts/check-mig-docs.py [--staged | --self-test]
@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SOURCE = "crates/mig/src"
+SOURCE = "crates/skylight-protocol/src"
 SKIPPED = ("macros.rs", "tests.rs")  # The macros' own examples and patterns, and the tests.
 # The labels in their order, and whether each is required.
 REQUEST_LABELS = {"Client": False, "Request": False, "Reply": True, "Samples": True}

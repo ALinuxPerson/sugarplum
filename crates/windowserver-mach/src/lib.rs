@@ -1,8 +1,8 @@
 //! The half of WindowServer that Apple's SkyLight talks to, with no I/O: [`MachWindowServer`], which wraps the session's
 //! state machine ([`sugarplum_windowserver_base::WindowServer`]) with what Mach clients ask for and are told.
 //!
-//! The modules that answer requests are named after the modules of [`sugarplum_mig`] that the requests are typed in, so the
-//! handler of a request of `sugarplum_mig::window` is in `window`:
+//! The modules that answer requests are named after the modules of [`sugarplum_skylight_protocol`] that the requests are
+//! typed in, so the handler of a request of `sugarplum_skylight_protocol::window` is in `window`:
 //!
 //! - `request`: takes a request the relay forwards, has it decoded, and hands it to its handler.
 //! - `handshake`: a session, a connection, and who a connection is.

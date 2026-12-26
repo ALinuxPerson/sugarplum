@@ -4,7 +4,7 @@ Formats that several routines use. The [index](../windowserver-mig.md) explains 
 
 ## Regions
 
-An area made of rectangles, as an array of `i32` words. The code is [`region.rs`](../../../crates/mig/src/formats/region.rs).
+An area made of rectangles, as an array of `i32` words. The code is [`region.rs`](../../../crates/skylight-protocol/src/formats/region.rs).
 
 `INT_MIN, band, y, band, y, …, band, INT_MAX`
 
@@ -16,7 +16,7 @@ An area made of rectangles, as an array of `i32` words. The code is [`region.rs`
 
 ## Property lists
 
-Property values, color spaces, device lists and session dictionaries are binary property lists (`bplist00`), out of line, with the byte count in the message. [mac] The [`plist`](https://docs.rs/plist) crate reads and writes them. [`plist.rs`](../../../crates/mig/src/formats/plist.rs) accepts only the binary format and, before decoding, refuses a list whose objects would take more than 4 MiB decoded: a list may name one object many times, so a small one can stand for a huge value.
+Property values, color spaces, device lists and session dictionaries are binary property lists (`bplist00`), out of line, with the byte count in the message. [mac] The [`plist`](https://docs.rs/plist) crate reads and writes them. [`plist.rs`](../../../crates/skylight-protocol/src/formats/plist.rs) accepts only the binary format and, before decoding, refuses a list whose objects would take more than 4 MiB decoded: a list may name one object many times, so a small one can stand for a huge value.
 
 ## Connecting
 
@@ -38,7 +38,7 @@ A message that the server sends to the client's event port, the one from `NewCon
 
 ## Event stream
 
-What `GetPortStreamOutofline` returns: records one after another, little-endian unless a row says otherwise. The code is [`event_stream.rs`](../../../crates/mig/src/connection/event_stream.rs), and the [internals note](../../internals/windowserver-mig.md#events-the-wakeup-and-the-stream) says how the fields were worked out, which event types occur and what order they come in.
+What `GetPortStreamOutofline` returns: records one after another, little-endian unless a row says otherwise. The code is [`event_stream.rs`](../../../crates/skylight-protocol/src/connection/event_stream.rs), and the [internals note](../../internals/windowserver-mig.md#events-the-wakeup-and-the-stream) says how the fields were worked out, which event types occur and what order they come in.
 
 Each record:
 
@@ -56,7 +56,7 @@ Each record:
 | 14–15 | value type: 0 an 8-byte integer, 1 a 4-byte integer, 3 a 4-byte **big-endian** float. 2 never occurs | [mac] |
 | 16–31 | number of values | [mac] |
 
-Fields that are understood. Fields that are always 0, or whose meaning is unknown, are left out; [`FieldId`](../../../crates/mig/src/connection/event_stream.rs) has them.
+Fields that are understood. Fields that are always 0, or whose meaning is unknown, are left out; [`FieldId`](../../../crates/skylight-protocol/src/connection/event_stream.rs) has them.
 
 | Field | In | Meaning | Tag |
 | --- | --- | --- | --- |
@@ -130,7 +130,7 @@ Our server: sent, but not the copies. A connection without the bit of the first 
 
 ## Shared pages
 
-Memory that the server hands out as memory entries and the client maps. Few fields are decoded: the ones below, and the two generations under [Window backing](#window-backing). Our server makes each page zeroed and writes only the pointer's position. The code is [`shmem.rs`](../../../crates/mig/src/shmem.rs).
+Memory that the server hands out as memory entries and the client maps. Few fields are decoded: the ones below, and the two generations under [Window backing](#window-backing). Our server makes each page zeroed and writes only the pointer's position. The code is [`shmem.rs`](../../../crates/skylight-protocol/src/shmem.rs).
 
 | Page | From | Size we make | Bytes the client maps | Client access | Tag |
 | --- | --- | --- | --- | --- | --- |

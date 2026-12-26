@@ -1,17 +1,17 @@
 //! Apple's hot key routines: the symbolic hot keys, which are the system's keyboard shortcuts, and the hot keys an app asks
 //! for itself.
 
-use sugarplum_mig::connection::{
+use sugarplum_models::{ConnectionId, EventFlags, ReturnCode, SymbolicHotKey, VirtualKeycode};
+use sugarplum_skylight_protocol::connection::{
     GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValue,
     GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
     GetSymbolicHotKeyValuesAndStatesReply, HotKeyRepresentation, HotKeyState, HotKeyTrigger,
     KeyEquivalent, LAST_SYMBOLIC_HOT_KEY, RegisterForKey, RemoveHotKey, SetHotKey,
     SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption, SpecialKey,
 };
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::window::done;
-use sugarplum_models::{ConnectionId, EventFlags, ReturnCode, SymbolicHotKey, VirtualKeycode};
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::window::done;
 use sugarplum_windowserver_base::Backings;
 
 use super::{MachConnection, refuse};

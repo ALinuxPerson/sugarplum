@@ -2,16 +2,16 @@
 
 use euclid::{point2, size2};
 use sugarplum_ipc::ServerMessage;
-use sugarplum_mig::connection::{
-    CursorImage, DisableUpdateForConnection, IsCursorRegistered, ReenableUpdateForConnectionSync,
-    RegisterCursorImages, SessionUser,
-};
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_mig::window::TerminateWindow;
 use sugarplum_models::{
     ConnectionId, DesktopSize, Pid, PortHandle, PortKind, SymbolicHotKey, UpdateSeed, WindowId,
 };
+use sugarplum_skylight_protocol::connection::{
+    CursorImage, DisableUpdateForConnection, IsCursorRegistered, ReenableUpdateForConnectionSync,
+    RegisterCursorImages, SessionUser,
+};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::window::TerminateWindow;
 use sugarplum_windowserver_base::Config;
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing, limits};
 
@@ -22,8 +22,8 @@ use crate::support::{
 
 #[test]
 fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
-    use sugarplum_mig::connection::CopySessionClientDictionary;
-    use sugarplum_mig::formats::plist::{Plist, Value};
+    use sugarplum_skylight_protocol::connection::CopySessionClientDictionary;
+    use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
     let server = |long_name: &str| {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
@@ -101,7 +101,7 @@ fn reserve(
     pid: u32,
     count: u32,
 ) -> Vec<u8> {
-    use sugarplum_mig::connection::ReserveStructuralRegionIDRange;
+    use sugarplum_skylight_protocol::connection::ReserveStructuralRegionIDRange;
     ask(
         server,
         client,
@@ -118,7 +118,7 @@ fn add_region(
     wid: WindowId,
     id: u64,
 ) {
-    use sugarplum_mig::connection::{AddStructuralRegionOfType, UndecodedWords};
+    use sugarplum_skylight_protocol::connection::{AddStructuralRegionOfType, UndecodedWords};
     let request = AddStructuralRegionOfType {
         kind: 1,
         wid,
@@ -171,8 +171,8 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
 
 #[test]
 fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
-    use sugarplum_mig::connection::TrackingRegionSetForceConfig;
-    use sugarplum_mig::formats::plist::{Dictionary, Plist, Value};
+    use sugarplum_skylight_protocol::connection::TrackingRegionSetForceConfig;
+    use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1750);
     let (other, _) = client_with_window(&mut server, 1751);
@@ -263,7 +263,7 @@ fn reserved_ranges_and_regions_are_bounded() {
 
 #[test]
 fn connection_state_is_bounded_and_keyed() {
-    use sugarplum_mig::connection::{
+    use sugarplum_skylight_protocol::connection::{
         GetConnectionProperty, SetConnectionProperty, SetKeyTranslationTable,
         SetSymbolicHotKeyWithOption,
     };
@@ -392,8 +392,8 @@ fn connection_state_is_bounded_and_keyed() {
 
 #[test]
 fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
-    use sugarplum_mig::connection::AppShowHideOp;
-    use sugarplum_mig::session::CreateApplication;
+    use sugarplum_skylight_protocol::connection::AppShowHideOp;
+    use sugarplum_skylight_protocol::session::CreateApplication;
     use sugarplum_windowserver_mach::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2100);
@@ -404,8 +404,8 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
         },
         pid: Pid(2100),
         name: "Calculator".into(),
-        constants: [sugarplum_mig::session::Word(0); 3],
-        trailer: [sugarplum_mig::session::Word(0); 3],
+        constants: [sugarplum_skylight_protocol::session::Word(0); 3],
+        trailer: [sugarplum_skylight_protocol::session::Word(0); 3],
     };
     assert_eq!(
         retcode(&ask(
@@ -455,8 +455,8 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
 
 #[test]
 fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
-    use sugarplum_mig::connection::{AppShowHideOp, DequeueHideOrShowServiceReq};
-    use sugarplum_mig::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::connection::{AppShowHideOp, DequeueHideOrShowServiceReq};
+    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2150);
     let psn = sugarplum_models::ProcessSerialNumber {

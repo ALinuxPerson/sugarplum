@@ -1,25 +1,27 @@
 //! Status items: where they are, what their apps are told, and the questions about the bar.
 
 use color::AlphaColor;
-use sugarplum_mig::connection::bool_reply;
-use sugarplum_mig::connection::event_stream::{FieldId, FieldValue, StreamRecord};
-use sugarplum_mig::menu_bar::{MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars};
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::session::{
-    ArrayReply, NotifyKind, SetConnectionNotifyInterests, SetFrontProcess, Word,
-};
-use sugarplum_mig::spaces::DisplayIdentifier;
-use sugarplum_mig::status_bar::{
-    CopySystemStatusBarMetrics, GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists,
-    MenuBarExistsReply, PreferredPositionReply, SystemStatusBarGetWindowPreferredPosition,
-    status_bar_metrics,
-};
-use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_models::{
     AppearanceTheme, ConnectionId, DesktopLength, DisplayId, DisplayUuid, MenuBarTitle, PortKind,
     ProcessSerialNumber, SpaceId, StatusItemFlags, StatusItemPriority, StatusItemRegistration,
     WindowId, WindowLevel,
 };
+use sugarplum_skylight_protocol::connection::bool_reply;
+use sugarplum_skylight_protocol::connection::event_stream::{FieldId, FieldValue, StreamRecord};
+use sugarplum_skylight_protocol::menu_bar::{
+    MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
+};
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::session::{
+    ArrayReply, NotifyKind, SetConnectionNotifyInterests, SetFrontProcess, Word,
+};
+use sugarplum_skylight_protocol::spaces::DisplayIdentifier;
+use sugarplum_skylight_protocol::status_bar::{
+    CopySystemStatusBarMetrics, GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists,
+    MenuBarExistsReply, PreferredPositionReply, SystemStatusBarGetWindowPreferredPosition,
+    status_bar_metrics,
+};
+use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 use crate::support::{

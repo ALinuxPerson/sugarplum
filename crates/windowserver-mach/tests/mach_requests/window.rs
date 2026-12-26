@@ -7,12 +7,12 @@
 
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::ServerMessage;
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
     BackingType, ColorSpaceId, DesktopPoint, EventMask, HostTime, MessageId, OrderPlace, Pid,
     PixelScale, PortKind, WindowId, WindowTags,
 };
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::support::{
@@ -258,8 +258,10 @@ fn calculators_recorded_window_setup_builds_its_windows() {
 
 #[test]
 fn the_windows_of_two_apps_stack_and_list_together() {
-    use sugarplum_mig::window::{MoveWindowOnMatchingDisplayChangedSeed, SetWindowLevel};
     use sugarplum_models::{DisplayChangedSeed, WindowLevel};
+    use sugarplum_skylight_protocol::window::{
+        MoveWindowOnMatchingDisplayChangedSeed, SetWindowLevel,
+    };
     let mut server = server();
     let (first, below) = shaped_client(&mut server, 500, 232, 321);
     let (second, above) = shaped_client(&mut server, 600, 300, 200);
@@ -301,7 +303,7 @@ fn the_windows_of_two_apps_stack_and_list_together() {
 
 #[test]
 fn a_connection_holds_a_bounded_number_of_windows() {
-    use sugarplum_mig::window::{CreateWindow, TerminateWindow};
+    use sugarplum_skylight_protocol::window::{CreateWindow, TerminateWindow};
     use sugarplum_windowserver_mach::limits::MAX_WINDOWS_PER_CONNECTION;
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 2400);
@@ -329,7 +331,7 @@ fn a_connection_holds_a_bounded_number_of_windows() {
 
 #[test]
 fn what_is_set_on_a_window_is_what_the_getters_return() {
-    use sugarplum_mig::window::*;
+    use sugarplum_skylight_protocol::window::*;
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 700);
     let mut token = 10;
@@ -506,7 +508,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
 
 #[test]
 fn a_connection_cannot_touch_another_connections_window() {
-    use sugarplum_mig::window::SetWindowLevel;
+    use sugarplum_skylight_protocol::window::SetWindowLevel;
     let mut server = server();
     let (_, wid) = client_with_window(&mut server, 800);
     let other = connect(&mut server, 801, "com.apple.textedit");
@@ -531,7 +533,7 @@ fn a_connection_cannot_touch_another_connections_window() {
 
 #[test]
 fn a_shape_after_a_move_keeps_the_windows_origin() {
-    use sugarplum_mig::window::{
+    use sugarplum_skylight_protocol::window::{
         GetWindowShapeBounds, MoveWindowOnMatchingDisplayChangedSeed, ShapeWindow,
     };
     let mut server = server();
@@ -603,7 +605,7 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
 
 #[test]
 fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
-    use sugarplum_mig::window::{
+    use sugarplum_skylight_protocol::window::{
         GetWindowLevel, GetWindowOwner, SetWindowLevel, SetWindowListTags,
     };
     // Before batch 1 a setter naming window 0 skipped the ownership check (`!getter && window != NONE && !owns_window`) and
@@ -653,7 +655,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
             (36, 1000),
             "GetWindowOwner on {named:?}"
         );
-        let shape = sugarplum_mig::window::ShapeWindow {
+        let shape = sugarplum_skylight_protocol::window::ShapeWindow {
             wid: named,
             shape: window_region(50, 40),
             mode: 1,
@@ -679,10 +681,10 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
 
 #[test]
 fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
-    use sugarplum_mig::window::{GetWindowTags, SetWindowListTags};
+    use sugarplum_skylight_protocol::window::{GetWindowTags, SetWindowListTags};
     let mut server = server();
     let (client, first) = client_with_window(&mut server, 820);
-    let create = sugarplum_mig::window::CreateWindow {
+    let create = sugarplum_skylight_protocol::window::CreateWindow {
         backing: BackingType::Buffered,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
@@ -742,7 +744,7 @@ fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
 
 #[test]
 fn an_empty_list_of_tags_succeeds_and_changes_nothing() {
-    use sugarplum_mig::window::{GetWindowTags, SetWindowListTags};
+    use sugarplum_skylight_protocol::window::{GetWindowTags, SetWindowListTags};
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 822);
     let mut ask = |request: Vec<u8>| {
@@ -767,7 +769,9 @@ fn an_empty_list_of_tags_succeeds_and_changes_nothing() {
 
 #[test]
 fn window_properties_regions_and_titles_are_bounded() {
-    use sugarplum_mig::window::{PropertyValue, SetWindowProperty, SetWindowRegionInline};
+    use sugarplum_skylight_protocol::window::{
+        PropertyValue, SetWindowProperty, SetWindowRegionInline,
+    };
     use sugarplum_windowserver_mach::limits::{
         MAX_NAMED_REGIONS_PER_WINDOW, MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES,
     };
@@ -869,14 +873,14 @@ fn window_properties_regions_and_titles_are_bounded() {
 
 #[test]
 fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_show() {
-    use sugarplum_mig::window::{
+    use sugarplum_skylight_protocol::window::{
         DeleteWindowProperty, GetWindowMovementGroup, OrderFrontConditionally, PropertyValue,
         SetWindowProperty,
     };
     let mut server = server();
     let (client, wid) = shaped_client(&mut server, 2300, 100, 100);
     let ordered = |server: &mut MachWindowServer<NoPixels>| {
-        let request = sugarplum_mig::window::WindowIsOrderedIn { wid };
+        let request = sugarplum_skylight_protocol::window::WindowIsOrderedIn { wid };
         ask(server, client, 2300, 80, &RequestMessage::encode(&request))[36]
     };
     // A frame arrives before the app orders the window in: stored, not ordered in.
@@ -973,7 +977,7 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
 
 fn region_of_bands(
     bands: i32,
-) -> sugarplum_mig::formats::region::Region<sugarplum_models::WindowLocal> {
+) -> sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal> {
     // INT_MIN, an empty first band, then one band of one span per row: 16 bytes for each.
     let mut words: Vec<i32> = vec![i32::MIN, 2, 0];
     for row in 0..bands {
@@ -981,12 +985,12 @@ fn region_of_bands(
     }
     words.extend([2, i32::MAX]);
     let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-    sugarplum_mig::formats::region::Region::decode(&bytes).unwrap()
+    sugarplum_skylight_protocol::formats::region::Region::decode(&bytes).unwrap()
 }
 
 #[test]
 fn shapes_shadow_properties_and_corner_masks_are_bounded() {
-    use sugarplum_mig::window::{
+    use sugarplum_skylight_protocol::window::{
         SetWindowCornerMask, SetWindowEventShape, SetWindowOpaqueShape, WindowSetShadowProperties,
     };
     use sugarplum_windowserver_mach::limits::MAX_BLOB_BYTES;
@@ -1058,7 +1062,7 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
 
 #[test]
 fn a_new_windows_alpha_follows_the_creation_flags_the_recordings_show() {
-    use sugarplum_mig::window::{CreateWindow, GetWindowHasAlpha};
+    use sugarplum_skylight_protocol::window::{CreateWindow, GetWindowHasAlpha};
     // 0x94: alpha in 40 of 40 recorded windows; 0x20d: none in 8 of 8; 0 (and anything else): none, the default.
     let mut server = server();
     let client = connect(&mut server, 2600, "com.apple.calculator");
@@ -1098,10 +1102,10 @@ fn a_new_windows_alpha_follows_the_creation_flags_the_recordings_show() {
 
 #[test]
 fn an_ordering_group_is_answered_as_recorded() {
-    use sugarplum_mig::window::{
+    use sugarplum_models::GroupOrdering;
+    use sugarplum_skylight_protocol::window::{
         AddWindowToWindowOrderingGroup, GetWindowOrderingGroup, RemoveWindowFromWindowOrderingGroup,
     };
-    use sugarplum_models::GroupOrdering;
     let mut server = server();
     // The recorded parent 3f with 47 and 48, and then 49 with 4b on it.
     let (client, parent) = client_with_window(&mut server, 1200);

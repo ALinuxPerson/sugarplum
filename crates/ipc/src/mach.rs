@@ -5,7 +5,7 @@
 //! [`ServerMessage::MachReply`](crate::ServerMessage::MachReply)) is the Mach message from its header to the end of its
 //! body, then a blob with the contents of its out-of-line regions. The relay has turned each port right into a
 //! [`PortHandle`](sugarplum_models::PortHandle) and each out-of-line region into an offset in the blob. What the message
-//! means, and its layout, is in `sugarplum-mig`.
+//! means, and its layout, is in `sugarplum-skylight-protocol`.
 //!
 //! A request has a token when the message had a reply port, and then the reply must carry it. A reply may name
 //! [`PortHandle::SESSION`](sugarplum_models::PortHandle::SESSION) and

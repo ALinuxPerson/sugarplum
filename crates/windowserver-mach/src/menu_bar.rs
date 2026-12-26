@@ -1,8 +1,8 @@
 //! Apple's routine for an app's menu bar.
 
-use sugarplum_mig::menu_bar::SetMenuBars;
-use sugarplum_mig::window::done;
 use sugarplum_models::{ConnectionId, Pid};
+use sugarplum_skylight_protocol::menu_bar::SetMenuBars;
+use sugarplum_skylight_protocol::window::done;
 use sugarplum_windowserver_base::Backings;
 
 use crate::request::{Answer, reply};

@@ -1,10 +1,10 @@
 //! The names of cursors. The compositor draws the cursor and picks its shape itself, so a cursor's pixels are not kept and
 //! making one current changes nothing on screen.
 
-use sugarplum_mig::connection::{RegisterCursorImages, RegisterCursorImagesReply};
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_models::{ConnectionId, ReturnCode};
+use sugarplum_skylight_protocol::connection::{RegisterCursorImages, RegisterCursorImagesReply};
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_windowserver_base::Backings;
 
 use crate::MachWindowServer;

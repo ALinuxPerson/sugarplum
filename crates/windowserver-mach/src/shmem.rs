@@ -1,13 +1,13 @@
 //! Apple's routines that return the pages a client shares with the server. The relay makes the pages (see
 //! [`crate::memory`]) zeroed, and of their fields the server writes only the pointer's position in the scoreboard.
 
-use sugarplum_mig::message::MigError;
-use sugarplum_mig::routine::ReplyMessage;
-use sugarplum_mig::shmem::{
+use sugarplum_models::{ConnectionId, Pid, PortHandle};
+use sugarplum_skylight_protocol::message::MigError;
+use sugarplum_skylight_protocol::routine::ReplyMessage;
+use sugarplum_skylight_protocol::shmem::{
     CursorLocation, GetDisplayShmemReply, GetEventShmemReply, GetRealtimeDisplayInfoShmemReply,
     Page,
 };
-use sugarplum_models::{ConnectionId, Pid, PortHandle};
 use sugarplum_windowserver_base::Backings;
 
 use crate::memory::Scoreboard;
@@ -124,10 +124,10 @@ impl<B: Backings> MachWindowServer<B> {
 #[cfg(test)]
 mod tests {
     use sugarplum_ipc::ServerMessage;
-    use sugarplum_mig::message::Message;
-    use sugarplum_mig::routine::RequestMessage;
-    use sugarplum_mig::shmem::GetEventShmem;
     use sugarplum_models::{DesktopPoint, EvdevCode, HostTime, MemoryAccess, PortHandle, PortKind};
+    use sugarplum_skylight_protocol::message::Message;
+    use sugarplum_skylight_protocol::routine::RequestMessage;
+    use sugarplum_skylight_protocol::shmem::GetEventShmem;
     use sugarplum_windowserver_base::Input;
 
     use super::*;
@@ -247,7 +247,7 @@ mod tests {
             control,
             sender(300, 3),
             PortKind::Session,
-            &RequestMessage::encode(&sugarplum_mig::shmem::GetDisplayShmem),
+            &RequestMessage::encode(&sugarplum_skylight_protocol::shmem::GetDisplayShmem),
         );
         assert_eq!(display.deliveries.len(), 4);
         // The display state is mapped read-write by the client (which asserts that the map succeeds), the other two
@@ -274,7 +274,9 @@ mod tests {
             control,
             sender(300, 4),
             PortKind::Session,
-            &RequestMessage::encode(&sugarplum_mig::shmem::GetRealtimeDisplayInfoShmem),
+            &RequestMessage::encode(
+                &sugarplum_skylight_protocol::shmem::GetRealtimeDisplayInfoShmem,
+            ),
         );
         let handles: Vec<_> = info
             .deliveries

@@ -1,18 +1,18 @@
 //! The Mach requests the relay forwards, each decoded and handed to its handler.
 //!
-//! `sugarplum-mig` validates each request the way the server's stubs do and decodes the routines that
+//! `sugarplum-skylight-protocol` validates each request the way the server's stubs do and decodes the routines that
 //! are written; this crate decides what to answer from the session state. A routine that is valid but
 //! not written yet is answered `MIG_BAD_ID`, which makes the client's stub fail cleanly, and is logged by
 //! name at `info` the first time each routine reaches each connection, after that at `debug`.
 
 use sugarplum_ipc::ServerMessage;
-use sugarplum_mig::handshake::NewConnectionPort;
-use sugarplum_mig::message::{MigError, error_reply};
-use sugarplum_mig::request::{self, Call, Rejection};
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage, routine_by_id};
-use sugarplum_mig::session::{InitialEnableOfDisplayUpdates, StatusReply};
-use sugarplum_mig::window::{WordsReply, WordsRoutine};
 use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
+use sugarplum_skylight_protocol::handshake::NewConnectionPort;
+use sugarplum_skylight_protocol::message::{MigError, error_reply};
+use sugarplum_skylight_protocol::request::{self, Call, Rejection};
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage, routine_by_id};
+use sugarplum_skylight_protocol::session::{InitialEnableOfDisplayUpdates, StatusReply};
+use sugarplum_skylight_protocol::window::{WordsReply, WordsRoutine};
 use sugarplum_windowserver_base::Backings;
 
 use crate::{
@@ -247,10 +247,10 @@ impl<B: Backings> MachWindowServer<B> {
 #[cfg(test)]
 pub(crate) mod tests {
     use sugarplum_ipc::ClientMessage;
-    use sugarplum_mig::connection::SessionUser;
-    use sugarplum_mig::handshake::{ClientFlags, GetSessionPort};
-    use sugarplum_mig::message::{Message, MessageBuilder};
     use sugarplum_models::{DesktopSize, PortHandle};
+    use sugarplum_skylight_protocol::connection::SessionUser;
+    use sugarplum_skylight_protocol::handshake::{ClientFlags, GetSessionPort};
+    use sugarplum_skylight_protocol::message::{Message, MessageBuilder};
     use sugarplum_windowserver_base::{Config, WindowKey};
 
     use super::*;

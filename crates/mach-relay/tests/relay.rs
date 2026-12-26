@@ -36,15 +36,15 @@ mod imp {
     use sugarplum_ipc::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
     use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode};
     use sugarplum_mach_relay::relay::{Config, Relay};
-    use sugarplum_mig::handshake::{GetSessionPort, NewConnectionPort};
-    use sugarplum_mig::message::{
-        self, Descriptor as WireDescriptor, Disposition, Message, MessageBuilder, MigError,
-    };
-    use sugarplum_mig::routine::RequestMessage;
     use sugarplum_models::paths::DarlingPath;
     use sugarplum_models::{
         MemoryAccess, MessageId, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq,
     };
+    use sugarplum_skylight_protocol::handshake::{GetSessionPort, NewConnectionPort};
+    use sugarplum_skylight_protocol::message::{
+        self, Descriptor as WireDescriptor, Disposition, Message, MessageBuilder, MigError,
+    };
+    use sugarplum_skylight_protocol::routine::RequestMessage;
     use sugarplum_sys::launch_services;
     use sugarplum_sys::mach::{
         self as kernel, Descriptor, Destination, Mapping, OutgoingMessage, ReceiveRight,

@@ -1,16 +1,16 @@
 //! The server, its Mach clients and their requests, for the tests of every module.
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_mig::connection::event_stream::{NotificationRecord, StreamRecord};
-use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser};
-use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_mig::window::{OrderWindow, TerminateWindow};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopSize, MessageId, OrderMode, OrderPlace, Pid, PortHandle,
     PortKind, Seq, Stride, WindowId, WindowTags,
 };
+use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
+use sugarplum_skylight_protocol::connection::{GetPortStreamOutofline, SessionUser};
+use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::window::{OrderWindow, TerminateWindow};
 use sugarplum_windowserver_base::{Backings, Config, WindowKey};
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
@@ -133,7 +133,7 @@ pub(crate) fn client_window(
     client: ConnectionId,
     pid: u32,
 ) -> WindowId {
-    use sugarplum_mig::window::CreateWindow;
+    use sugarplum_skylight_protocol::window::CreateWindow;
     let create = CreateWindow {
         backing: BackingType::Buffered,
         shape: window_region(0, 0).cast_unit(),
@@ -219,11 +219,10 @@ pub(crate) fn order(
 pub(crate) fn window_region(
     width: i32,
     height: i32,
-) -> sugarplum_mig::formats::region::Region<sugarplum_models::WindowLocal> {
-    sugarplum_mig::formats::region::Region::from_box(sugarplum_models::WindowBox::new(
-        euclid::point2(0, 0),
-        euclid::point2(width, height),
-    ))
+) -> sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal> {
+    sugarplum_skylight_protocol::formats::region::Region::from_box(
+        sugarplum_models::WindowBox::new(euclid::point2(0, 0), euclid::point2(width, height)),
+    )
 }
 
 /// A Mach client of `pid` with a window shaped to `width` x `height`.
@@ -245,7 +244,7 @@ pub(crate) fn shape_window(
     wid: WindowId,
     (width, height): (i32, i32),
 ) {
-    let shape = sugarplum_mig::window::ShapeWindow {
+    let shape = sugarplum_skylight_protocol::window::ShapeWindow {
         wid,
         shape: window_region(width, height),
         mode: 1,

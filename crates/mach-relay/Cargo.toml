@@ -19,8 +19,8 @@ harness = false
 [dependencies]
 sugarplum-ipc.workspace = true
 sugarplum-logging.workspace = true
-sugarplum-mig.workspace = true
 sugarplum-models.workspace = true
+sugarplum-skylight-protocol.workspace = true
 
 derive_more.workspace = true
 rustc-hash.workspace = true

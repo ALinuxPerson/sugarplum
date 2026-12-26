@@ -2,14 +2,14 @@
 
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_mig::connection::SessionUser;
-use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, HostTime, Pid, PixelScale, PortHandle,
     PortKind, Seq, Stride, WindowId, WindowTags,
 };
+use sugarplum_skylight_protocol::connection::SessionUser;
+use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::{Backings, Config, WindowKey};
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
@@ -20,7 +20,7 @@ use crate::support::{
 
 #[test]
 fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
-    use sugarplum_mig::window::ShapeWindow;
+    use sugarplum_skylight_protocol::window::ShapeWindow;
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1000);
     let (other_client, other) = client_with_window(&mut server, 1001);
@@ -166,7 +166,7 @@ fn presenter_deliveries(fx: &Outgoing, presenter: ConnectionId) -> Vec<&ServerMe
 
 #[test]
 fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
-    use sugarplum_mig::window::{
+    use sugarplum_skylight_protocol::window::{
         MoveWindowOnMatchingDisplayChangedSeed, OrderFrontConditionally, ShapeWindow,
     };
     // A display whose scale is 2, as the Debian VM's compositor had: a window's backing is twice its size even though the
@@ -202,7 +202,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         PortKind::Session,
         &RequestMessage::encode(&hello),
     );
-    let create = sugarplum_mig::window::CreateWindow {
+    let create = sugarplum_skylight_protocol::window::CreateWindow {
         backing: BackingType::Buffered,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
@@ -410,7 +410,7 @@ fn a_presenter_is_bound_once_and_there_is_one_per_process() {
 
 #[test]
 fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_does_not_show_it() {
-    use sugarplum_mig::window::OrderFrontConditionally;
+    use sugarplum_skylight_protocol::window::OrderFrontConditionally;
     let mut server = server();
     let (client, wid) = shaped_client(&mut server, 1400, 100, 100);
     let presenting = presenter(&mut server, 1400);

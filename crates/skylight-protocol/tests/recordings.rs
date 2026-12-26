@@ -15,14 +15,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashMap;
-use sugarplum_mig::backing::BackingCall;
-use sugarplum_mig::connection::{ConnectionCall, HotKeyId};
-use sugarplum_mig::formats::region::{Region, Unestablished};
-use sugarplum_mig::request::{Call, decode};
-use sugarplum_mig::routine::routine_by_id;
-use sugarplum_mig::transaction::OperationList;
-use sugarplum_mig::window::WindowCall;
 use sugarplum_models::{MessageId, PortKind, SymbolicHotKey, WindowId};
+use sugarplum_skylight_protocol::backing::BackingCall;
+use sugarplum_skylight_protocol::connection::{ConnectionCall, HotKeyId};
+use sugarplum_skylight_protocol::formats::region::{Region, Unestablished};
+use sugarplum_skylight_protocol::request::{Call, decode};
+use sugarplum_skylight_protocol::routine::routine_by_id;
+use sugarplum_skylight_protocol::transaction::OperationList;
+use sugarplum_skylight_protocol::window::WindowCall;
 
 const SCENARIOS: [&str; 4] = [
     "goal27-mig-paired",
@@ -287,7 +287,8 @@ impl Maxima {
                     .insert((r.wid, r.key.clone()));
                 self.value_bytes = self.value_bytes.max(region_len(0));
                 if r.key == "kCGSWindowTitle"
-                    && let sugarplum_mig::window::PropertyValue::String(title) = &r.value
+                    && let sugarplum_skylight_protocol::window::PropertyValue::String(title) =
+                        &r.value
                 {
                     self.title_bytes = self.title_bytes.max(title.len());
                 }
@@ -586,7 +587,7 @@ fn recorded_requests_round_trip() {
                 (Some(reply), _) => {
                     let size = reply.number("size").unwrap_or(0);
                     if size as usize == reply.data.len()
-                        && sugarplum_mig::message::Message::parse(&reply.data).is_ok()
+                        && sugarplum_skylight_protocol::message::Message::parse(&reply.data).is_ok()
                     {
                         tally.replies_parsed += 1;
                     }

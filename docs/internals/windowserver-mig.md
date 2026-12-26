@@ -26,7 +26,7 @@ The port column is **[mac]** for the routines seen and **[inferred]** for the re
 - 588 routines accept exactly one request size, and 72 take an inline array or string and accept a range, padded to 4 bytes. Sizes exclude the trailer. 124 routines accept only a complex message. **[binary]** The table has these as `min_request_size`, `max_request_size`, `request_size_kind` and `request_complex`. Every variable stub also checks an upper bound. **[binary]**
 - `SessionQueueBarrier` and `ConnectionBarrier` check their size without a branch; both accept only a simple 24-byte request. **[binary]**
 - All 6,026 request and reply pairs of the recording agree with the table's ids, sizes and complex flags, over 152 routines (the two stubs with no reply record are not among the pairs). **[mac]**
-- Over all four recordings, 20,944 requests of the 101 routines typed so far decode and encode back to the recorded bytes ([`recordings.rs`](../../crates/mig/tests/recordings.rs)). **[mac]**
+- Over all four recordings, 20,944 requests of the 101 routines typed so far decode and encode back to the recorded bytes ([`recordings.rs`](../../crates/skylight-protocol/tests/recordings.rs)). **[mac]**
 - `CGYEventTap` and `CGYSpinControl` both use ids 1 and 2, so an id alone does not name a routine; the port it arrives on decides the subsystem. **[binary]**
 
 ## Connecting
@@ -40,7 +40,7 @@ Each helper process connects too: the open and save panel service and the Quick 
 
 ### Field layouts of the handshake
 
-Decoded from the recording and checked against the stubs; `sugarplum-mig` has the [requests](../../crates/mig/src/handshake/requests.rs) and [replies](../../crates/mig/src/handshake/replies.rs) as types.
+Decoded from the recording and checked against the stubs; `sugarplum-skylight-protocol` has the [requests](../../crates/skylight-protocol/src/handshake/requests.rs) and [replies](../../crates/skylight-protocol/src/handshake/replies.rs) as types.
 
 - `GetSessionPort`: a bare 24-byte request. The reply is 40 bytes with one port descriptor and no return code. **[mac]**
 - `GetCoreGraphicsServerVersion`: the reply is 60 bytes with a session port descriptor, then 600, 0 and a one-byte flag set to 1, the same in all 24 samples. It is served on the service port and on the session port. **[mac]** What the second word and the flag mean is unknown.
@@ -136,7 +136,7 @@ Read from the client and server sides of SkyLight, with the field values of four
 
 ## Events: the wakeup and the stream
 
-Decoded with [`event-stream.py`](../../harness/macos-probe/event-stream.py) from `goal27-mig-paired-3` and `-nohost` (`-3`: 238 non-empty replies of 444 calls, 467 records, 292 events and 175 notifications, at most 12 records and 1,720 bytes in a reply). [`sugarplum-mig`](../../crates/mig/src/connection/event_stream.rs) has the codec, and its test round-trips all of `-3` byte for byte. Nothing in a stream decoded wrongly or left bytes over. **[mac]**
+Decoded with [`event-stream.py`](../../harness/macos-probe/event-stream.py) from `goal27-mig-paired-3` and `-nohost` (`-3`: 238 non-empty replies of 444 calls, 467 records, 292 events and 175 notifications, at most 12 records and 1,720 bytes in a reply). [`sugarplum-skylight-protocol`](../../crates/skylight-protocol/src/connection/event_stream.rs) has the codec, and its test round-trips all of `-3` byte for byte. Nothing in a stream decoded wrongly or left bytes over. **[mac]**
 
 - **Wakeup.** A 24-byte message, header only: remote bits `0x13` (`COPY_SEND`), id 0, send option `0x11` (send with a timeout), and a voucher port of the same value in every sample (`0xa03`, bits `0x130013`). **[mac]** Our relay sends the same without a voucher; whether a client minds is not run yet. **[inferred]**
 - **Stream.** Little-endian records: `u32 kind`, `u32 len`, `len` bytes. Kind 0 is an event, kind 1 a connection notification. **[mac]**

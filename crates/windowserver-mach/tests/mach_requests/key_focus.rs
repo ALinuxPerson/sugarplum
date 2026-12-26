@@ -1,19 +1,19 @@
 //! Taking the keys and giving them back: the answers, where keys go meanwhile, and the events of those it concerns.
 
 use evdev::KeyCode;
-use sugarplum_mig::connection::event_stream::{
-    EventRecord, FieldId, FieldValue, ProcessNotification, StreamRecord,
-};
-use sugarplum_mig::connection::{
-    GetKeyFocusProcess, ReleaseKeyFocusWithID, StealKeyFocusReturningID,
-};
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_mig::session::{
-    CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications, Word,
-};
 use sugarplum_models::{
     ConnectionId, EvdevCode, EventType, HostTime, KeyFocusId, KeyFocusOptions, Pid,
     ProcessSerialNumber, ReturnCode,
+};
+use sugarplum_skylight_protocol::connection::event_stream::{
+    EventRecord, FieldId, FieldValue, ProcessNotification, StreamRecord,
+};
+use sugarplum_skylight_protocol::connection::{
+    GetKeyFocusProcess, ReleaseKeyFocusWithID, StealKeyFocusReturningID,
+};
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::{
+    CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications, Word,
 };
 use sugarplum_windowserver_base::Input;
 use sugarplum_windowserver_mach::{MachWindowServer, limits};

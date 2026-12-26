@@ -1,14 +1,14 @@
 //! Who has the keys: the routines that take them from the front app and give them back, and the events that tell those
 //! concerned.
 
-use sugarplum_mig::connection::event_stream::ProcessNotification;
-use sugarplum_mig::connection::{
+use sugarplum_models::{ConnectionId, KeyFocusId, ProcessSerialNumber, ReturnCode};
+use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
+use sugarplum_skylight_protocol::connection::{
     ReleaseKeyFocusWithID, StealKeyFocusReturningID, StealKeyFocusReturningIDReply, key_focus_reply,
 };
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::window::done;
-use sugarplum_models::{ConnectionId, KeyFocusId, ProcessSerialNumber, ReturnCode};
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::window::done;
 use sugarplum_windowserver_base::{Backings, KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
 
 use super::MachConnection;

@@ -7,38 +7,38 @@
 
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_mig::connection::{
-    AcceleratorForDisplayNumber, ConnectionSetSpinning, ForceWaitCursorActive,
-    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates,
-    HotKeyId, HotKeyOptions, IsSymbolicHotKeyEnabled, KeyEquivalent, ObscureCursor, RemoveHotKey,
-    SessionUser, SetHotKey, SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
-};
-use sugarplum_mig::formats::plist::{Plist, Value};
-use sugarplum_mig::formats::region::Region;
-use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
-use sugarplum_mig::message::{Descriptor, Message};
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_mig::session::display_state::DisplayUnit;
-use sugarplum_mig::session::{SetFrontProcess, SetUniversalOwner, Word};
-use sugarplum_mig::spaces::{
-    CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBounds,
-    ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier, SpaceCopyManagedShape,
-    SpaceCopyName, SpaceGetType, WindowListOptions,
-};
-use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
-use sugarplum_mig::window::{
-    BlockWindowOrdering, CreateWindow, FadeTime, FindWindow, GetWindowLevel, GetWindowOwner,
-    GetWindowRightHolder, GetWindowSnappingRects2, GetWindowTags, GetWindowTransform,
-    MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow, SetWindowLevel,
-    SetWindowListAlpha, SetWindowListTags, SetWindowTransform, ShapeWindow, TerminateWindow,
-    WindowRight, WindowRoutingRecordsForScreenLocation,
-};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
     DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
     PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey,
     TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
+};
+use sugarplum_skylight_protocol::connection::{
+    AcceleratorForDisplayNumber, ConnectionSetSpinning, ForceWaitCursorActive,
+    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates,
+    HotKeyId, HotKeyOptions, IsSymbolicHotKeyEnabled, KeyEquivalent, ObscureCursor, RemoveHotKey,
+    SessionUser, SetHotKey, SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
+};
+use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol::formats::region::Region;
+use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::message::{Descriptor, Message};
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::display_state::DisplayUnit;
+use sugarplum_skylight_protocol::session::{SetFrontProcess, SetUniversalOwner, Word};
+use sugarplum_skylight_protocol::spaces::{
+    CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBounds,
+    ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
+    ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier, SpaceCopyManagedShape,
+    SpaceCopyName, SpaceGetType, WindowListOptions,
+};
+use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
+use sugarplum_skylight_protocol::window::{
+    BlockWindowOrdering, CreateWindow, FadeTime, FindWindow, GetWindowLevel, GetWindowOwner,
+    GetWindowRightHolder, GetWindowSnappingRects2, GetWindowTags, GetWindowTransform,
+    MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow, SetWindowLevel,
+    SetWindowListAlpha, SetWindowListTags, SetWindowTransform, ShapeWindow, TerminateWindow,
+    WindowRight, WindowRoutingRecordsForScreenLocation,
 };
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::limits::MAX_OPERATIONS;

@@ -31,8 +31,8 @@ use smithay::reexports::input::Libinput;
 use smithay::reexports::input::event::pointer::ButtonState;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
-use sugarplum_mig::connection::SessionUser;
 use sugarplum_models::{DesktopPoint, DisplayScale, ScreenshotError, XkbKeycode};
+use sugarplum_skylight_protocol::connection::SessionUser;
 use sugarplum_windowserver_base::{Config, FADE_STEP, Hotkey, Input, is_modifier};
 use sugarplum_windowserver_mach::{MachWindowServer, ScreenshotRequest};
 

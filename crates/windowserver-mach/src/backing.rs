@@ -9,19 +9,19 @@
 
 use std::ops::Range;
 
-use sugarplum_mig::backing::{
-    BackingCall, FlushRegion, GetWindowBackingInfoReply, GetWindowBackingPortReply,
-    SynchronizeWindowBackingStore,
-};
-use sugarplum_mig::formats::region::Region;
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::window::done;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
     ConnectionId, MemoryAccess, Pid, PixelScale, PixelSize, PortHandle, ReturnCode, Seq, Stride,
     WindowId, WindowLocal,
 };
+use sugarplum_skylight_protocol::backing::{
+    BackingCall, FlushRegion, GetWindowBackingInfoReply, GetWindowBackingPortReply,
+    SynchronizeWindowBackingStore,
+};
+use sugarplum_skylight_protocol::formats::region::Region;
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::window::done;
 use sugarplum_windowserver_base::{Backings, Window, WindowKey};
 
 use crate::limits::{
@@ -170,7 +170,7 @@ impl<B: Backings> MachWindowServer<B> {
         wid: WindowId,
         fx: &mut Outgoing,
     ) -> Answer {
-        let id = sugarplum_mig::backing::GetWindowBackingInfo::ID;
+        let id = sugarplum_skylight_protocol::backing::GetWindowBackingInfo::ID;
         let failure = Ok(Some(status_reply(id, ReturnCode::CG_FAILURE)));
         let Some(win) = self.owned_window(client, (pid, wid)) else {
             return failure;
@@ -221,7 +221,7 @@ impl<B: Backings> MachWindowServer<B> {
         wid: WindowId,
         fx: &mut Outgoing,
     ) -> Answer {
-        let id = sugarplum_mig::backing::GetWindowBackingPort::ID;
+        let id = sugarplum_skylight_protocol::backing::GetWindowBackingPort::ID;
         let failure = Ok(Some(status_reply(id, ReturnCode::CG_FAILURE)));
         let Some(win) = self.owned_window(client, (pid, wid)) else {
             return failure;

@@ -10,11 +10,15 @@ mod state;
 use std::time::Duration;
 
 use euclid::Transform2D;
-use sugarplum_mig::connection::bool_reply;
-use sugarplum_mig::message::MigError;
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::window::{
+use sugarplum_models::{
+    ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
+    ReturnCode, TransformPlacement, WindowId, WindowLevel, WindowTags,
+};
+use sugarplum_skylight_protocol::connection::bool_reply;
+use sugarplum_skylight_protocol::message::MigError;
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::window::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply,
     DeleteWindowProperty, DeleteWindowRegion, DoDeferredOrdering, GetWindowColorProfile,
     GetWindowDepth, GetWindowHasAlpha, GetWindowLevel, GetWindowOwner, GetWindowRightHolder,
@@ -30,10 +34,6 @@ use sugarplum_mig::window::{
     SnappingEdges, SnappingRect, TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall,
     WindowIsOrderedIn, WindowRight, WindowSetActiveShadowLegacy, WindowSetShadowProperties,
     WindowSetTrustedForObscuring, WindowTransformReply, done,
-};
-use sugarplum_models::{
-    ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
-    ReturnCode, TransformPlacement, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowTransform};
 
@@ -716,7 +716,7 @@ impl<B: Backings> MachWindowServer<B> {
             MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES,
         };
         use WindowCall as W;
-        let region_bytes = |region: &sugarplum_mig::formats::region::Region<
+        let region_bytes = |region: &sugarplum_skylight_protocol::formats::region::Region<
             sugarplum_models::WindowLocal,
         >| { region.encode().len() };
         let mach = self.mach_window(key);
@@ -905,7 +905,7 @@ const fn is_getter(call: &WindowCall) -> bool {
 /// The message id of a decoded request, for the status a refusal answers with.
 fn request_id(call: &WindowCall) -> sugarplum_models::MessageId {
     // The request's header says it; every typed request encodes with its own id.
-    sugarplum_mig::message::Message::parse(&call.encode())
+    sugarplum_skylight_protocol::message::Message::parse(&call.encode())
         .map_or(sugarplum_models::MessageId(0), |message| message.header.id)
 }
 

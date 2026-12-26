@@ -1,15 +1,15 @@
 //! Apple's routines for the surfaces of a window, which are kept in the session's state. An app's readback
 //! library draws what they show into the window's frame.
 
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::surface::{
+use sugarplum_models::{ConnectionId, OrderMode, Pid, ReturnCode};
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::surface::{
     AddSurface, AddSurfaceReply, BindSurface, OrderSurface, RemoveAllSurfaces, RemoveSurface,
     SetSurfaceOpacity, SetSurfaceResolution, ShapeSurfaceInline, SurfaceCall,
     SurfaceContent as Asked,
 };
-use sugarplum_mig::window::done;
-use sugarplum_models::{ConnectionId, OrderMode, Pid, ReturnCode};
+use sugarplum_skylight_protocol::window::done;
 use sugarplum_windowserver_base::{Backings, SurfaceContent, WindowKey};
 
 use crate::MachWindowServer;

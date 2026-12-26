@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sugarplum_mig::connection::{CursorSeed, SpecialKey};
 use sugarplum_models::{ConnectionId, ProcessSerialNumber};
+use sugarplum_skylight_protocol::connection::{CursorSeed, SpecialKey};
 
 /// What is kept for the session, each until the connection it came from closes unless it says otherwise.
 #[derive(Debug, Default)]

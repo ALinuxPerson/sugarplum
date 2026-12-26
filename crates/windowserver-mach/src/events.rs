@@ -3,9 +3,9 @@
 //! A client of Apple's SkyLight does not get input as messages. WindowServer queues records (events and connection
 //! notifications) for each connection and sends a bare wakeup message to the event port the client named in
 //! `NewConnectionPort`; the client then fetches the queue with `GetPortStreamOutofline` (see
-//! [`sugarplum_mig::connection::event_stream`] for the record format). This module is that queue and the translation of
-//! what the session's state machine reports ([`Event`](sugarplum_windowserver_base::Event)) into records. What a key types is
-//! worked out here, with the session's keyboard layout ([`sugarplum_keyboard::KeyTranslation`]).
+//! [`sugarplum_skylight_protocol::connection::event_stream`] for the record format). This module is that queue and
+//! the translation of what the session's state machine reports ([`Event`](sugarplum_windowserver_base::Event)) into records.
+//! What a key types is worked out here, with the session's keyboard layout ([`sugarplum_keyboard::KeyTranslation`]).
 //!
 //! A record is queued where its event is handled ([`MachWindowServer::change`]), and one [`ServerMessage::MachWake`] is added
 //! when the connection has none pending.
@@ -19,13 +19,13 @@ use std::collections::VecDeque;
 
 use sugarplum_ipc::ServerMessage;
 use sugarplum_keyboard::{Key, KeyCharacters};
-use sugarplum_mig::connection::event_stream::{
-    ActivationReason, EventRecord, FieldId, FieldValue, KitEvent, NotificationRecord,
-    ProcessNotification, StreamRecord,
-};
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopRect, EventFlags, EventType, HostTime, KEYBOARD_TYPE, Pid,
     ProcessSerialNumber, VirtualKeycode, WindowId, WindowPoint,
+};
+use sugarplum_skylight_protocol::connection::event_stream::{
+    ActivationReason, EventRecord, FieldId, FieldValue, KitEvent, NotificationRecord,
+    ProcessNotification, StreamRecord,
 };
 use sugarplum_windowserver_base::{Backings, InputAction, InputEvent, WindowKey};
 

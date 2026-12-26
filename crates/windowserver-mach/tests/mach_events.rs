@@ -12,23 +12,25 @@ use std::time::Duration;
 use evdev::KeyCode;
 use sugarplum_ipc::mach::FrontAppOutcome;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_mig::connection::event_stream::{EventRecord, FieldId, FieldValue, StreamRecord};
-use sugarplum_mig::connection::{
-    GetPortStreamOutofline, SessionUser, SetBackgroundEventMaskAndShape, SetKeyTranslationTable,
-};
-use sugarplum_mig::formats::region::Region;
-use sugarplum_mig::handshake::{ClientFlags, GetSessionPort, NewConnectionPort};
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
-use sugarplum_mig::shmem::GetEventShmem;
-use sugarplum_mig::window::{
-    CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, ShapeWindow,
-};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, EventMask,
     EventType, HostTime, OrderMode, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber,
     ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
+};
+use sugarplum_skylight_protocol::connection::event_stream::{
+    EventRecord, FieldId, FieldValue, StreamRecord,
+};
+use sugarplum_skylight_protocol::connection::{
+    GetPortStreamOutofline, SessionUser, SetBackgroundEventMaskAndShape, SetKeyTranslationTable,
+};
+use sugarplum_skylight_protocol::formats::region::Region;
+use sugarplum_skylight_protocol::handshake::{ClientFlags, GetSessionPort, NewConnectionPort};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
+use sugarplum_skylight_protocol::shmem::GetEventShmem;
+use sugarplum_skylight_protocol::window::{
+    CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, ShapeWindow,
 };
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::{FRONT_REPORT_TIMEOUT, MachWindowServer, Outgoing};
@@ -39,7 +41,8 @@ const LEFT: EvdevCode = EvdevCode(0x110);
 const MS: Duration = Duration::from_millis(1);
 
 /// The recorded event streams of `goal27-mig-paired-3`.
-const RECORDED_STREAMS: &str = include_str!("../../mig/src/recorded/event-streams-paired-3.txt");
+const RECORDED_STREAMS: &str =
+    include_str!("../../skylight-protocol/src/recorded/event-streams-paired-3.txt");
 
 /// `goal27-mig-paired-3`: Calculator's first mouse-down, at (956, 68) over its window, which was at (840, 60), 232 by 321.
 const RECORDED_MOUSE_DOWN: &str = "00000000980100000000000335400100030000003640010000000000374001000100000038c00200446f00004288000039c0020042e80000410000003a000100cf2bcab70e0000003b400100000000003340010040000000344001003333000029400100f80200002b400100f50100002c40010014000000654001003c0000002a00010000000000000000002d40010000000000664001003f00000067400100000000006840010000000000570001000000000000000000ac400800f5010000f501000014000000f501000014000000f8020000a68601000507000028400100d4030000274002003330030000000000554001003333000069400100000000006a400100410100006b4001002003000007400100000000000040010000000000014001000100000002400100ff000000034001000000000004400100000000000540010000000000064001000000000059400100000000005a400100000000005b400100400000005c400100400000006c400100010000003c400100000000003d00010000000000000000003e00010000000000000000003f40010000000000";

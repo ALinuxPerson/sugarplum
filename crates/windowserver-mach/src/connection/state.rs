@@ -6,16 +6,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashSet;
-use sugarplum_mig::connection::{
+use sugarplum_models::{
+    ConnectionId, MessageId, Pid, PortHandle, ProcessSerialNumber, SymbolicHotKey,
+};
+use sugarplum_skylight_protocol::connection::{
     EventCaptureOptions, HotKeyId, HotKeyMode, ServiceRequestId, SetEventCapture, SetHotKey,
     SetSymbolicHotKeyWithOption,
 };
-use sugarplum_mig::formats::plist::Plist;
-use sugarplum_mig::session::{
+use sugarplum_skylight_protocol::formats::plist::Plist;
+use sugarplum_skylight_protocol::session::{
     GestureMask, NotifyKind, ProcessNotificationMask, SetNotifications, Word,
-};
-use sugarplum_models::{
-    ConnectionId, MessageId, Pid, PortHandle, ProcessSerialNumber, SymbolicHotKey,
 };
 
 /// An application a client registered with `CreateApplication`.

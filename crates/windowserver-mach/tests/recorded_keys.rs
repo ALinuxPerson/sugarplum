@@ -18,21 +18,26 @@ mod imp {
     use evdev::KeyCode;
     use sugarplum_ipc::{ClientMessage, ServerMessage};
     use sugarplum_keyboard::Key;
-    use sugarplum_mig::connection::event_stream::{EventRecord, FieldId, StreamRecord};
-    use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser, SetKeyTranslationTable};
-    use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
-    use sugarplum_mig::message::Message;
-    use sugarplum_mig::routine::RequestMessage;
-    use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
     use sugarplum_models::{
         ConnectionId, DesktopSize, DisplayScale, EvdevCode, EventType, HostTime, Pid, PixelSize,
         PortHandle, PortKind, ProcessSerialNumber, Seq,
     };
+    use sugarplum_skylight_protocol::connection::event_stream::{
+        EventRecord, FieldId, StreamRecord,
+    };
+    use sugarplum_skylight_protocol::connection::{
+        GetPortStreamOutofline, SessionUser, SetKeyTranslationTable,
+    };
+    use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+    use sugarplum_skylight_protocol::message::Message;
+    use sugarplum_skylight_protocol::routine::RequestMessage;
+    use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
     use sugarplum_sys::hitoolbox::InputSource;
     use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
     use sugarplum_windowserver_mach::MachWindowServer;
 
-    const RECORDED: &str = include_str!("../../mig/src/recorded/event-streams-paired-3.txt");
+    const RECORDED: &str =
+        include_str!("../../skylight-protocol/src/recorded/event-streams-paired-3.txt");
     const US: &str = "com.apple.keylayout.US";
 
     /// The bytes of the Mac's US layout.

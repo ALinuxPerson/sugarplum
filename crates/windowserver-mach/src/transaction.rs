@@ -1,8 +1,8 @@
 //! Apple's transactions: several operations on windows applied as one.
 
-use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
-use sugarplum_mig::window::done;
 use sugarplum_models::{ConnectionId, OrderMode, Pid};
+use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
+use sugarplum_skylight_protocol::window::done;
 use sugarplum_windowserver_base::Backings;
 
 use crate::limits::MAX_OPERATIONS;

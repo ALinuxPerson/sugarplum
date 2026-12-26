@@ -1,18 +1,18 @@
 //! What the server tells Mach clients about the session's display: the seeds of its configuration, and the display system
 //! state that describes it.
 //!
-//! The format of the state is [`sugarplum_mig::session::display_state`]. What is chosen here is what goes in it: one display
-//! with one mode, which have the identity, the flags and the values that nobody understands of the Big Sur reference VM's
+//! The format of the state is [`sugarplum_skylight_protocol::session::display_state`]. What is chosen here is what goes in it:
+//! one display with one mode, which have the identity, the flags and the values that nobody understands of the Big Sur reference VM's
 //! screen, and the size, scale and refresh rate of the session.
 
-use sugarplum_mig::session::display_state::{
+use sugarplum_models::{
+    ColorSpaceId, DisplayChangedSeed, DisplayConfig, DisplayId, DisplayUuid, Stride,
+};
+use sugarplum_skylight_protocol::session::display_state::{
     ConfigurationOrigin, DisplayFlags, DisplayMappingSeed, DisplayMode, DisplayRecord, DisplayRect,
     DisplaySeeds, DisplaySerialNumber, DisplayStateSeed, DisplaySystemState, DisplayUnit,
     DotsPerInch, IoModeFlags, IoModeId, ModeNumber, ModeRefreshRate, ModelNumber,
     OpenGlDisplayMask, PixelLayout, VendorNumber,
-};
-use sugarplum_models::{
-    ColorSpaceId, DisplayChangedSeed, DisplayConfig, DisplayId, DisplayUuid, Stride,
 };
 
 /// The id of the main display, which is the reference VM's.
@@ -144,7 +144,8 @@ mod tests {
     use super::*;
 
     /// What the reference VM answered: identical in all 23 recorded replies whose region the dump kept.
-    const RECORDED: &[u8] = include_bytes!("../../../mig/src/recorded/display-system-state.bin");
+    const RECORDED: &[u8] =
+        include_bytes!("../../../skylight-protocol/src/recorded/display-system-state.bin");
 
     fn config(scale: u32) -> DisplayConfig {
         DisplayConfig {

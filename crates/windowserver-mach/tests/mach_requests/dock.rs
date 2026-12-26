@@ -3,22 +3,22 @@
 use euclid::{Rect, point2, size2};
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::ServerMessage;
-use sugarplum_mig::connection::event_stream::{NotificationRecord, StreamRecord};
-use sugarplum_mig::formats::plist::{Dictionary, Plist, Value};
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::session::{
-    CreateApplication, GetDockRectWithReason, GetDockRectWithReasonReply, NotifyKind,
-    PostBroadcastNotification, SetConnectionNotifyInterests, SetDockRectWithReason,
-    SetProcessNotifyInterests, SetUniversalOwner, Word,
-};
-use sugarplum_mig::spaces::{SpaceCreate, SpaceCreateOptions, SpaceDestroy};
-use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
-use sugarplum_mig::window::{GetWindowLevel, OrderWindow, SetWindowLevel};
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DockOrientation, DockReason, EvdevCode, EventType, HostTime,
     OrderMode, OrderPlace, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId, WindowLevel,
 };
+use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
+use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::session::{
+    CreateApplication, GetDockRectWithReason, GetDockRectWithReasonReply, NotifyKind,
+    PostBroadcastNotification, SetConnectionNotifyInterests, SetDockRectWithReason,
+    SetProcessNotifyInterests, SetUniversalOwner, Word,
+};
+use sugarplum_skylight_protocol::spaces::{SpaceCreate, SpaceCreateOptions, SpaceDestroy};
+use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
+use sugarplum_skylight_protocol::window::{GetWindowLevel, OrderWindow, SetWindowLevel};
 use sugarplum_windowserver_base::{Input, SurfaceContent};
 use sugarplum_windowserver_mach::MachWindowServer;
 use sugarplum_windowserver_mach::limits::MAX_SPACES_PER_CONNECTION;

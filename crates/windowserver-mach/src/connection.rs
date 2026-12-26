@@ -10,7 +10,10 @@ mod state;
 mod structural_regions;
 
 use sugarplum_ipc::ServerMessage;
-use sugarplum_mig::connection::{
+use sugarplum_models::{
+    ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ReturnCode, SpaceId, WindowId, WindowTags,
+};
+use sugarplum_skylight_protocol::connection::{
     AcceleratorId, AppShowHideOp, CoalesceEventsInMask, CompleteServiceReq, ConnectionCall,
     ConnectionSetSpinning, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
     DequeueHideOrShowServiceReq, DisableUpdateForConnection, DisplayChangedSeedCheckValidity,
@@ -25,13 +28,10 @@ use sugarplum_mig::connection::{
     StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
     accelerator_reply, array_reply, bool_reply, display_data_port_reply, session_dictionary,
 };
-use sugarplum_mig::message::{MigError, status_reply};
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::shmem::Page;
-use sugarplum_mig::window::done;
-use sugarplum_models::{
-    ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ReturnCode, SpaceId, WindowId, WindowTags,
-};
+use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::shmem::Page;
+use sugarplum_skylight_protocol::window::done;
 use sugarplum_windowserver_base::{BackgroundRegion, Backings, Window};
 
 use crate::limits::{

@@ -76,7 +76,7 @@ pub mod harness {
 
     variables! {
         /// The directory of recorded WindowServer scenarios (`logs/vm/bigsur/scenarios-20261221`) that the recordings test
-        /// in `sugarplum-mig` replays. Unset, the test is skipped.
+        /// in `sugarplum-skylight-protocol` replays. Unset, the test is skipped.
         MIG_RECORDINGS = "SUGARPLUM_HARNESS_MIG_RECORDINGS" => fn mig_recordings -> Option<PathBuf> = path;
     }
 }

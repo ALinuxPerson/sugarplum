@@ -1,12 +1,12 @@
 //! Apple's routines that connect a client: the session's port, a connection of its own, and who a connection is.
 
-use sugarplum_mig::handshake::{
+use sugarplum_models::{ConnectionId, Pid};
+use sugarplum_skylight_protocol::handshake::{
     ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
     GetSessionPortReply, NewConnectionPort, NewConnectionPortReply, UnknownWord,
 };
-use sugarplum_mig::message::MigError;
-use sugarplum_mig::routine::ReplyMessage;
-use sugarplum_models::{ConnectionId, Pid};
+use sugarplum_skylight_protocol::message::MigError;
+use sugarplum_skylight_protocol::routine::ReplyMessage;
 use sugarplum_windowserver_base::Backings;
 
 use crate::MachWindowServer;
@@ -73,10 +73,10 @@ pub(super) fn server_version() -> Answer {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_mig::handshake::{GetCoreGraphicsServerVersion, GetSessionPort};
-    use sugarplum_mig::message::{Descriptor, Disposition, Message};
-    use sugarplum_mig::routine::RequestMessage;
     use sugarplum_models::{PortHandle, PortKind};
+    use sugarplum_skylight_protocol::handshake::{GetCoreGraphicsServerVersion, GetSessionPort};
+    use sugarplum_skylight_protocol::message::{Descriptor, Disposition, Message};
+    use sugarplum_skylight_protocol::routine::RequestMessage;
 
     use super::*;
     use crate::request::tests::{call, code, new_connection, retcode, sender, server};

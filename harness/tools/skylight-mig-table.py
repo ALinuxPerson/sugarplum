@@ -13,8 +13,8 @@ Usage:
   skylight-mig-table.py --rust OUT.rs [--tsv config/skylight-mig/20G1443.tsv]
   skylight-mig-table.py --check-rust OUT.rs [--tsv ...]
 
-The last two render the checked-in table as the Rust routine table of `sugarplum-mig`
-(`crates/mig/src/table.rs`) and check that it is current. They read the TSV, so they need no Apple media.
+The last two render the checked-in table as the Rust routine table of `sugarplum-skylight-protocol`
+(`crates/skylight-protocol/src/table.rs`) and check that it is current. They read the TSV, so they need no Apple media.
 
 Needs `ipsw` (to extract SkyLight from the shared cache), `nm` and LLVM's
 `objdump`: the Command Line Tools' if present, else an `objdump` on PATH that

@@ -26,7 +26,7 @@ A tag in a table covers the meaning in that row. Offsets, types and the sample c
 
 **Samples** are requests in the four recordings of the `paired` scenario (`goal27-mig-paired`, `-2`, `-3` and `-nohost`, December 21, 2026): 24,450 requests of 155 routines. "Every sample" means these. A few routines are only in a fifth one, `goal27-mig-menu3` (December 23, 2026: Calculator's View menu opened and closed three times by mouse), a sixth one, `goal27-mig-dock` (December 25, 2026: Dock restarted twice, an app launched and another activated from it, and the app switcher opened with Command-Tab), or a seventh one, `goal27-mig-status-items` (December 25, 2026: SystemUIServer and ControlCenter restarted, and the menus of their items opened), and there "every sample" means that one; their sample count names it. The recordings cover one scenario on one VM with a 1280×800 display and no GPU, so a constant here may vary elsewhere.
 
-A routine is **typed** when [`sugarplum-mig`](../../crates/mig/src/lib.rs) decodes its request. "Our server" starts with one of these words:
+A routine is **typed** when [`sugarplum-skylight-protocol`](../../crates/skylight-protocol/src/lib.rs) decodes its request. "Our server" starts with one of these words:
 
 | Word | Meaning |
 | --- | --- |
@@ -40,7 +40,7 @@ The server's log uses its own labels for some of these: a recorded answer is log
 
 ## Wire rules
 
-These hold for every routine, and the entries do not repeat them. The code is [`message.rs`](../../crates/mig/src/message.rs) and [`body.rs`](../../crates/mig/src/body.rs).
+These hold for every routine, and the entries do not repeat them. The code is [`message.rs`](../../crates/skylight-protocol/src/message.rs) and [`body.rs`](../../crates/skylight-protocol/src/body.rs).
 
 ### Ports and ids
 

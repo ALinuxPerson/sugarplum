@@ -13,8 +13,8 @@ sugarplum-keyboard = { path = "crates/keyboard" }
 sugarplum-layer-readback = { path = "crates/layer-readback" }
 sugarplum-logging = { path = "crates/logging" }
 sugarplum-mach-relay = { path = "crates/mach-relay" }
-sugarplum-mig = { path = "crates/mig" }
 sugarplum-models = { path = "crates/models" }
+sugarplum-skylight-protocol = { path = "crates/skylight-protocol" }
 sugarplum-sys = { path = "crates/sys", default-features = false }
 sugarplum-windowserver = { path = "crates/windowserver" }
 sugarplum-windowserver-base = { path = "crates/windowserver-base" }

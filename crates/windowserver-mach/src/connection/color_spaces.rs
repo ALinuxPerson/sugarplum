@@ -1,13 +1,13 @@
 //! The color spaces clients register, which any client may ask for by identifier.
 
-use sugarplum_mig::connection::{
+use sugarplum_models::{ColorSpaceId, ConnectionId, ReturnCode};
+use sugarplum_skylight_protocol::connection::{
     CopyColorSpace, RECORDED_COLOR_SPACES, RegisterColorSpace, SerializedColorSpace, array_reply,
     recorded_color_space,
 };
-use sugarplum_mig::message::{MigError, status_reply};
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::window::WordsReply;
-use sugarplum_models::{ColorSpaceId, ConnectionId, ReturnCode};
+use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::window::WordsReply;
 use sugarplum_windowserver_base::Backings;
 
 use crate::MachWindowServer;

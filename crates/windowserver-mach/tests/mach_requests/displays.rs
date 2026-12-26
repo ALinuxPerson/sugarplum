@@ -1,14 +1,14 @@
 //! What a client is told of one display.
 
-use sugarplum_mig::connection::{
+use sugarplum_models::{DisplayId, PortKind};
+use sugarplum_skylight_protocol::connection::{
     CopyDisplayInfoDictionary, DisplayGetPresetCount, DisplayIsThermallyLimited,
     InterruptMenuBarReveal, ServiceForDisplayNumber,
 };
-use sugarplum_mig::formats::plist::{Dictionary, Plist, Value};
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_mig::session::display_state::DisplayUnit;
-use sugarplum_models::{DisplayId, PortKind};
+use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::display_state::DisplayUnit;
 
 use crate::support::{ask, client_with_window, reply, retcode, send, server, status, word};
 

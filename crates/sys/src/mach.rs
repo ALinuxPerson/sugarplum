@@ -19,8 +19,8 @@
 //! rights coalesce under its name), so each owned value releases exactly its own reference.
 //!
 //! A message crosses to the relay's users as bytes laid out as on x86_64 (a header, a body with descriptors, inline
-//! data), read and written by `sugarplum-mig`; only the descriptors' rights and regions are handled here. Only libSystem
-//! is linked.
+//! data), read and written by `sugarplum-skylight-protocol`; only the descriptors' rights and regions are
+//! handled here. Only libSystem is linked.
 
 mod memory;
 mod message;

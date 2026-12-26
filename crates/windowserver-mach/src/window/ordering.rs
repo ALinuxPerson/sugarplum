@@ -1,15 +1,15 @@
 //! Apple's routines that order and find windows. They end in the functions that the pointer uses too, so there is one order
 //! and one answer to which window is at a point.
 
-use sugarplum_mig::connection::array_reply;
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::window::{
-    AddWindowToWindowOrderingGroup, FindWindow, FindWindowReply, FoundWindow, OrderWindow,
-    WindowRoutingRecordsForScreenLocation, done, routing_records,
-};
 use sugarplum_models::{
     ConnectionId, DesktopPoint, OrderMode, OrderPlace, Pid, ReturnCode, WindowId,
+};
+use sugarplum_skylight_protocol::connection::array_reply;
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::window::{
+    AddWindowToWindowOrderingGroup, FindWindow, FindWindowReply, FoundWindow, OrderWindow,
+    WindowRoutingRecordsForScreenLocation, done, routing_records,
 };
 use sugarplum_windowserver_base::{Backings, HitStart};
 

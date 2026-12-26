@@ -351,20 +351,20 @@ mod tests {
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use sugarplum_ipc::ClientMessage;
-    use sugarplum_mig::connection::SessionUser;
-    use sugarplum_mig::formats::region::Region;
-    use sugarplum_mig::handshake::{
-        ClientFlags, GetSessionPort, GetSessionPortReply, NewConnectionPort,
-    };
-    use sugarplum_mig::message::Message;
-    use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-    use sugarplum_mig::shmem::GetEventShmem;
-    use sugarplum_mig::window::{CreateWindow, OrderWindow};
     use sugarplum_models::{
         BackingType, DesktopPoint, DesktopSize, DisplayScale, HostTime, OrderMode, OrderPlace, Pid,
         PixelSize, PortKind, ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId,
         WindowTags,
     };
+    use sugarplum_skylight_protocol::connection::SessionUser;
+    use sugarplum_skylight_protocol::formats::region::Region;
+    use sugarplum_skylight_protocol::handshake::{
+        ClientFlags, GetSessionPort, GetSessionPortReply, NewConnectionPort,
+    };
+    use sugarplum_skylight_protocol::message::Message;
+    use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+    use sugarplum_skylight_protocol::shmem::GetEventShmem;
+    use sugarplum_skylight_protocol::window::{CreateWindow, OrderWindow};
     use sugarplum_windowserver_base::{Config, Input, WindowKey};
 
     use super::*;
@@ -737,8 +737,8 @@ mod tests {
     #[test]
     fn a_front_app_report_goes_to_the_control_socket_and_its_answer_comes_back() {
         use sugarplum_ipc::mach::FrontAppOutcome;
-        use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
         use sugarplum_models::{ProcessSerialNumber, ReturnCode};
+        use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
         let mut harness = Harness::new();
         let (_, control) = harness.connect();
         control.write_in(&get_session_port(50, 1));

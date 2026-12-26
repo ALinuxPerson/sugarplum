@@ -30,37 +30,39 @@
 //!   `GetSymbolicHotKeyValuesAndStates` is the same with at most `0x100` hot keys.
 
 use euclid::{point2, size2};
-use sugarplum_mig::backing::FlushRegion;
-use sugarplum_mig::connection::{
+use sugarplum_models::{
+    BackingType, MessageId, PortHandle, PortKind, SpaceId, WindowId, WindowLocal, WindowTags,
+};
+use sugarplum_skylight_protocol::backing::FlushRegion;
+use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, ConnectionCall, CopySpacesForWindows, GetConnectionProperty,
     GetSymbolicHotKeyValuesAndStates, IsCursorRegistered, ReenableUpdateForConnectionSync,
     RegisterColorSpace, RegisterCursorImages, SetBackgroundEventMaskAndShape,
     SetConnectionProperty, SetKeyTranslationTable, SetPressureConfigurationOverride,
     SetRegisteredCursor, StructuralRegionSetShape, TrackingRegionSetForceConfig,
 };
-use sugarplum_mig::formats::region::{Region, Unestablished};
-use sugarplum_mig::handshake::NewConnectionPort;
-use sugarplum_mig::menu_bar::SetMenuBars;
-use sugarplum_mig::message::{Disposition, Message, MessageBuilder, MigError};
-use sugarplum_mig::request::{Call, Rejection, decode};
-use sugarplum_mig::routine::{RequestMessage, RequestSize, routine_by_id};
-use sugarplum_mig::session::{
+use sugarplum_skylight_protocol::formats::region::{Region, Unestablished};
+use sugarplum_skylight_protocol::handshake::NewConnectionPort;
+use sugarplum_skylight_protocol::menu_bar::SetMenuBars;
+use sugarplum_skylight_protocol::message::{Disposition, Message, MessageBuilder, MigError};
+use sugarplum_skylight_protocol::request::{Call, Rejection, decode};
+use sugarplum_skylight_protocol::routine::{RequestMessage, RequestSize, routine_by_id};
+use sugarplum_skylight_protocol::session::{
     CreateApplication, SetConnectionNotifyInterests, SetProcessNotifyInterests,
 };
-use sugarplum_mig::spaces::{
+use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopyWindowsWithOptionsAndTags, ManagedDisplaySetRoleWindow,
     SetActiveMenuBarDisplayIdentifier, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
     SpaceCreate,
 };
-use sugarplum_mig::status_bar::{GetMenuBarUsesRTLLayoutOnDisplayLegacy, StatusBarCall};
-use sugarplum_mig::transaction::{MAX_INLINE_LIST, TransactionCommitAsync};
-use sugarplum_mig::window::{
+use sugarplum_skylight_protocol::status_bar::{
+    GetMenuBarUsesRTLLayoutOnDisplayLegacy, StatusBarCall,
+};
+use sugarplum_skylight_protocol::transaction::{MAX_INLINE_LIST, TransactionCommitAsync};
+use sugarplum_skylight_protocol::window::{
     CreateWindow, DeleteWindowProperty, DeleteWindowRegion, SetWindowCornerMask,
     SetWindowEventShape, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
     SetWindowRegionInline, ShapeWindow, WindowCall, WindowSetShadowProperties,
-};
-use sugarplum_models::{
-    BackingType, MessageId, PortHandle, PortKind, SpaceId, WindowId, WindowLocal, WindowTags,
 };
 
 fn create(shape: Region<Unestablished>) -> Vec<u8> {

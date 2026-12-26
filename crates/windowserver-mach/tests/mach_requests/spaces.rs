@@ -1,14 +1,14 @@
 //! The routines about Spaces.
 
-use sugarplum_mig::formats::plist::{Dictionary, Plist, Value};
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::session::ArrayReply;
-use sugarplum_mig::spaces::{
+use sugarplum_models::{DisplayUuid, PortKind, SpaceId, SpaceMask, SpaceType, WindowId};
+use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::session::ArrayReply;
+use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopyManagedDisplaySpaces, ManagedSpace, SpaceCreate, SpaceCreateOptions,
     managed_displays,
 };
-use sugarplum_models::{DisplayUuid, PortKind, SpaceId, SpaceMask, SpaceType, WindowId};
 
 use crate::support::{
     ask, client_with_window, connect, reply, retcode, send, server, status, word,
@@ -16,7 +16,7 @@ use crate::support::{
 
 #[test]
 fn the_spaces_are_answered_from_the_spaces_model() {
-    use sugarplum_mig::connection::{CopySpaces, CopySpacesForWindows};
+    use sugarplum_skylight_protocol::connection::{CopySpaces, CopySpacesForWindows};
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1200);
     let ids = |answer: &[u8]| -> Vec<u64> {
@@ -132,7 +132,7 @@ fn the_managed_display_shows_the_user_space_and_can_switch_to_no_other() {
 
 #[test]
 fn reassociating_windows_with_spaces_changes_nothing() {
-    use sugarplum_mig::spaces::ReassociateWindowsSpacesByGeometry;
+    use sugarplum_skylight_protocol::spaces::ReassociateWindowsSpacesByGeometry;
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1200);
     let before = server.server().spaces_for_windows(SpaceMask::all(), &[wid]);

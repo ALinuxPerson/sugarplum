@@ -1,15 +1,15 @@
 //! What every request goes through: the errors it is refused with, and the warnings a client can cause.
 
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{BackingType, MessageId, PortKind, WindowTags};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::support::{NoPixels, connect, reply, retcode, send, server, window_region};
 
 #[test]
 fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
-    use sugarplum_mig::window::CreateWindow;
+    use sugarplum_skylight_protocol::window::CreateWindow;
     let mut server = server();
     let client = connect(&mut server, 830, "com.apple.calculator");
     let mut token = 1;
@@ -35,7 +35,10 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
     // A zero-size region: a 36-byte status reply of 1000. A backing the stub does not take: 1001.
     let answer = ask(
         &mut server,
-        RequestMessage::encode(&make(5, sugarplum_mig::formats::region::Region::default())),
+        RequestMessage::encode(&make(
+            5,
+            sugarplum_skylight_protocol::formats::region::Region::default(),
+        )),
     );
     assert_eq!((answer.len(), retcode(&answer)), (36, 1000));
     let mut backing = valid.clone();
@@ -88,7 +91,8 @@ fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_a
         let first = connect(&mut server, 2500, "com.apple.calculator");
         let second = connect(&mut server, 2501, "com.apple.calculator");
         // A routine id the server does not have.
-        let unknown = sugarplum_mig::message::MessageBuilder::request(MessageId(29999)).build();
+        let unknown =
+            sugarplum_skylight_protocol::message::MessageBuilder::request(MessageId(29999)).build();
         for (client, pid) in [(first, 2500), (first, 2500), (first, 2500), (second, 2501)] {
             let _ = send(&mut server, client, pid, 5, PortKind::Connection, &unknown);
         }

@@ -3,7 +3,7 @@
 
 Usage:
   event-stream.py RECORDING... [--timeline] [--client BUNDLE|--connection 0x..] [--limit N]
-  event-stream.py RECORDING --fixture > crates/mig/src/recorded/event-streams-paired-3.txt
+  event-stream.py RECORDING --fixture > crates/skylight-protocol/src/recorded/event-streams-paired-3.txt
   event-stream.py --self-test
 
 RECORDING is a `ws-dtrace.txt` that harness/macos-probe/ws-mig.d wrote. Every `GetPortStreamOutofline` reply carries
@@ -23,7 +23,7 @@ Output, in order:
               (the value) or varies (the range and the number of distinct values)
   notifications per notification type: records, payload sizes and the first payload words
   --fixture   instead of the report, one stream per line as hex, with `#` header lines: the fixture of
-              crates/mig/src/connection/event_stream.rs (a stream that the recording cut short is left out and named)
+              crates/skylight-protocol/src/connection/event_stream.rs (a stream that the recording cut short is left out and named)
   --timeline  the order of everything on one client's connection: its requests (those `--calls` matches; by default
               activation, focus and window order), the wakeups sent to its event port, and each stream record, with
               the milliseconds since the first line. `--client` takes a bundle identifier (the last match wins when
@@ -173,7 +173,7 @@ def connections(calls):
     """Every NewConnectionPort the recording completed: connection id, bundle and the event port's name.
 
     The request has the event port's descriptor at offset 28 and the NDR record, the array offset and its count at 40,
-    48 and 52; the reply repeats the connection id at 48 (see crates/mig/src/handshake/)."""
+    48 and 52; the reply repeats the connection id at 48 (see crates/skylight-protocol/src/handshake/)."""
     clients = {}
     for call in calls:
         if call.name != "NewConnectionPort" or call.reply is None:
@@ -355,7 +355,7 @@ def fixture(path):
     whole = [stream for stream in streams if not stream.cut and not any(r.problem for r in stream.records)]
     out = [
         "# Every non-empty GetPortStreamOutofline reply of %s, one stream per line as hex (little-endian records; see" % Path(path).parent.name,
-        "# crates/mig/src/connection/event_stream.rs). Written by harness/macos-probe/event-stream.py --fixture. %d streams, %d records%s." % (
+        "# crates/skylight-protocol/src/connection/event_stream.rs). Written by harness/macos-probe/event-stream.py --fixture. %d streams, %d records%s." % (
             len(whole), sum(len(s.records) for s in whole),
             "; %d cut short or malformed and left out" % (len(streams) - len(whole)) if len(whole) != len(streams) else ""),
     ]

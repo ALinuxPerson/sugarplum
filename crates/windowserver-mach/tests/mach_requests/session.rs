@@ -1,17 +1,19 @@
 //! The session-level routines.
 
-use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{ConnectionId, Pid, PortKind, ProcessSerialNumber, WindowId};
+use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::support::{NoPixels, ask, client_with_window, connect, reply, retcode, send, server};
 
 #[test]
 fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_that_has_it() {
-    use sugarplum_mig::session::GetDisplaySystemState;
-    use sugarplum_mig::session::display_state::{DisplayStateSeed, DisplaySystemState};
     use sugarplum_models::DisplayChangedSeed;
+    use sugarplum_skylight_protocol::session::GetDisplaySystemState;
+    use sugarplum_skylight_protocol::session::display_state::{
+        DisplayStateSeed, DisplaySystemState,
+    };
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 900);
     let ask = |server: &mut MachWindowServer<NoPixels>, seed: u64, token: u32| {
@@ -53,7 +55,7 @@ fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_tha
 
 #[test]
 fn an_application_psn_must_be_neither_reserved_nor_another_connections() {
-    use sugarplum_mig::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
     let mut server = server();
     let (first, _) = client_with_window(&mut server, 2200);
     let (second, _) = client_with_window(&mut server, 2201);
@@ -107,7 +109,7 @@ fn an_application_psn_must_be_neither_reserved_nor_another_connections() {
 
 /// Register an application for a client, with the process serial number `0:low`.
 fn application(server: &mut MachWindowServer<NoPixels>, client: ConnectionId, pid: u32, low: u32) {
-    use sugarplum_mig::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
     let create = CreateApplication {
         psn: psn(low),
         pid: Pid(pid),
@@ -125,7 +127,7 @@ const fn psn(low: u32) -> ProcessSerialNumber {
 
 #[test]
 fn there_is_one_universal_owner_until_it_leaves() {
-    use sugarplum_mig::session::SetUniversalOwner;
+    use sugarplum_skylight_protocol::session::SetUniversalOwner;
     let mut server = server();
     let dock = connect(&mut server, 50, "com.apple.dock");
     let other = connect(&mut server, 51, "com.apple.finder");
@@ -141,7 +143,7 @@ fn there_is_one_universal_owner_until_it_leaves() {
 
 #[test]
 fn an_auxiliary_connection_belongs_to_the_application_that_names_it() {
-    use sugarplum_mig::connection::SetAuxConn;
+    use sugarplum_skylight_protocol::connection::SetAuxConn;
     let mut server = server();
     let dock = connect(&mut server, 50, "com.apple.dock");
     let second = connect(&mut server, 50, "com.apple.dock");
@@ -173,7 +175,7 @@ fn an_auxiliary_connection_belongs_to_the_application_that_names_it() {
 
 #[test]
 fn a_special_key_is_for_one_process_until_it_gives_it_up_or_leaves() {
-    use sugarplum_mig::connection::{RegisterForKey, SpecialKey};
+    use sugarplum_skylight_protocol::connection::{RegisterForKey, SpecialKey};
     let mut server = server();
     let dock = connect(&mut server, 50, "com.apple.dock");
     let finder = connect(&mut server, 51, "com.apple.finder");
@@ -208,7 +210,7 @@ fn a_special_key_is_for_one_process_until_it_gives_it_up_or_leaves() {
 
 #[test]
 fn a_registered_application_is_responsive_and_an_unknown_one_an_error() {
-    use sugarplum_mig::session::EventAppUnresponsiveStatus;
+    use sugarplum_skylight_protocol::session::EventAppUnresponsiveStatus;
     let mut server = server();
     let dock = connect(&mut server, 50, "com.apple.dock");
     application(&mut server, dock, 50, 0x1000);
@@ -224,8 +226,8 @@ fn a_registered_application_is_responsive_and_an_unknown_one_an_error() {
 
 #[test]
 fn an_exclusive_event_capture_keeps_others_from_capturing() {
-    use sugarplum_mig::connection::{EventCaptureOptions, SetEventCapture};
     use sugarplum_models::EventMask;
+    use sugarplum_skylight_protocol::connection::{EventCaptureOptions, SetEventCapture};
     let mut server = server();
     let (dock, wid) = client_with_window(&mut server, 50);
     let (finder, _) = client_with_window(&mut server, 51);
@@ -251,7 +253,7 @@ fn an_exclusive_event_capture_keeps_others_from_capturing() {
 
 #[test]
 fn the_displays_may_be_enabled_again_and_again() {
-    use sugarplum_mig::session::InitialEnableOfDisplayUpdates;
+    use sugarplum_skylight_protocol::session::InitialEnableOfDisplayUpdates;
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 50);
     let request = InitialEnableOfDisplayUpdates.encode();

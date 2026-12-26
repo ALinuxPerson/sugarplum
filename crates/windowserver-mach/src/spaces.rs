@@ -1,12 +1,16 @@
 //! Apple's routines about Spaces, answered from the session's Spaces model and its windows.
 
 use euclid::Box2D;
-use sugarplum_mig::connection::{array_reply, bool_reply};
-use sugarplum_mig::formats::region::Region;
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::session::ArrayReply;
-use sugarplum_mig::spaces::{
+use sugarplum_models::{
+    ConnectionId, DisplayUuid, Pid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel,
+    WindowTags,
+};
+use sugarplum_skylight_protocol::connection::{array_reply, bool_reply};
+use sugarplum_skylight_protocol::formats::region::Region;
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::session::ArrayReply;
+use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces,
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBoundsReply,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
@@ -17,11 +21,7 @@ use sugarplum_mig::spaces::{
     SpaceDestroy, SpaceGetType, WindowListOptions, current_space_reply, display_identifier,
     managed_displays, space_name_reply, space_type_reply,
 };
-use sugarplum_mig::window::done;
-use sugarplum_models::{
-    ConnectionId, DisplayUuid, Pid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel,
-    WindowTags,
-};
+use sugarplum_skylight_protocol::window::done;
 use sugarplum_windowserver_base::{Backings, SpaceRecord, Window};
 
 use crate::MachWindowServer;

@@ -6,33 +6,35 @@ use std::sync::{Arc, Mutex};
 use color::{AlphaColor, Rgba8};
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_mig::backing::{
-    FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
-};
-use sugarplum_mig::connection::event_stream::{FieldId, StreamRecord};
-use sugarplum_mig::connection::{
-    CopyColorSpace, GetOnScreenWindowCount, GetPortStreamOutofline,
-    GetSymbolicHotKeyRepresentation, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
-    RegisterColorSpace, SessionUser, recorded_color_space,
-};
-use sugarplum_mig::formats::plist::{Plist, Value};
-use sugarplum_mig::formats::region::Region;
-use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
-use sugarplum_mig::menu_bar::{MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars};
-use sugarplum_mig::message::{Descriptor, Message};
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_mig::session::{SetFrontProcess, Word};
-use sugarplum_mig::window::{
-    CreateWindow, DoDeferredOrdering, GetWindowHasAlpha, MoveWindowOnMatchingDisplayChangedSeed,
-    OrderWindow, SetWindowHasAlpha, SetWindowLevel, SetWindowListTags, SetWindowResolution,
-    ShapeWindow, TerminateWindow,
-};
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, HostTime, MemoryAccess,
     MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortHandle,
     PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId,
     WindowLevel, WindowLocal, WindowTags,
+};
+use sugarplum_skylight_protocol::backing::{
+    FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
+};
+use sugarplum_skylight_protocol::connection::event_stream::{FieldId, StreamRecord};
+use sugarplum_skylight_protocol::connection::{
+    CopyColorSpace, GetOnScreenWindowCount, GetPortStreamOutofline,
+    GetSymbolicHotKeyRepresentation, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
+    RegisterColorSpace, SessionUser, recorded_color_space,
+};
+use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol::formats::region::Region;
+use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::menu_bar::{
+    MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
+};
+use sugarplum_skylight_protocol::message::{Descriptor, Message};
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::{SetFrontProcess, Word};
+use sugarplum_skylight_protocol::window::{
+    CreateWindow, DoDeferredOrdering, GetWindowHasAlpha, MoveWindowOnMatchingDisplayChangedSeed,
+    OrderWindow, SetWindowHasAlpha, SetWindowLevel, SetWindowListTags, SetWindowResolution,
+    ShapeWindow, TerminateWindow,
 };
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
 use sugarplum_windowserver_mach::limits::{

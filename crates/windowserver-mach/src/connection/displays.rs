@@ -1,15 +1,15 @@
 //! What a client can ask about one display. The answers are of the display that `GetDisplaySystemState` describes.
 
-use sugarplum_mig::connection::{
+use sugarplum_models::{DisplayId, ReturnCode};
+use sugarplum_skylight_protocol::connection::{
     CopyDisplayInfoDictionary, DisplayGetPresetCount, DisplayIsThermallyLimited,
     ServiceForDisplayNumber, ServiceForDisplayNumberReply, array_reply, bool_reply,
     display_info_dictionary,
 };
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::session::display_state::DisplayRecord;
-use sugarplum_mig::window::WordsReply;
-use sugarplum_models::{DisplayId, ReturnCode};
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::session::display_state::DisplayRecord;
+use sugarplum_skylight_protocol::window::WordsReply;
 use sugarplum_windowserver_base::Backings;
 
 use crate::MachWindowServer;

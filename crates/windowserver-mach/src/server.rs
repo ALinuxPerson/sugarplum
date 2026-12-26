@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use rustc_hash::{FxHashMap, FxHashSet};
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_keyboard::KeyTranslation;
-use sugarplum_mig::connection::{ServiceRequestId, SessionUser};
-use sugarplum_mig::transaction::Opcode;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, HostTime, Pid, PortHandle, StructuralRegionId, SymbolicHotKey,
 };
+use sugarplum_skylight_protocol::connection::{ServiceRequestId, SessionUser};
+use sugarplum_skylight_protocol::transaction::Opcode;
 use sugarplum_windowserver_base::{
     Backings, Config, Effects, Event, Input, WindowKey, WindowServer,
 };

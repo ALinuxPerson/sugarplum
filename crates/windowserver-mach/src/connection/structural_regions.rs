@@ -1,13 +1,13 @@
 //! Structural regions: the hit-test and tracking areas clients add to their windows, and the ids they reserve for them.
 
-use sugarplum_mig::connection::{
+use sugarplum_models::{ConnectionId, EventMask, Pid, ReturnCode, StructuralRegionId, WindowId};
+use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, RemoveStructuralRegion, ReserveStructuralRegionIDRange,
     TrackingRegionSetForceConfig,
 };
-use sugarplum_mig::message::{MigError, status_reply};
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_mig::window::done;
-use sugarplum_models::{ConnectionId, EventMask, Pid, ReturnCode, StructuralRegionId, WindowId};
+use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::window::done;
 use sugarplum_windowserver_base::Backings;
 
 use super::refuse;
@@ -28,7 +28,7 @@ pub struct StructuralRegion {
     /// The type word (1 in the samples).
     pub kind: u32,
     /// The shape in window coordinates.
-    pub shape: sugarplum_mig::formats::region::Region<sugarplum_models::WindowLocal>,
+    pub shape: sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal>,
     /// `StructuralRegionSetEventMask`.
     pub event_mask: sugarplum_models::EventMask,
     /// `StructuralRegionSetClippedByWindow`: the window id, 0 for none.

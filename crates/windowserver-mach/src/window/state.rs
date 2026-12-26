@@ -1,9 +1,9 @@
 //! What the server keeps for a window that only Apple's SkyLight clients set or use.
 
-use sugarplum_mig::formats::plist::Plist;
-use sugarplum_mig::formats::region::Region;
-use sugarplum_mig::window::PropertyValue;
 use sugarplum_models::{ColorSpaceId, ConnectionId, EventMask, PortHandle, WindowLocal};
+use sugarplum_skylight_protocol::formats::plist::Plist;
+use sugarplum_skylight_protocol::formats::region::Region;
+use sugarplum_skylight_protocol::window::PropertyValue;
 
 use crate::backing::ClientBacking;
 

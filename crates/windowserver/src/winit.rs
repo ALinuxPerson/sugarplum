@@ -12,8 +12,8 @@ use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend};
 use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::WindowAttributes;
 use smithay::utils::{Physical, Point, Transform};
-use sugarplum_mig::connection::SessionUser;
 use sugarplum_models::{DisplayScale, ScreenshotError};
+use sugarplum_skylight_protocol::connection::SessionUser;
 use sugarplum_windowserver_base::{Config, FADE_STEP, Input};
 use sugarplum_windowserver_mach::MachWindowServer;
 

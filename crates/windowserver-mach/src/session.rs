@@ -6,11 +6,14 @@
 mod display_state;
 mod state;
 
-use sugarplum_mig::connection::bool_reply;
-use sugarplum_mig::connection::event_stream::NotificationRecord;
-use sugarplum_mig::message::{MigError, status_reply};
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::session::{
+use sugarplum_models::{
+    AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
+};
+use sugarplum_skylight_protocol::connection::bool_reply;
+use sugarplum_skylight_protocol::connection::event_stream::NotificationRecord;
+use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::session::{
     ArrayReply, CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
     GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices, GetDisplaySystemState,
     GetDockRectWithReasonReply, GetMenuBarAutohideEnabled, GetSpaceManagementModeReply,
@@ -23,9 +26,6 @@ use sugarplum_mig::session::{
     SessionDeathWatchPortReply, SetConnectionNotifyInterests, SetDockRectWithReason,
     SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
     SetProcessNotifyInterests, SetUniversalOwner, Word,
-};
-use sugarplum_models::{
-    AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
 };
 use sugarplum_windowserver_base::{Backings, DockPlace};
 
@@ -317,7 +317,7 @@ impl<B: Backings> MachWindowServer<B> {
                 peer_warn!(self, client, "SetFrontProcess for an unknown process", cid = client.0, psn = %front.psn, "SetFrontProcess for an unknown process");
                 // `procNotFound` is the Carbon status for a psn nobody registered (as `SetNotifications` answers it), not a
                 // MIG error.
-                return Ok(Some(sugarplum_mig::message::status_reply(
+                return Ok(Some(sugarplum_skylight_protocol::message::status_reply(
                     SetFrontProcess::ID,
                     PROC_NOT_FOUND,
                 )));
@@ -397,10 +397,12 @@ pub(super) fn devices() -> Answer {
 #[cfg(test)]
 mod tests {
     use sugarplum_ipc::ServerMessage;
-    use sugarplum_mig::connection::DisplayChangedSeedCheckValidity;
-    use sugarplum_mig::message::Message;
-    use sugarplum_mig::session::display_state::{DisplayStateSeed, DisplaySystemState};
     use sugarplum_models::{DesktopSize, DisplayChangedSeed, DisplayScale, PortKind};
+    use sugarplum_skylight_protocol::connection::DisplayChangedSeedCheckValidity;
+    use sugarplum_skylight_protocol::message::Message;
+    use sugarplum_skylight_protocol::session::display_state::{
+        DisplayStateSeed, DisplaySystemState,
+    };
     use sugarplum_windowserver_base::{Config, WindowServer};
 
     use super::*;
@@ -646,7 +648,7 @@ mod tests {
         assert_eq!(retcode(&reply), -50);
 
         let interests = SetConnectionNotifyInterests {
-            kinds: vec![sugarplum_mig::session::NotifyKind(0x388)],
+            kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0x388)],
         };
         let reply = call(
             &mut server,
@@ -658,7 +660,7 @@ mod tests {
         assert_eq!(retcode(&reply), 0);
         let process = SetProcessNotifyInterests {
             option: Word(2),
-            kinds: vec![sugarplum_mig::session::NotifyKind(0xc8)],
+            kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0xc8)],
         };
         let fx = effects(
             &mut server,
@@ -677,7 +679,7 @@ mod tests {
         assert_eq!(mach.connection_interests, interests.kinds);
         assert_eq!(mach.process_interests, (Word(2), process.kinds));
         let mask = SetGestureEventSubmask {
-            mask: sugarplum_mig::session::GestureMask(0x6000_0000_0000_0100),
+            mask: sugarplum_skylight_protocol::session::GestureMask(0x6000_0000_0000_0100),
         };
         let _ = call(
             &mut server,
@@ -712,7 +714,7 @@ mod tests {
 
     #[test]
     fn the_dock_and_session_answers_come_from_the_servers_state() {
-        use sugarplum_mig::session::{GetDockRectWithReason, GetSpaceManagementMode};
+        use sugarplum_skylight_protocol::session::{GetDockRectWithReason, GetSpaceManagementMode};
         let mut server = server();
         let client = mach_client(&mut server, 30);
         let dock = server.server().dock_place();

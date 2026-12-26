@@ -1,16 +1,16 @@
 //! Apple's routines about the menu bar and its status items, and what the app of an item is told of it.
 
-use sugarplum_mig::connection::bool_reply;
-use sugarplum_mig::connection::event_stream::NotificationRecord;
-use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::session::ArrayReply;
-use sugarplum_mig::status_bar::{
+use sugarplum_models::{AppearanceTheme, ConnectionId, DisplayUuid, ReturnCode, WindowId};
+use sugarplum_skylight_protocol::connection::bool_reply;
+use sugarplum_skylight_protocol::connection::event_stream::NotificationRecord;
+use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::session::ArrayReply;
+use sugarplum_skylight_protocol::status_bar::{
     CopySystemStatusBarMetrics, GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExistsReply,
     PreferredPositionReply, StatusBarCall, SystemStatusBarGetWindowPreferredPosition,
     status_bar_metrics,
 };
-use sugarplum_models::{AppearanceTheme, ConnectionId, DisplayUuid, ReturnCode, WindowId};
 use sugarplum_windowserver_base::{Backings, WindowKey};
 
 use crate::request::{Answer, Outcome, reply};

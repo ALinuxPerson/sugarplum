@@ -10,8 +10,8 @@ use std::ops::Range;
 
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::ServerMessage;
-use sugarplum_mig::shmem::{CursorLocation, Page};
 use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
+use sugarplum_skylight_protocol::shmem::{CursorLocation, Page};
 use sugarplum_windowserver_base::{Backings, WindowKey};
 
 use super::backing::BackingGeneration;

@@ -10,8 +10,8 @@ workspace = true
 [dependencies]
 sugarplum-ipc.workspace = true
 sugarplum-logging.workspace = true
-sugarplum-mig.workspace = true
 sugarplum-models.workspace = true
+sugarplum-skylight-protocol.workspace = true
 sugarplum-windowserver-base.workspace = true
 sugarplum-windowserver-mach.workspace = true
 

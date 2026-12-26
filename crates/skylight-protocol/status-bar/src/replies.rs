@@ -1,6 +1,6 @@
 //! The replies to the questions about the menu bar and its status items.
 
-mod base;
+mod helpers;
 mod impls;
 
 use euclid::Length;
@@ -9,7 +9,7 @@ use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::MenuBarExists;
 
-pub use base::*;
+pub use helpers::*;
 
 /// The reply to [`SystemStatusBarGetWindowPreferredPosition`](super::SystemStatusBarGetWindowPreferredPosition): where
 /// the item wants to be.

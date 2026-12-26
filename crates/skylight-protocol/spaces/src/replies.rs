@@ -1,6 +1,6 @@
 //! The replies to the requests about Spaces and managed displays.
 
-mod base;
+mod helpers;
 mod impls;
 
 use sugarplum_models::{DesktopRect, SpaceId, SpaceType, SpaceUuid};
@@ -8,7 +8,7 @@ use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::{ManagedDisplayGetCurrentSpace, SpaceCreate, SpaceGetType};
 
-pub use base::*;
+pub use helpers::*;
 
 /// The reply to [`SpaceCopyName`](super::SpaceCopyName): the Space's name.
 ///

@@ -6,7 +6,7 @@ use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::routine::RequestMessage;
 
-use super::base::MAX_SHAPE;
+use super::helpers::MAX_SHAPE;
 use super::{BindSurface, ShapeSurfaceInline};
 use crate::SurfaceContent;
 

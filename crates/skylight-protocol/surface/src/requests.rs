@@ -1,6 +1,6 @@
 //! The surface requests, and the enum that decodes them.
 
-mod base;
+mod helpers;
 mod impls;
 
 use euclid::Rect;

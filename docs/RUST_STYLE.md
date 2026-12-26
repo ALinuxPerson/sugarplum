@@ -36,19 +36,21 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 1. **Module layout:** use `src/foo.rs` with children in `src/foo/`; never use `mod.rs` (`clippy::mod_module_files`).
    - **`raw` submodules:** a module whose code mirrors a wire or file layout keeps its `#[repr(C)]` structs in a private `raw` submodule, with everything between a typed value and its raw bytes: the constants of the layout, the size assertions, the conversions, and the encode or decode `impl`s whose body goes through one of the structs. A larger function or `match` that uses them only in part stays in the parent and calls a conversion or a small method: code outside `raw` makes no `zerocopy` call on a raw struct. Code that uses no raw struct stays out of it.
-   - **The crates of the message groups** in `crates/skylight-protocol/` (`window`, `session`, `connection`, `spaces`, `surface`, `status-bar`, `handshake`, `shmem` and `backing`) keep declarations apart from the code that implements them. Place an item by what it is part of: a field, a request or a reply. Except for a data format, the children are private and their parents re-export what is public, and a crate has only the files it needs:
+   - **The crates of the message groups** in `crates/skylight-protocol/` (`window`, `session`, `connection`, `spaces`, `surface`, `status-bar`, `handshake`, `shmem`, `transaction` and `backing`) are split by subject first, and keep declarations apart from the code that implements them. A group with several subjects (`connection`, `window` and `session`) has a module for each, such as `hot_keys` in `connection` and `placement` in `window`. In it, as in a group with one subject, place an item by what it is part of: a field, a request or a reply. Never mix requests, replies and their helpers in one file. Except for a data format, the children are private and their parents re-export what is public, so the public names stay flat (`connection::SetHotKey`). A crate or a subject has only the files it needs:
 
-     | File | Holds |
-     | --- | --- |
-     | `src/lib.rs` | The crate's documentation and the types of fields, with their methods, codecs and constants |
-     | `src/requests.rs` | The `calls!` enums first (`WindowCall` and `WindowReply`), then the `request!` blocks and the structs of requests decoded by hand |
-     | `src/requests/base.rs` | The constants of the requests, such as the most items one may list |
-     | `src/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
-     | `src/replies.rs` | The `reply!` blocks, the structs of the other replies, and the types that are part of one |
-     | `src/replies/base.rs` | The helpers of the replies: free functions, constants, macros, and the recorded data, whose files are in `src/recorded/` |
-     | `src/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests |
-     | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a `raw` submodule if it needs one (also `src/display_state.rs` in `session`) |
-     | `src/tests.rs` | The crate's unit tests |
+     | One subject | Several subjects | Holds |
+     | --- | --- | --- |
+     | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also the `calls!` enums, and only those types of fields that more than one of them uses |
+     | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
+     | `src/requests.rs` | `src/<subject>/requests.rs` | The `request!` blocks and the structs of requests decoded by hand. With one subject the `calls!` enums (`SpaceCall` and `SpaceReply`) come first |
+     | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
+     | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
+     | `src/replies.rs` | `src/<subject>/replies.rs` | The `reply!` blocks, the structs of the other replies, and the types that are part of one |
+     | `src/replies/helpers.rs` | `src/<subject>/replies/helpers.rs` | The helpers of the replies: free functions, constants, macros, and the recorded data, whose files are in `src/recorded/` |
+     | `src/replies/impls.rs` | `src/<subject>/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests |
+     | | `src/helpers.rs` | A helper that several subjects share, such as `window_ids_reply` in `window` |
+     | `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one (also `src/display_state.rs` in `session`) |
+     | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
 
      Declare a reply of a fixed size with `reply!`. Build any other with `MessageBuilder`; a raw struct is for a layout that is not a sequence of `Words`.
    - **`sugarplum-skylight-protocol-base`** holds what more than one group uses, and knows no group: `formats/` the data formats (`plist` and `region`), `fields.rs` the types of fields, and `replies.rs` the replies, with the `ArrayRoutine` and `WordsRoutine` traits. What only one group uses is in the crate of that group, and moves here when a second one needs it.

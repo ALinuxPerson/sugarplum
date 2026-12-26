@@ -1,0 +1,141 @@
+//! The symbolic hot keys, which are the system's keyboard shortcuts, the hot keys an app asks for itself, and the
+//! special keys that one process is told of.
+
+mod replies;
+mod requests;
+
+use bitflags::bitflags;
+use sugarplum_models::{EventFlags, VirtualKeycode};
+use sugarplum_skylight_protocol_base::body::{BodyReader, Words};
+use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
+use sugarplum_skylight_protocol_base::wire;
+
+pub use replies::*;
+pub use requests::*;
+
+/// What a symbolic hot key is pressed with. The meanings are read from the server's binary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HotKeyTrigger {
+    /// A key.
+    Key(KeyEquivalent),
+    /// A mouse button: its three words, which are not understood.
+    MouseButton([u32; 3]),
+    /// Modifiers alone.
+    Modifiers {
+        /// Probably those that must be up.
+        up: EventFlags,
+        /// Probably those that must be down.
+        down: EventFlags,
+    },
+}
+
+impl HotKeyTrigger {
+    /// The three words a representation has for it.
+    fn words(self) -> [u32; 3] {
+        match self {
+            Self::Key(key) => [
+                key.character.into(),
+                key.key_code.0.into(),
+                key.modifiers.bits(),
+            ],
+            Self::MouseButton(words) => words,
+            Self::Modifiers { up, down } => [up.bits(), down.bits(), 0],
+        }
+    }
+
+    /// Its words read as a key's: the character, the key code and the modifiers. They mean that for [`Key`](Self::Key) only,
+    /// but [`GetSymbolicHotKeyValuesAndStates`] reads every kind so.
+    #[must_use]
+    pub fn as_key(self) -> KeyEquivalent {
+        let [character, key_code, modifiers] = self.words();
+        KeyEquivalent {
+            character: character as u16,
+            key_code: VirtualKeycode(key_code as u16),
+            modifiers: EventFlags::from_bits_retain(modifiers),
+        }
+    }
+}
+
+/// How a symbolic hot key is pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HotKeyRepresentation {
+    /// What it is pressed with.
+    pub trigger: HotKeyTrigger,
+    /// A flags word, 8 for `0xa4`. Its meaning is not known.
+    pub flags: u32,
+}
+
+/// A key and the modifiers it is pressed with, as the hot key routines carry them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyEquivalent {
+    /// The character the key types, or [`Self::ANY_CHARACTER`]. The stubs read the low half of its word.
+    pub character: u16,
+    /// The key.
+    pub key_code: VirtualKeycode,
+    /// The modifiers, or [`Self::ANY_MODIFIERS`].
+    pub modifiers: EventFlags,
+}
+
+impl KeyEquivalent {
+    /// The character of a hot key that only its key code decides.
+    pub const ANY_CHARACTER: u16 = 0xffff;
+    /// The modifiers of a hot key that is pressed whatever modifiers are held.
+    pub const ANY_MODIFIERS: EventFlags = EventFlags::from_bits_retain(u32::MAX);
+}
+
+/// The character, the key code and the modifiers, a word each.
+impl Words for KeyEquivalent {
+    const WORDS: usize = 3;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        Ok(Self {
+            character: body.value::<u32>()? as u16,
+            key_code: body.value()?,
+            modifiers: body.value()?,
+        })
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message
+            .value(u32::from(self.character))
+            .value(self.key_code)
+            .value(self.modifiers)
+    }
+}
+
+/// The number a client gives a hot key of its own, by which it removes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HotKeyId(pub u64);
+
+wire!(newtype u64: HotKeyId);
+
+bitflags! {
+    /// How [`SetHotKey`] sets a hot key. The meanings are read from the server's binary; the names are ours.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HotKeyOptions: u32 {
+        /// No other connection may ask for the key.
+        const EXCLUSIVE = 0x1;
+        /// Kept by the server and not understood.
+        const UNDECODED = 0x2;
+    }
+}
+
+wire!(bitflags Field: HotKeyOptions);
+
+/// A key that one process at a time is told of ([`RegisterForKey`]). Which key each number is, is not known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SpecialKey(pub u32);
+
+impl SpecialKey {
+    /// The last one the server knows; the first is 0.
+    pub const LAST: Self = Self(6);
+    /// Any key, for [`ExitSpecialKeyMode`].
+    pub const ANY: Self = Self(0x3e7);
+}
+
+/// Which hot keys work ([`SetGlobalHotKeyOperatingMode`]): 0 all of them, by what Dock sends. 2 is not understood.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HotKeyMode(pub u32);
+
+wire!(newtype Field: SpecialKey, HotKeyMode);
+
+#[cfg(test)]
+mod tests;

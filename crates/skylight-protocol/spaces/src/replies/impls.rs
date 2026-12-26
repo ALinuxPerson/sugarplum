@@ -7,7 +7,7 @@ use sugarplum_skylight_protocol_base::replies::ArrayRoutine;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use zerocopy::little_endian::F64;
 
-use super::base::MAX_SPACE_NAME;
+use super::helpers::MAX_SPACE_NAME;
 use super::{GetRevealedMenuBarBoundsReply, SpaceCopyNameReply};
 use crate::requests::{
     CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces, CopyWindowsWithOptionsAndTags,
